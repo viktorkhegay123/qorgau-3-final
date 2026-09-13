@@ -3,24 +3,27 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import {
+  getTelegramConfig,
+  MIN_ALERT_COOLDOWN_MS,
+  saveTelegramConfig,
+  sendPersonAlert,
+  sendTelegramPhoto,
+  captureVideoSnapshot,
+  type TelegramConfig,
+} from "@/lib/telegram";
+import {
   detectPeople,
   loadPersonDetector,
   type PersonBox,
 } from "@/lib/vision/person";
 
 /**
- * Камера ноутбука: есть в кадре человек или нет.
+ * Камера поста наблюдения: детекция человека и отправка фото в Telegram.
  *
- * Зачем она здесь, когда звук уже умеет слышать голос. Звук говорит «похоже на
- * человека» и иногда ошибается — кудахтанье и плеск воды попадают в те же
- * признаки. Камера отвечает на тот же вопрос совсем другим способом. Когда
- * оба согласны, это уже не догадка: ложная тревога по звуку и ложная тревога
- * по картинке одновременно — событие настолько редкое, что им можно
- * пренебречь.
- *
- * Кадры не сохраняются и никуда не отправляются. Видео живёт в памяти
- * браузера, модель смотрит на него и забывает: снимок узнаваемого человека —
- * это персональные данные, и для «посмотреть, работает ли» он не нужен.
+ * Камера отслеживает появление человека с помощью модели COCO-SSD (TensorFlow.js).
+ * При устойчивом подтверждении присутствия человека (3 кадра подряд)
+ * формируется снимок с наложением рамки детекции и мгновенно отправляется
+ * в Telegram-бот (@qorgaunowbot) как в оперативное хранилище тревог.
  */
 
 /** Сколько раз подряд модель должна увидеть человека, прежде чем верить. */
@@ -42,11 +45,29 @@ export function CameraPanel({ onPerson }: CameraPanelProps) {
   const [boxes, setBoxes] = useState<PersonBox[]>([]);
   const [seen, setSeen] = useState(false);
 
+  // Состояние Telegram
+  const [tgConfig, setTgConfig] = useState<TelegramConfig>(() => getTelegramConfig());
+  const [tgStatus, setTgStatus] = useState<"idle" | "sending" | "sent" | "error">("idle");
+  const [tgMessage, setTgMessage] = useState<string | null>(null);
+  const [lastSentTime, setLastSentTime] = useState<string | null>(null);
+  const [showTgSettings, setShowTgSettings] = useState(false);
+  const [customToken, setCustomToken] = useState("");
+  const [customChatId, setCustomChatId] = useState("");
+
   const video = useRef<HTMLVideoElement | null>(null);
   const stream = useRef<MediaStream | null>(null);
   const timer = useRef<number | null>(null);
   const streak = useRef(0);
   const reported = useRef(false);
+  const lastAlertTime = useRef(0);
+
+  // Инициализация полей настроек при монтировании
+  useEffect(() => {
+    const cfg = getTelegramConfig();
+    setTgConfig(cfg);
+    setCustomToken(cfg.botToken);
+    setCustomChatId(cfg.chatId);
+  }, []);
 
   const stop = useCallback(() => {
     if (timer.current !== null) window.clearInterval(timer.current);
@@ -62,6 +83,85 @@ export function CameraPanel({ onPerson }: CameraPanelProps) {
 
   // Камера не должна остаться включённой, когда со страницы ушли.
   useEffect(() => stop, [stop]);
+
+  // Функция отправки тревоги с фото в Telegram
+  const sendAlertToTelegram = useCallback(
+    async (currentBoxes: PersonBox[], score: number) => {
+      const vid = video.current;
+      if (!vid || !tgConfig.enabled) return;
+
+      const now = Date.now();
+      if (now - lastAlertTime.current < MIN_ALERT_COOLDOWN_MS) {
+        return; // Защита от спама (cooldown 10с)
+      }
+      lastAlertTime.current = now;
+
+      setTgStatus("sending");
+      setTgMessage("Отправка фото в Telegram…");
+
+      const res = await sendPersonAlert({
+        video: vid,
+        boxes: currentBoxes,
+        score,
+        configOverride: tgConfig,
+      });
+
+      if (res.ok) {
+        const timeStr = new Date().toLocaleTimeString("ru-RU", {
+          hour: "2-digit",
+          minute: "2-digit",
+          second: "2-digit",
+        });
+        setTgStatus("sent");
+        setLastSentTime(timeStr);
+        setTgMessage(`Фото доставлено в Telegram (${timeStr})`);
+      } else {
+        setTgStatus("error");
+        setTgMessage(res.error || "Ошибка отправки фото");
+      }
+    },
+    [tgConfig],
+  );
+
+  // Ручная отправка снимка (для проверки учителем или тестирования)
+  const sendManualSnapshot = useCallback(async () => {
+    const vid = video.current;
+    if (!vid) return;
+
+    setTgStatus("sending");
+    setTgMessage("Формирование и отправка тестового снимка…");
+
+    const blob = await captureVideoSnapshot(vid, boxes);
+    if (!blob) {
+      setTgStatus("error");
+      setTgMessage("Не удалось захватить кадр с камеры");
+      return;
+    }
+
+    const now = new Date();
+    const timeStr = now.toLocaleTimeString("ru-RU", {
+      hour: "2-digit",
+      minute: "2-digit",
+      second: "2-digit",
+    });
+
+    const res = await sendTelegramPhoto(
+      blob,
+      `📸 <b>Ручной снимок с камеры наблюдения</b>\n` +
+        `🕒 Время: ${now.toLocaleDateString("ru-RU")} в ${timeStr}\n` +
+        `🌲 <i>Система Qorgau</i>`,
+      tgConfig,
+    );
+
+    if (res.ok) {
+      setTgStatus("sent");
+      setLastSentTime(timeStr);
+      setTgMessage(`Снимок успешно отправлен в Telegram (${timeStr})`);
+    } else {
+      setTgStatus("error");
+      setTgMessage(res.error || "Ошибка отправки в Telegram");
+    }
+  }, [boxes, tgConfig]);
 
   const start = useCallback(async () => {
     setError(null);
@@ -94,6 +194,8 @@ export function CameraPanel({ onPerson }: CameraPanelProps) {
             if (confirmed && !reported.current) {
               reported.current = true;
               onPerson?.(found[0].score);
+              // АВТОМАТИЧЕСКАЯ ОТПРАВКА ФОТО В TELEGRAM-ХРАНИЛИЩЕ
+              void sendAlertToTelegram(found, found[0].score);
             }
             if (!confirmed && streak.current === 0) reported.current = false;
           })
@@ -114,17 +216,38 @@ export function CameraPanel({ onPerson }: CameraPanelProps) {
       for (const track of stream.current?.getTracks() ?? []) track.stop();
       stream.current = null;
     }
-  }, [onPerson]);
+  }, [onPerson, sendAlertToTelegram]);
 
   const watching = state === "watching";
+
+  const handleToggleTg = (enabled: boolean) => {
+    const updated = { ...tgConfig, enabled };
+    setTgConfig(updated);
+    saveTelegramConfig({ enabled });
+  };
+
+  const handleSaveSettings = () => {
+    const updated = {
+      ...tgConfig,
+      botToken: customToken.trim(),
+      chatId: customChatId.trim(),
+    };
+    setTgConfig(updated);
+    saveTelegramConfig({
+      botToken: updated.botToken,
+      chatId: updated.chatId,
+    });
+    setShowTgSettings(false);
+    setTgMessage("Настройки Telegram сохранены");
+  };
 
   return (
     <div className="mt-4 border-t border-white/[0.06] pt-3">
       <div className="mb-1.5 flex items-baseline justify-between">
-        <p className="stat-label">Камера</p>
+        <p className="stat-label">Камера наблюдения</p>
         {watching && (
-          <span className={`text-[11px] ${seen ? "text-alarm" : "text-faint"}`}>
-            {seen ? "человек в кадре" : "никого"}
+          <span className={`text-[11px] ${seen ? "text-alarm font-medium" : "text-faint"}`}>
+            {seen ? "🚨 человек в кадре" : "никого"}
           </span>
         )}
       </div>
@@ -152,7 +275,7 @@ export function CameraPanel({ onPerson }: CameraPanelProps) {
                 width: `${(box.width / (video.current?.videoWidth || 640)) * 100}%`,
                 height: `${(box.height / (video.current?.videoHeight || 480)) * 100}%`,
               }}
-              className="pointer-events-none absolute rounded-md border-2 border-alarm"
+              className="pointer-events-none absolute rounded-md border-2 border-alarm shadow-[0_0_8px_rgba(239,68,68,0.5)]"
             >
               <span className="absolute -top-[18px] left-0 rounded bg-alarm px-1.5 text-[10px] font-semibold text-canvas">
                 человек {Math.round(box.score * 100)}%
@@ -164,7 +287,7 @@ export function CameraPanel({ onPerson }: CameraPanelProps) {
           <p className="px-3 py-6 text-center text-[12px] leading-relaxed text-faint">
             {state === "loading"
               ? "Включаю камеру и качаю модель…"
-              : "Камера смотрит, есть ли человек в кадре. Кадры не сохраняются и никуда не отправляются."}
+              : "Камера отслеживает появление человека. При детекции фотоснимок с рамкой мгновенно отправляется в Telegram-хранилище."}
           </p>
         )}
       </div>
@@ -180,9 +303,107 @@ export function CameraPanel({ onPerson }: CameraPanelProps) {
         {watching ? "Выключить камеру" : state === "loading" ? "Загружаю…" : "Включить камеру"}
       </button>
 
+      {/* Блок интеграции с Telegram */}
+      <div className="mt-3 rounded-xl border border-white/[0.08] bg-canvas/60 p-3 text-[12px]">
+        <div className="flex items-center justify-between">
+          <div className="flex items-center gap-2">
+            <span className="text-sm">✈️</span>
+            <div>
+              <span className="font-medium text-ink">Telegram-хранилище</span>
+              <span className="ml-1.5 text-[10px] text-faint">@qorgaunowbot</span>
+            </div>
+          </div>
+          <label className="relative inline-flex cursor-pointer items-center">
+            <input
+              type="checkbox"
+              checked={tgConfig.enabled}
+              onChange={(e) => handleToggleTg(e.target.checked)}
+              className="peer sr-only"
+            />
+            <div className="peer h-4 w-7 rounded-full bg-raised after:absolute after:left-[2px] after:top-[2px] after:h-3 after:w-3 after:rounded-full after:bg-ink after:transition-all after:content-[''] peer-checked:bg-accent peer-checked:after:translate-x-3 peer-checked:after:bg-canvas"></div>
+          </label>
+        </div>
+
+        {/* Статус отправки */}
+        {tgMessage && (
+          <div
+            className={`mt-2 rounded-lg px-2 py-1.5 text-[11px] ${
+              tgStatus === "sending"
+                ? "bg-accent/15 text-accent animate-pulse"
+                : tgStatus === "sent"
+                  ? "bg-emerald-500/15 text-emerald-400"
+                  : tgStatus === "error"
+                    ? "bg-alarm-soft text-alarm"
+                    : "bg-raised text-faint"
+            }`}
+          >
+            {tgStatus === "sent" && "✓ "}
+            {tgStatus === "error" && "⚠️ "}
+            {tgMessage}
+          </div>
+        )}
+
+        {/* Действия: кнопка ручного теста снимка */}
+        {watching && (
+          <button
+            type="button"
+            onClick={() => void sendManualSnapshot()}
+            disabled={tgStatus === "sending" || !tgConfig.enabled}
+            className="mt-2 w-full rounded-lg border border-white/[0.08] bg-raised/70 px-2.5 py-1.5 text-[11px] font-medium text-ink transition-colors hover:bg-raised disabled:opacity-40"
+          >
+            {tgStatus === "sending" ? "Отправляю в Telegram…" : "Отправить текущий снимок в бот"}
+          </button>
+        )}
+
+        {/* Настройки токена и Chat ID */}
+        <div className="mt-2 pt-2 border-t border-white/[0.05] flex items-center justify-between text-[10px] text-faint">
+          <span>Чат ID: <code className="text-ink">{tgConfig.chatId || "не задан"}</code></span>
+          <button
+            type="button"
+            onClick={() => setShowTgSettings(!showTgSettings)}
+            className="text-accent underline hover:opacity-80"
+          >
+            {showTgSettings ? "Скрыть настройки" : "Настроить"}
+          </button>
+        </div>
+
+        {showTgSettings && (
+          <div className="mt-2.5 space-y-2 border-t border-white/[0.06] pt-2 text-[11px]">
+            <div>
+              <label className="block text-faint text-[10px] mb-0.5">Bot Token:</label>
+              <input
+                type="text"
+                value={customToken}
+                onChange={(e) => setCustomToken(e.target.value)}
+                placeholder="123456789:ABC..."
+                className="w-full rounded border border-white/[0.1] bg-raised px-2 py-1 text-ink text-[11px] focus:outline-none focus:border-accent"
+              />
+            </div>
+            <div>
+              <label className="block text-faint text-[10px] mb-0.5">Chat ID (или ID канала):</label>
+              <input
+                type="text"
+                value={customChatId}
+                onChange={(e) => setCustomChatId(e.target.value)}
+                placeholder="6379823919"
+                className="w-full rounded border border-white/[0.1] bg-raised px-2 py-1 text-ink text-[11px] focus:outline-none focus:border-accent"
+              />
+            </div>
+            <button
+              type="button"
+              onClick={handleSaveSettings}
+              className="w-full rounded bg-accent px-2 py-1 text-[11px] font-medium text-canvas hover:opacity-90 transition-opacity"
+            >
+              Сохранить параметры
+            </button>
+          </div>
+        )}
+      </div>
+
       {error !== null && (
         <p className="mt-1.5 text-[12px] leading-relaxed text-alarm">{error}</p>
       )}
     </div>
   );
 }
+
