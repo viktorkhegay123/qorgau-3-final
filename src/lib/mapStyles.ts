@@ -111,7 +111,39 @@ const terrain: StyleSpecification = {
   ],
 };
 
-export const MAP_STYLES = { dark, satellite, terrain } satisfies Record<
+/**
+ * Esri Light Gray Canvas — pairs with the white / light theme.
+ */
+const light: StyleSpecification = {
+  version: 8,
+  sources: {
+    base: {
+      type: "raster",
+      tiles: [`${ESRI}/Canvas/World_Light_Gray_Base/MapServer/tile/{z}/{y}/{x}`],
+      tileSize: 256,
+      maxzoom: 16,
+      attribution: ESRI_ATTRIBUTION,
+    },
+    reference: {
+      type: "raster",
+      tiles: [`${ESRI}/Canvas/World_Light_Gray_Reference/MapServer/tile/{z}/{y}/{x}`],
+      tileSize: 256,
+      maxzoom: 16,
+      attribution: ESRI_ATTRIBUTION,
+    },
+  },
+  layers: [
+    {
+      id: "base",
+      type: "raster",
+      source: "base",
+      paint: { "raster-brightness-max": 1.0, "raster-saturation": -0.1 },
+    },
+    { id: "reference", type: "raster", source: "reference", paint: { "raster-opacity": 0.7 } },
+  ],
+};
+
+export const MAP_STYLES = { dark, light, satellite, terrain } satisfies Record<
   string,
   StyleSpecification
 >;
@@ -119,9 +151,10 @@ export const MAP_STYLES = { dark, satellite, terrain } satisfies Record<
 export type MapStyleName = keyof typeof MAP_STYLES;
 
 export const MAP_STYLE_LABELS: Record<MapStyleName, string> = {
-  dark: "Dark",
-  satellite: "Satellite",
-  terrain: "Terrain",
+  dark: "Тёмная",
+  light: "Светлая",
+  satellite: "Спутник",
+  terrain: "Рельеф",
 };
 
 /** Chosen with NEXT_PUBLIC_MAP_STYLE; dark when unset or unrecognised. */
@@ -129,3 +162,4 @@ export function resolveDefaultStyle(): MapStyleName {
   const requested = process.env.NEXT_PUBLIC_MAP_STYLE;
   return requested && requested in MAP_STYLES ? (requested as MapStyleName) : "dark";
 }
+

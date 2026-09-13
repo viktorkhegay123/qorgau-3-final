@@ -55,7 +55,7 @@ export function MonitorView() {
   // memory, the classifier in the bundle. The site is static files, so it
   // opens from a URL with nothing installed — and nothing is faked to get there.
   const store = useDeviceStore();
-  const { readings, summaries, events, publish, forget } = useReadings();
+  const { readings, summaries, events, publish, forget, logCamera } = useReadings();
   const devices = useDevices(store.records, readings, summaries);
   const now = useNow();
   const mapRef = useRef<MapRef | null>(null);
@@ -317,7 +317,7 @@ export function MonitorView() {
       <div className="relative flex min-h-0 flex-1">
         {/* Sidebar — a drawer under md, a column from md up */}
         <aside
-          className={`absolute inset-y-0 left-0 z-30 flex w-[85%] max-w-[344px] flex-col bg-canvas transition-transform duration-300 ease-apple
+          className={`absolute inset-y-0 left-0 z-30 flex w-[85%] max-w-[344px] flex-col bg-canvas border-r border-edge transition-transform duration-300 ease-apple
             md:relative md:w-[344px] md:translate-x-0
             ${listOpen ? "translate-x-0 shadow-lifted" : "-translate-x-full md:shadow-none"}`}
         >
@@ -389,6 +389,7 @@ export function MonitorView() {
               onSensorDeviceChange={setSensorDeviceId}
               target={sensorTarget}
               publish={publish}
+              onCameraPerson={(score) => sensorDeviceId && logCamera(sensorDeviceId, score)}
               onSelectDevice={selectById}
               onMicChange={setMicOn}
             />

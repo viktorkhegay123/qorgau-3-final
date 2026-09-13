@@ -45,10 +45,10 @@ function ConfidenceBar({ label, value, lead }: { label: string; value: number; l
         </span>
         <span className="text-[12px] tabular-nums text-faint">{Math.round(pct)}%</span>
       </div>
-      <div className="mt-1.5 h-[5px] overflow-hidden rounded-full bg-white/[0.07]">
+      <div className="mt-1.5 h-[5px] overflow-hidden rounded-full bg-raised">
         <div
           className={`h-full origin-left rounded-full transition-all duration-500 ease-apple ${
-            lead ? "bg-accent" : "bg-white/25"
+            lead ? "bg-accent" : "bg-muted/40"
           }`}
           style={{ width: `${pct}%` }}
         />
@@ -71,7 +71,7 @@ function ClassificationSection({
   return (
     <div className="mt-6">
       <h3 className="stat-label mb-3">{stale ? "Последнее распознавание" : "Распознавание звука"}</h3>
-      <div className={`space-y-3 rounded-2xl bg-white/[0.04] p-4 ${stale ? "opacity-70" : ""}`}>
+      <div className={`space-y-3 rounded-2xl bg-subtle p-4 ${stale ? "opacity-70" : ""}`}>
         {ranked.map((name) => (
           <ConfidenceBar
             key={name}
@@ -87,7 +87,7 @@ function ClassificationSection({
 
 function InfoTile({ label, value }: { label: string; value: string }) {
   return (
-    <div className="rounded-2xl bg-white/[0.04] p-4">
+    <div className="rounded-2xl bg-subtle p-4">
       <p className="truncate text-[17px] font-medium tabular-nums">{value}</p>
       <p className="stat-label mt-1.5">{label}</p>
     </div>
@@ -209,7 +209,7 @@ export function DevicePanel({
       >
         {/* Grabber — the iOS sheet affordance */}
         <div className="flex justify-center pt-2.5 md:hidden">
-          <span className="h-[5px] w-9 rounded-full bg-white/25" />
+          <span className="h-[5px] w-9 rounded-full bg-muted/40" />
         </div>
 
         <div className="flex items-start justify-between gap-4 px-6 pb-4 pt-4 md:pt-6">
@@ -223,7 +223,7 @@ export function DevicePanel({
             type="button"
             onClick={onClose}
             aria-label="Закрыть"
-            className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-white/10 text-muted transition-all duration-300 ease-apple hover:bg-white/20 hover:text-ink active:scale-90"
+            className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-subtle text-muted transition-all duration-300 ease-apple hover:bg-raised hover:text-ink active:scale-90"
           >
             <svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true">
               <path d="M1 1l8 8M9 1l-8 8" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
@@ -266,7 +266,7 @@ export function DevicePanel({
               </span>
               <span
                 className={`rounded-full px-2.5 py-1 text-[11px] font-semibold uppercase tracking-[0.06em] ${
-                  boardVerdict.danger ? "bg-alarm text-canvas" : "bg-accent text-canvas"
+                  boardVerdict.danger ? "bg-alarm text-white" : "bg-accent text-white"
                 }`}
               >
                 {boardVerdict.danger ? SAFETY_LABELS.danger : SAFETY_LABELS[SOUND_SAFETY[boardVerdict.top]]}
@@ -277,7 +277,7 @@ export function DevicePanel({
           {/* The board behind this device, and the one thing it may need:
               to be told its own id so it finds this device on any laptop. */}
           {board && (
-            <div className="mt-4 rounded-2xl bg-white/[0.04] p-4">
+            <div className="mt-4 rounded-2xl bg-subtle p-4">
               <p className="stat-label mb-2">Плата</p>
               <p className="text-[13px] leading-relaxed text-muted">
                 {board.label}
@@ -304,10 +304,10 @@ export function DevicePanel({
                     type="button"
                     onClick={() => void writeId()}
                     disabled={writing === "busy" || writing === "done"}
-                    className="mt-2.5 w-full rounded-xl bg-accent px-3 py-2.5 text-[13px] font-medium text-canvas transition-all duration-300 ease-apple hover:bg-accent-dim active:scale-[0.98] disabled:opacity-60"
+                    className="mt-2.5 w-full rounded-xl bg-accent px-3 py-2.5 text-[13px] font-medium text-white transition-all duration-300 ease-apple hover:bg-accent-dim active:scale-[0.98] disabled:opacity-60"
                   >
                     {writing === "busy"
-                      ? "Записываю…"
+                       ? "Записываю…"
                       : writing === "done"
                         ? `Записано: ${shown.id}`
                         : writing === "failed"
@@ -322,7 +322,7 @@ export function DevicePanel({
           {/* Where the board says it is. The device follows by default when the
               board created it; a hand-placed device asks first. */}
           {board?.gps && (
-            <div className="mt-4 rounded-2xl bg-white/[0.04] p-4">
+            <div className="mt-4 rounded-2xl bg-subtle p-4">
               <div className="flex items-center justify-between gap-3">
                 <p className="stat-label">GPS платы</p>
                 <span
@@ -362,7 +362,7 @@ export function DevicePanel({
                   aria-checked={shown.followGps}
                   onClick={() => onFollowGps(shown, !shown.followGps)}
                   className={`relative h-[26px] w-[44px] shrink-0 rounded-full transition-colors duration-300 ease-apple ${
-                    shown.followGps ? "bg-accent" : "bg-white/15"
+                    shown.followGps ? "bg-accent" : "bg-raised"
                   }`}
                 >
                   <span
@@ -388,7 +388,7 @@ export function DevicePanel({
           {/* What the classifier keyed on. The point of the demo is that the
               verdict can be justified, not just displayed. */}
           {shown.live && shown.live.reasons.length > 0 && (
-            <div className="mt-4 rounded-2xl bg-white/[0.04] p-4">
+            <div className="mt-4 rounded-2xl bg-subtle p-4">
               <p className="stat-label mb-2">Почему такой вывод</p>
               <ul className="space-y-1">
                 {shown.live.reasons.map((reason) => (
@@ -412,7 +412,7 @@ export function DevicePanel({
           {events.length > 0 && (
             <div className="mt-6">
               <h3 className="stat-label mb-3">Журнал тревог</h3>
-              <ul className="divide-y divide-white/[0.06] rounded-2xl bg-white/[0.04] px-4">
+              <ul className="divide-y divide-edge rounded-2xl bg-subtle px-4">
                 {events.slice(0, 8).map((event) => (
                   <li key={event.id} className="flex items-baseline justify-between gap-3 py-2.5">
                     <span className="min-w-0">

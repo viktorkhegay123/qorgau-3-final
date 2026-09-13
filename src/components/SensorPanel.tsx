@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import type { Board, BoardsResult } from "@/hooks/useBoards";
+import { CameraPanel } from "@/components/CameraPanel";
 import type { PublishFeatures } from "@/hooks/useReadings";
 import { bandLabel } from "@/lib/audio/features";
 import { playSample, startMicrophone, type SourceHandle } from "@/lib/audio/sources";
@@ -16,6 +17,12 @@ import {
   topSoundClass,
   type Device,
 } from "@/lib/types";
+
+/**
+ * Ниже этого уровня звука нет вообще — это цифровой ноль, а не тихая комната:
+ * у любого живого микрофона есть собственный шум около −60 дБ.
+ */
+const SILENT_INPUT_DB = -95;
 
 /** One entry of public/audio/samples.json, written by scripts/gen-audio.mjs. */
 interface SampleFile {
@@ -37,6 +44,8 @@ interface SensorPanelProps {
   target: Device | null;
   /** Where every frame of features goes. */
   publish: PublishFeatures;
+  /** Камера подтвердила человека — в журнал тревог. */
+  onCameraPerson: (score: number) => void;
   onSelectDevice: (id: string) => void;
   /** Tells the parent whether the microphone is on, for the header pill. */
   onMicChange: (on: boolean) => void;
@@ -74,7 +83,7 @@ function BoardRow({
   const quiet = board.state === "listening" && board.lastAt > 0 && Date.now() - board.lastAt > 3000;
 
   return (
-    <li className="rounded-xl bg-white/[0.04] p-3">
+    <li className="rounded-xl bg-subtle p-3">
       <div className="flex items-center justify-between gap-2">
         <button
           type="button"
@@ -106,6 +115,18 @@ function BoardRow({
                       ? "кадры не идут"
                       : `${board.frames} кадров${board.battery !== null ? ` · ${board.battery}%` : ""}${gpsNote(board)}`}
             </span>
+            {/*
+              Плата проверяет микрофон при старте и говорит прямым текстом,
+              что с ним не так. Раньше это сообщение видел только тот, кто
+              держал открытым Монитор порта, — а он, чтобы подключиться к
+              сайту, должен быть закрыт. Замкнутый круг: плата жалуется в
+              пустоту, а на сайте просто идут бессмысленные вердикты.
+            */}
+            {board.mic !== null && !board.mic.startsWith("ok") && (
+              <span className="mt-0.5 block text-[11px] leading-snug text-alarm">
+                микрофон: {board.mic}
+              </span>
+            )}
           </span>
         </button>
 
@@ -132,7 +153,7 @@ function BoardRow({
             onClick={onDisconnect}
             aria-label="Отключить плату"
             title="Отключить"
-            className="flex h-6 w-6 items-center justify-center rounded-full bg-white/10 text-muted transition-all duration-300 ease-apple hover:bg-white/20 hover:text-ink active:scale-90"
+            className="flex h-6 w-6 items-center justify-center rounded-full bg-subtle text-muted transition-all duration-300 ease-apple hover:bg-raised hover:text-ink active:scale-90"
           >
             <svg width="8" height="8" viewBox="0 0 10 10" aria-hidden="true">
               <path d="M1 1l8 8M9 1l-8 8" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
@@ -180,6 +201,7 @@ export function SensorPanel({
   onSensorDeviceChange,
   target,
   publish,
+  onCameraPerson,
   onSelectDevice,
   onMicChange,
 }: SensorPanelProps) {
@@ -337,7 +359,7 @@ export function SensorPanel({
       </button>
 
       {open && (
-        <div className="border-t border-white/[0.06] px-4 pb-4 pt-3">
+        <div className="border-t border-edge px-4 pb-4 pt-3">
           {/* ── Boards over USB ─────────────────────────────────────── */}
           <div className="mb-1.5 flex items-baseline justify-between">
             <p className="stat-label">Платы по USB</p>
@@ -385,7 +407,7 @@ export function SensorPanel({
           </p>
 
           {/* ── The laptop's own sound ─────────────────────────────── */}
-          <div className="mt-4 border-t border-white/[0.06] pt-3">
+          <div className="mt-4 border-t border-edge pt-3">
             <label className="stat-label mb-1.5 block">Микрофон и файлы → устройство</label>
             <select
               value={sensorDeviceId}
@@ -406,7 +428,7 @@ export function SensorPanel({
               onClick={() => void toggleMic()}
               disabled={!target}
               className={`${buttonClass} w-full ${
-                micOn ? "bg-accent text-canvas" : "bg-raised text-ink hover:bg-raised/70"
+                micOn ? "bg-accent text-white" : "bg-raised text-ink hover:bg-raised/70"
               }`}
             >
               {micOn ? "Выключить микрофон" : "Микрофон ноутбука"}
@@ -420,7 +442,7 @@ export function SensorPanel({
           )}
 
           {/* ── Verdict for the selected device ─────────────────────── */}
-          <div className="mt-3 rounded-xl bg-white/[0.04] p-3">
+          <div className="mt-3 rounded-xl bg-subtle p-3">
             <div className="flex items-baseline justify-between gap-3">
               <span className="min-w-0 truncate text-[17px] font-medium tracking-tightest">
                 {live && top ? SOUND_CLASS_LABELS[top.name] : target ? target.name : "—"}
@@ -462,7 +484,7 @@ export function SensorPanel({
                     title={bandLabel(index)}
                     style={{ height: `${height}%` }}
                     className={`flex-1 rounded-sm transition-all duration-100 ${
-                      live ? "bg-accent/70" : "bg-white/10"
+                      live ? "bg-accent/70" : "bg-raised"
                     }`}
                   />
                 );
@@ -472,6 +494,21 @@ export function SensorPanel({
             {live && (
               <p className="mt-1.5 text-[11px] tabular-nums text-faint">
                 Уровень {live.rms.toFixed(0)} дБ · 60 Гц … 8 кГц
+              </p>
+            )}
+
+            {/*
+              Уровень на самом дне шкалы — это не тихая комната, а полное
+              отсутствие звука: у любого живого микрофона есть собственный шум.
+              Значит, источник выбран не тот, выключен или отдаёт нули. Молча
+              показывать «Тишина 99%» в этом случае — врать: плата в такой
+              ситуации пишет в порт, что микрофон молчит, сайт теперь тоже.
+            */}
+            {live && live.rms <= SILENT_INPUT_DB && (
+              <p className="mt-2 rounded-lg bg-alarm-soft px-3 py-2 text-[12px] leading-relaxed text-alarm">
+                Звук не приходит: уровень на нуле. Проверьте, что выбран нужный микрофон и он не
+                выключен в системе, дайте сайту доступ к микрофону и попробуйте ещё раз. С платой —
+                что она шлёт кадры и что Монитор порта закрыт.
               </p>
             )}
           </div>
@@ -486,11 +523,11 @@ export function SensorPanel({
                     <span className="w-[74px] shrink-0 text-[12px] text-muted">
                       {SOUND_CLASS_LABELS[name]}
                     </span>
-                    <span className="h-1.5 flex-1 overflow-hidden rounded-full bg-white/10">
+                    <span className="h-1.5 flex-1 overflow-hidden rounded-full bg-raised">
                       <span
                         style={{ width: `${classification[name]}%` }}
                         className={`block h-full rounded-full transition-all duration-200 ${
-                          top?.name === name ? "bg-accent" : "bg-white/25"
+                          top?.name === name ? "bg-accent" : "bg-muted/40"
                         }`}
                       />
                     </span>
@@ -530,6 +567,9 @@ export function SensorPanel({
               </div>
             )}
           </div>
+
+          {/* Камера: второй, независимый ответ на вопрос «есть ли человек». */}
+          <CameraPanel onPerson={onCameraPerson} />
         </div>
       )}
     </div>

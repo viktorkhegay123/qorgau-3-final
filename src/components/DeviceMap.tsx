@@ -9,6 +9,7 @@ import Map, {
   type MapRef,
 } from "react-map-gl/maplibre";
 import "maplibre-gl/dist/maplibre-gl.css";
+import { useTheme } from "@/context/ThemeContext";
 import { DeviceMarker } from "@/components/DeviceMarker";
 import {
   MAP_STYLES,
@@ -44,7 +45,18 @@ interface DeviceMapProps {
 
 export function DeviceMap({ devices, selectedId, onSelect, mapRef, pick = null }: DeviceMapProps) {
   const fitted = useRef(false);
-  const [style, setStyle] = useState<MapStyleName>(resolveDefaultStyle);
+  const { theme } = useTheme();
+  const [userSelectedStyle, setUserSelectedStyle] = useState<MapStyleName | null>(null);
+
+  // When theme changes, keep basemap aligned with the theme unless the user explicitly chose satellite or terrain
+  useEffect(() => {
+    setUserSelectedStyle((prev) => {
+      if (prev === "satellite" || prev === "terrain") return prev;
+      return theme === "light" ? "light" : "dark";
+    });
+  }, [theme]);
+
+  const style: MapStyleName = userSelectedStyle ?? (theme === "light" ? "light" : resolveDefaultStyle());
   // fitBounds is a no-op until the style has loaded, so wait for it rather
   // than firing once into the void and never retrying.
   const [ready, setReady] = useState(false);
@@ -136,7 +148,7 @@ export function DeviceMap({ devices, selectedId, onSelect, mapRef, pick = null }
           <button
             key={name}
             type="button"
-            onClick={() => setStyle(name)}
+            onClick={() => setUserSelectedStyle(name)}
             aria-pressed={style === name}
             className={`rounded-full px-3.5 py-1.5 text-[12px] font-medium transition-all duration-300 ease-apple ${
               style === name

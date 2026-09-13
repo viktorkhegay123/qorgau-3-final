@@ -4,7 +4,7 @@ import type { DeviceStatus } from "@/lib/types";
 function batteryTone(level: number) {
   if (level <= 15) return { bar: "bg-alarm", fill: "fill-alarm", text: "text-alarm" };
   if (level <= 35) return { bar: "bg-warn", fill: "fill-warn", text: "text-warn" };
-  return { bar: "bg-accent", fill: "fill-white/80", text: "text-ink" };
+  return { bar: "bg-accent", fill: "fill-accent", text: "text-ink" };
 }
 
 interface BatteryIconProps {
@@ -23,8 +23,8 @@ export function BatteryIcon({ level, className = "" }: BatteryIconProps) {
     return (
       <span className={`inline-flex items-center gap-1.5 ${className}`} title="Заряд не сообщается">
         <svg width="25" height="12" viewBox="0 0 27 13" fill="none" aria-hidden="true" className="shrink-0">
-          <rect x="0.5" y="0.5" width="23" height="12" rx="3.6" className="stroke-white/15" strokeWidth="1" />
-          <path d="M25 4.4v4.2a2.4 2.4 0 0 0 0-4.2Z" className="fill-white/15" />
+          <rect x="0.5" y="0.5" width="23" height="12" rx="3.6" className="stroke-muted/35" strokeWidth="1" />
+          <path d="M25 4.4v4.2a2.4 2.4 0 0 0 0-4.2Z" className="fill-muted/35" />
         </svg>
         <span className="text-[13px] font-medium tabular-nums text-faint">—</span>
       </span>
@@ -37,8 +37,8 @@ export function BatteryIcon({ level, className = "" }: BatteryIconProps) {
   return (
     <span className={`inline-flex items-center gap-1.5 ${className}`}>
       <svg width="25" height="12" viewBox="0 0 27 13" fill="none" aria-hidden="true" className="shrink-0">
-        <rect x="0.5" y="0.5" width="23" height="12" rx="3.6" className="stroke-white/25" strokeWidth="1" />
-        <path d="M25 4.4v4.2a2.4 2.4 0 0 0 0-4.2Z" className="fill-white/25" />
+        <rect x="0.5" y="0.5" width="23" height="12" rx="3.6" className="stroke-muted/45" strokeWidth="1" />
+        <path d="M25 4.4v4.2a2.4 2.4 0 0 0 0-4.2Z" className="fill-muted/45" />
         <rect
           x="2"
           y="2"
@@ -60,7 +60,7 @@ export function BatteryIcon({ level, className = "" }: BatteryIconProps) {
 export function BatteryStat({ level }: { level: number | null }) {
   if (level === null) {
     return (
-      <div className="rounded-2xl bg-white/[0.04] p-4">
+      <div className="rounded-2xl bg-subtle p-4">
         <span className="text-[34px] font-semibold leading-none tracking-tightest text-faint">—</span>
         <p className="stat-label mt-2">Заряд</p>
         <p className="mt-2.5 text-[11px] leading-snug text-faint">Плата не сообщает заряд</p>
@@ -72,7 +72,7 @@ export function BatteryStat({ level }: { level: number | null }) {
   const tone = batteryTone(clamped);
 
   return (
-    <div className="rounded-2xl bg-white/[0.04] p-4">
+    <div className="rounded-2xl bg-subtle p-4">
       <div className="flex items-baseline gap-1">
         <span className="text-[34px] font-semibold leading-none tracking-tightest tabular-nums">
           {clamped}
@@ -80,7 +80,7 @@ export function BatteryStat({ level }: { level: number | null }) {
         <span className="text-[17px] font-medium text-muted">%</span>
       </div>
       <p className="stat-label mt-2">Заряд</p>
-      <div className="mt-2.5 h-1 overflow-hidden rounded-full bg-white/10">
+      <div className="mt-2.5 h-1 overflow-hidden rounded-full bg-raised">
         <div
           className={`h-full origin-left rounded-full ${tone.bar} animate-grow transition-all duration-500 ease-apple`}
           style={{ width: `${clamped}%` }}
@@ -118,7 +118,7 @@ export function StatTile({
 const STATUS: Record<DeviceStatus, { label: string; pill: string; dot: string }> = {
   alert: { label: "Тревога", pill: "bg-alarm-soft text-alarm", dot: "bg-alarm" },
   online: { label: "В сети", pill: "bg-accent-soft text-accent", dot: "bg-accent" },
-  offline: { label: "Нет сигнала", pill: "bg-white/[0.06] text-muted", dot: "bg-faint" },
+  offline: { label: "Нет сигнала", pill: "bg-subtle text-muted", dot: "bg-faint" },
 };
 
 interface StatusPillProps {

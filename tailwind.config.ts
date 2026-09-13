@@ -6,6 +6,7 @@ import type { Config } from "tailwindcss";
  * sync, and nothing renders light by accident.
  */
 const config: Config = {
+  darkMode: "class",
   content: ["./src/**/*.{ts,tsx}"],
   theme: {
     extend: {
@@ -23,28 +24,29 @@ const config: Config = {
         ],
       },
       colors: {
-        // Graphite stack — deep, never pure black
-        canvas: "#1C1C1E",
-        surface: "#2C2C2E",
-        raised: "#3A3A3C",
-        ink: "#F5F5F7",
-        muted: "#98989D",
-        faint: "#6E6E73",
+        canvas: "rgb(var(--canvas) / <alpha-value>)",
+        surface: "rgb(var(--surface) / <alpha-value>)",
+        raised: "rgb(var(--raised) / <alpha-value>)",
+        ink: "rgb(var(--ink) / <alpha-value>)",
+        muted: "rgb(var(--muted) / <alpha-value>)",
+        faint: "rgb(var(--faint) / <alpha-value>)",
+        edge: "var(--edge)",
+        subtle: "var(--subtle)",
 
-        // Mint / spring green — Apple's system green, pulled back a shade
+        // Mint / spring green — Apple's system green
         accent: {
-          DEFAULT: "#35D07F",
-          dim: "#2AA867",
-          soft: "rgba(53, 208, 127, 0.12)",
+          DEFAULT: "rgb(var(--accent) / <alpha-value>)",
+          dim: "rgb(var(--accent-dim) / <alpha-value>)",
+          soft: "var(--accent-soft)",
         },
         // Statuses, muted — never neon
         alarm: {
-          DEFAULT: "#E8705F",
-          soft: "rgba(232, 112, 95, 0.12)",
+          DEFAULT: "rgb(var(--alarm) / <alpha-value>)",
+          soft: "var(--alarm-soft)",
         },
         warn: {
-          DEFAULT: "#E0A33F",
-          soft: "rgba(224, 163, 63, 0.12)",
+          DEFAULT: "rgb(var(--warn) / <alpha-value>)",
+          soft: "var(--warn-soft)",
         },
       },
       borderRadius: {
@@ -52,10 +54,9 @@ const config: Config = {
         "5xl": "2.25rem",
       },
       boxShadow: {
-        // Depth comes from shadow, not from borders
-        card: "0 1px 2px rgba(0,0,0,0.30), 0 6px 20px rgba(0,0,0,0.28)",
-        lifted: "0 2px 8px rgba(0,0,0,0.34), 0 18px 50px rgba(0,0,0,0.44)",
-        glow: "0 0 0 1px rgba(255,255,255,0.05), 0 8px 28px rgba(0,0,0,0.40)",
+        card: "var(--shadow-card)",
+        lifted: "var(--shadow-lifted)",
+        glow: "var(--shadow-glow)",
       },
       letterSpacing: {
         tightest: "-0.03em",

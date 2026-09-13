@@ -25,7 +25,7 @@ export function StatsBar({ total, online, alerts, onAdd }: StatsBarProps) {
         onClick={onAdd}
         aria-label="Добавить устройство"
         title="Добавить устройство"
-        className="absolute right-3 top-3 flex h-8 w-8 items-center justify-center rounded-full bg-accent text-canvas shadow-card transition-all duration-300 ease-apple hover:bg-accent-dim active:scale-90"
+        className="absolute right-3 top-3 flex h-8 w-8 items-center justify-center rounded-full bg-accent text-white shadow-card transition-all duration-300 ease-apple hover:bg-accent-dim active:scale-90"
       >
         <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true">
           <path d="M6 1v10M1 6h10" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />

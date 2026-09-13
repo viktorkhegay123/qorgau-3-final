@@ -1,10 +1,13 @@
+"use client";
+
 import Link from "next/link";
+import { useTheme } from "@/context/ThemeContext";
 
 export type ConnectionState = "live" | "idle";
 
 const CONNECTION: Record<ConnectionState, { label: string; dot: string; pill: string }> = {
   live: { label: "В эфире", dot: "bg-accent animate-pulse", pill: "bg-accent-soft text-accent" },
-  idle: { label: "Датчики не подключены", dot: "bg-faint", pill: "bg-white/[0.06] text-muted" },
+  idle: { label: "Датчики не подключены", dot: "bg-faint", pill: "bg-subtle text-muted" },
 };
 
 interface HeaderProps {
@@ -12,14 +15,18 @@ interface HeaderProps {
   connection?: ConnectionState;
   /** Shown after the label, e.g. "2 платы". */
   detail?: string;
+  /** Optional language toggle for the about page */
+  lang?: "ru" | "en";
+  onLangChange?: (lang: "ru" | "en") => void;
 }
 
-export function Header({ connection, detail }: HeaderProps) {
+export function Header({ connection, detail, lang, onLangChange }: HeaderProps) {
+  const { theme, toggleTheme } = useTheme();
   const state = connection ? CONNECTION[connection] : null;
 
   return (
     <header className="glass sticky top-0 z-40 shadow-card">
-      <div className="mx-auto flex h-14 max-w-[1600px] items-center justify-between px-5 sm:px-8">
+      <div className="mx-auto flex h-14 max-w-[1600px] items-center justify-between px-4 sm:px-8">
         <Link
           href="/"
           className="flex items-center gap-2.5 transition-opacity duration-300 ease-apple hover:opacity-70"
@@ -36,17 +43,42 @@ export function Header({ connection, detail }: HeaderProps) {
             <circle cx="9" cy="9.6" r="1.7" className="fill-accent" />
           </svg>
           {/* Two-tone wordmark */}
-          <span className="text-[17px] font-semibold tracking-tight">
+          <span className="text-[17px] font-semibold tracking-tight text-ink">
             Qor<span className="text-accent">gau</span>
           </span>
         </Link>
 
-        <div className="flex items-center gap-4 text-[13px] text-muted sm:gap-6">
+        <div className="flex items-center gap-3 text-[13px] text-muted sm:gap-5">
+          {lang && onLangChange && (
+            <div className="hidden sm:flex rounded-full bg-subtle p-[2px]">
+              <button
+                type="button"
+                onClick={() => onLangChange("ru")}
+                aria-pressed={lang === "ru"}
+                className={`rounded-full px-2.5 py-1 text-[12px] font-medium transition-all duration-300 ease-apple ${
+                  lang === "ru" ? "bg-raised text-ink shadow-sm" : "text-muted hover:text-ink"
+                }`}
+              >
+                Русский
+              </button>
+              <button
+                type="button"
+                onClick={() => onLangChange("en")}
+                aria-pressed={lang === "en"}
+                className={`rounded-full px-2.5 py-1 text-[12px] font-medium transition-all duration-300 ease-apple ${
+                  lang === "en" ? "bg-raised text-ink shadow-sm" : "text-muted hover:text-ink"
+                }`}
+              >
+                English
+              </button>
+            </div>
+          )}
+
           {state ? (
             <>
               <Link
                 href="/about"
-                className="hidden transition-colors duration-300 ease-apple hover:text-ink sm:block"
+                className="transition-colors duration-300 ease-apple hover:text-ink"
               >
                 О проекте
               </Link>
@@ -54,8 +86,9 @@ export function Header({ connection, detail }: HeaderProps) {
                 className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[12px] font-medium transition-colors duration-300 ease-apple ${state.pill}`}
               >
                 <span className={`h-1.5 w-1.5 rounded-full ${state.dot}`} />
-                {state.label}
-                {detail && <span className="hidden opacity-70 sm:inline">· {detail}</span>}
+                <span className="hidden sm:inline">{state.label}</span>
+                <span className="sm:hidden">{connection === "live" ? "В эфире" : "Офлайн"}</span>
+                {detail && <span className="hidden sm:inline">· {detail}</span>}
               </span>
             </>
           ) : (
@@ -63,9 +96,49 @@ export function Header({ connection, detail }: HeaderProps) {
               href="/"
               className="transition-colors duration-300 ease-apple hover:text-ink"
             >
-              Карта
+              {lang === "en" ? "Map" : "Карта"}
             </Link>
           )}
+
+          {/* Theme switcher (dark / light) */}
+          <button
+            type="button"
+            onClick={toggleTheme}
+            aria-label={theme === "dark" ? "Переключить на светлую тему" : "Переключить на тёмную тему"}
+            title={theme === "dark" ? "Светлая тема" : "Тёмная тема"}
+            className="flex h-8 w-8 items-center justify-center rounded-full bg-subtle text-muted transition-all duration-300 ease-apple hover:bg-raised hover:text-ink active:scale-90"
+          >
+            {theme === "dark" ? (
+              <svg
+                width="15"
+                height="15"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                aria-hidden="true"
+              >
+                <circle cx="12" cy="12" r="4" />
+                <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41" />
+              </svg>
+            ) : (
+              <svg
+                width="15"
+                height="15"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                aria-hidden="true"
+              >
+                <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z" />
+              </svg>
+            )}
+          </button>
         </div>
       </div>
     </header>

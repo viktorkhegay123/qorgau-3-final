@@ -19,14 +19,16 @@ export const PARK_CENTER = { lat: 43.11, lng: 76.98 };
  * map is not empty. They are ordinary records: rename, move or delete them.
  * None of them reports anything until a sensor is pointed at it.
  */
-export const DEFAULT_DEVICES: DeviceRecord[] = [
-  { id: "QRG-001", name: "Большое Алматинское ущелье", lat: 43.0561, lng: 76.9848 },
-  { id: "QRG-002", name: "Медеу, гребень", lat: 43.1571, lng: 77.0574 },
-  { id: "QRG-003", name: "Долина Кимасар", lat: 43.1348, lng: 77.0812 },
-  { id: "QRG-004", name: "Бутаковский водопад", lat: 43.1689, lng: 77.1204 },
-  { id: "QRG-005", name: "Плато Кок-Жайляу", lat: 43.1402, lng: 77.0208 },
-  { id: "QRG-006", name: "Проходное ущелье", lat: 43.0912, lng: 76.8931 },
-].map((record) => ({ ...record, createdAt: 0, origin: "manual" as const, followGps: false }));
+export const DEFAULT_DEVICES: DeviceRecord[] = [];
+
+export const LEGACY_FAKE_NAMES = new Set([
+  "Большое Алматинское ущелье",
+  "Медеу, гребень",
+  "Долина Кимасар",
+  "Бутаковский водопад",
+  "Плато Кок-Жайляу",
+  "Проходное ущелье",
+]);
 
 export const ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9_-]{0,23}$/;
 
@@ -46,7 +48,7 @@ export function isValidLng(value: number): boolean {
   return Number.isFinite(value) && value >= -180 && value <= 180;
 }
 
-/** QRG-007 after QRG-006; skips anything already taken. */
+/** Suggested next device id; starts at QRG-001. */
 export function nextDeviceId(existing: DeviceRecord[]): string {
   const taken = new Set(existing.map((device) => device.id.toUpperCase()));
   let n = 1;
@@ -81,12 +83,85 @@ function toRecord(raw: unknown): DeviceRecord | null {
   };
 }
 
+const CLEANUP_MIGRATION_KEY = "qorgau.purge_fake_defaults.v2";
+
+function purgeLegacyFakeDevices(): void {
+  if (typeof window === "undefined") return;
+  try {
+    if (window.localStorage.getItem(CLEANUP_MIGRATION_KEY)) return;
+
+    const raw = window.localStorage.getItem(STORAGE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed)) {
+        const remaining: unknown[] = [];
+        const removedIds = new Set<string>();
+
+        for (const item of parsed) {
+          if (!item || typeof item !== "object") continue;
+          const o = item as Record<string, unknown>;
+          const name = typeof o.name === "string" ? o.name.trim() : "";
+          const id = typeof o.id === "string" ? normaliseId(o.id) : "";
+          const createdAt = Number(o.createdAt);
+
+          // Purge only legacy seeded devices matching the 6 fake places
+          const isLegacyFake =
+            LEGACY_FAKE_NAMES.has(name) && (!createdAt || createdAt === 0);
+
+          if (isLegacyFake) {
+            if (id) removedIds.add(id);
+          } else {
+            remaining.push(item);
+          }
+        }
+
+        window.localStorage.setItem(STORAGE_KEY, JSON.stringify(remaining));
+
+        if (removedIds.size > 0) {
+          try {
+            const rawSummaries = window.localStorage.getItem("qorgau.readings.v1");
+            if (rawSummaries) {
+              const parsedSummaries = JSON.parse(rawSummaries) as Record<string, unknown>;
+              let changed = false;
+              for (const id of removedIds) {
+                if (id in parsedSummaries) {
+                  delete parsedSummaries[id];
+                  changed = true;
+                }
+              }
+              if (changed) {
+                window.localStorage.setItem("qorgau.readings.v1", JSON.stringify(parsedSummaries));
+              }
+            }
+
+            const rawEvents = window.localStorage.getItem("qorgau.events.v1");
+            if (rawEvents) {
+              const parsedEvents = JSON.parse(rawEvents);
+              if (Array.isArray(parsedEvents)) {
+                const cleanedEvents = parsedEvents.filter(
+                  (e) => !e || typeof e !== "object" || !removedIds.has(normaliseId(String(e.deviceId))),
+                );
+                window.localStorage.setItem("qorgau.events.v1", JSON.stringify(cleanedEvents));
+              }
+            }
+          } catch {}
+        }
+      }
+    }
+    window.localStorage.setItem(CLEANUP_MIGRATION_KEY, "true");
+  } catch {
+    // Ignore localStorage errors
+  }
+}
+
 /**
  * Reads the roster. Returns null when nothing has been stored yet — the caller
  * decides whether that means "seed the defaults" or "the user deleted them all".
  */
 export function loadDevices(): DeviceRecord[] | null {
   if (typeof window === "undefined") return null;
+  purgeLegacyFakeDevices();
+
   let text: string | null;
   try {
     text = window.localStorage.getItem(STORAGE_KEY);
@@ -103,6 +178,9 @@ export function loadDevices(): DeviceRecord[] | null {
     for (const item of parsed) {
       const record = toRecord(item);
       if (record && !seen.has(record.id)) {
+        if (LEGACY_FAKE_NAMES.has(record.name) && record.createdAt === 0) {
+          continue;
+        }
         seen.add(record.id);
         records.push(record);
       }

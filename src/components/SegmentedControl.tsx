@@ -26,11 +26,11 @@ export function SegmentedControl({ value, onChange, counts }: SegmentedControlPr
     <div
       role="tablist"
       aria-label="Фильтр устройств"
-      className="relative flex rounded-full bg-black/25 p-[3px]"
+      className="relative flex rounded-full bg-black/[0.08] dark:bg-black/25 p-[3px]"
     >
       <span
         aria-hidden="true"
-        className="absolute inset-y-[3px] left-0 rounded-full bg-raised shadow-sm transition-transform duration-300 ease-apple"
+        className="absolute inset-y-[3px] left-0 rounded-full bg-surface dark:bg-raised shadow-sm transition-transform duration-300 ease-apple"
         style={{
           width: `calc((100% - 6px) / ${OPTIONS.length})`,
           transform: `translateX(calc(${index} * 100% + 3px))`,

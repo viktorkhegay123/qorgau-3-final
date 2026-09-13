@@ -22,7 +22,7 @@ interface DeviceListProps {
   selectedId: string | null;
   onSelect: (device: Device) => void;
   onAdd: () => void;
-  onRestoreDefaults: () => void;
+  onRestoreDefaults?: () => void;
   now: number;
   loading: boolean;
 }
@@ -42,7 +42,6 @@ export function DeviceList({
   selectedId,
   onSelect,
   onAdd,
-  onRestoreDefaults,
   now,
   loading,
 }: DeviceListProps) {
@@ -52,7 +51,7 @@ export function DeviceList({
         {[0, 1, 2, 3].map((index) => (
           <div
             key={index}
-            className="h-[96px] animate-pulse rounded-2xl bg-white/[0.04]"
+            className="h-[96px] animate-pulse rounded-2xl bg-subtle"
             style={{ animationDelay: `${index * 90}ms` }}
           />
         ))}
@@ -70,16 +69,9 @@ export function DeviceList({
         <button
           type="button"
           onClick={onAdd}
-          className="mt-5 rounded-full bg-accent px-5 py-2.5 text-[13px] font-medium text-canvas transition-all duration-300 ease-apple hover:bg-accent-dim active:scale-95"
+          className="mt-5 rounded-full bg-accent px-5 py-2.5 text-[13px] font-medium text-white transition-all duration-300 ease-apple hover:bg-accent-dim active:scale-95 shadow-sm"
         >
           Добавить устройство
-        </button>
-        <button
-          type="button"
-          onClick={onRestoreDefaults}
-          className="mt-3 block w-full text-[12px] text-faint transition-colors duration-300 ease-apple hover:text-muted"
-        >
-          Вернуть шесть точек в Иле-Алатау
         </button>
       </div>
     );

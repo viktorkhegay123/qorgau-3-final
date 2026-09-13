@@ -3,8 +3,67 @@
 @tailwind utilities;
 
 @layer base {
-  :root {
+  :root,
+  html.dark {
     color-scheme: dark;
+    --canvas: 28 28 30; /* #1C1C1E */
+    --surface: 44 44 46; /* #2C2C2E */
+    --raised: 58 58 60; /* #3A3A3C */
+    --ink: 245 245 247; /* #F5F5F7 */
+    --muted: 152 152 157; /* #98989D */
+    --faint: 110 110 115; /* #6E6E73 */
+
+    --accent: 53 208 127; /* #35D07F */
+    --accent-dim: 42 168 103; /* #2AA867 */
+    --accent-soft: rgba(53, 208, 127, 0.14);
+
+    --alarm: 232 112 95; /* #E8705F */
+    --alarm-soft: rgba(232, 112, 95, 0.14);
+
+    --warn: 224 163 63; /* #E0A33F */
+    --warn-soft: rgba(224, 163, 63, 0.14);
+
+    --edge: rgba(255, 255, 255, 0.08);
+    --subtle: rgba(255, 255, 255, 0.05);
+    --glass-bg: rgba(28, 28, 30, 0.74);
+
+    --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.30), 0 6px 20px rgba(0, 0, 0, 0.28);
+    --shadow-lifted: 0 2px 8px rgba(0, 0, 0, 0.34), 0 18px 50px rgba(0, 0, 0, 0.44);
+    --shadow-glow: 0 0 0 1px rgba(255, 255, 255, 0.05), 0 8px 28px rgba(0, 0, 0, 0.40);
+
+    --ctrl-group-bg: rgba(44, 44, 46, 0.85);
+    --ctrl-attrib-bg: rgba(0, 0, 0, 0.45);
+  }
+
+  html.light {
+    color-scheme: light;
+    --canvas: 242 242 247; /* #F2F2F7 Apple System Grouped Background */
+    --surface: 255 255 255; /* #FFFFFF Apple System Background (cards) */
+    --raised: 229 229 234; /* #E5E5EA Apple System Gray 5 */
+    --ink: 28 28 30; /* #1C1C1E Apple Label */
+    --muted: 99 99 102; /* #636366 Apple Secondary Label */
+    --faint: 142 142 147; /* #8E8E93 Apple Tertiary Label */
+
+    --accent: 36 138 84; /* Apple Forest Green */
+    --accent-dim: 27 107 64;
+    --accent-soft: rgba(36, 138, 84, 0.12);
+
+    --alarm: 211 56 36;
+    --alarm-soft: rgba(211, 56, 36, 0.12);
+
+    --warn: 184 123 20;
+    --warn-soft: rgba(184, 123, 20, 0.12);
+
+    --edge: rgba(0, 0, 0, 0.08);
+    --subtle: rgba(0, 0, 0, 0.04);
+    --glass-bg: rgba(255, 255, 255, 0.82);
+
+    --shadow-card: 0 1px 3px rgba(0, 0, 0, 0.06), 0 4px 16px rgba(0, 0, 0, 0.06);
+    --shadow-lifted: 0 4px 16px rgba(0, 0, 0, 0.09), 0 16px 40px rgba(0, 0, 0, 0.12);
+    --shadow-glow: 0 0 0 1px rgba(0, 0, 0, 0.05), 0 8px 24px rgba(0, 0, 0, 0.08);
+
+    --ctrl-group-bg: rgba(255, 255, 255, 0.90);
+    --ctrl-attrib-bg: rgba(255, 255, 255, 0.75);
   }
 
   html {
@@ -36,12 +95,14 @@
 @layer components {
   /* iOS Control Center glass over the map */
   .glass {
-    @apply bg-[#1C1C1E]/70 backdrop-blur-2xl backdrop-saturate-150;
+    background-color: var(--glass-bg);
+    backdrop-filter: blur(24px) saturate(150%);
+    -webkit-backdrop-filter: blur(24px) saturate(150%);
   }
 
   /* Separation without a hard 1px line: a barely-there top highlight */
   .edge {
-    @apply border border-white/[0.06];
+    border-color: var(--edge);
   }
 
   /* Small uppercase caption under a big number, Health-app style */
@@ -60,30 +121,39 @@
   }
 }
 
-/* MapLibre chrome, toned down to sit inside the dark interface */
+/* MapLibre chrome, responsive to light and dark themes */
 .maplibregl-ctrl-attrib {
-  @apply !bg-black/40 !text-[10px] backdrop-blur-md;
-  opacity: 0.6;
+  background-color: var(--ctrl-attrib-bg) !important;
+  color: rgb(var(--ink)) !important;
+  font-size: 10px !important;
+  backdrop-filter: blur(8px);
+  opacity: 0.8;
 }
 
 .maplibregl-ctrl-attrib a {
-  @apply !text-muted;
+  color: rgb(var(--muted)) !important;
 }
 
 .maplibregl-ctrl-group {
-  @apply !bg-[#2C2C2E]/85 backdrop-blur-xl;
+  background-color: var(--ctrl-group-bg) !important;
+  backdrop-filter: blur(16px);
   border-radius: 12px !important;
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.3), 0 6px 20px rgba(0, 0, 0, 0.3) !important;
+  box-shadow: var(--shadow-card) !important;
   overflow: hidden;
 }
 
 .maplibregl-ctrl-group button + button {
-  border-top-color: rgba(255, 255, 255, 0.07) !important;
+  border-top: 1px solid var(--edge) !important;
 }
 
-/* The control icons ship as dark SVGs; flip them for a dark surface */
-.maplibregl-ctrl-group button .maplibregl-ctrl-icon {
+/* Control icons ship as dark SVGs; invert for dark mode */
+html.dark .maplibregl-ctrl-group button .maplibregl-ctrl-icon,
+:root:not(.light) .maplibregl-ctrl-group button .maplibregl-ctrl-icon {
   filter: invert(1) brightness(1.4);
+}
+
+html.light .maplibregl-ctrl-group button .maplibregl-ctrl-icon {
+  filter: none;
 }
 
 .maplibregl-canvas:focus {

@@ -55,8 +55,7 @@ export function useDeviceStore(): DeviceStore {
   useEffect(() => {
     const stored = loadDevices();
     if (stored === null) {
-      // First visit: seed the park so there is something to point a sensor at.
-      commit(DEFAULT_DEVICES.map((record) => ({ ...record, createdAt: Date.now() })));
+      commit([]);
     } else {
       latest.current = stored;
       setRecords(stored);
@@ -124,12 +123,8 @@ export function useDeviceStore(): DeviceStore {
   const suggestId = useCallback(() => nextDeviceId(latest.current), []);
 
   const restoreDefaults = useCallback(() => {
-    const taken = new Set(latest.current.map((device) => device.id));
-    const missing = DEFAULT_DEVICES.filter((device) => !taken.has(device.id)).map(
-      (device) => ({ ...device, createdAt: Date.now() }),
-    );
-    commit([...latest.current, ...missing]);
-  }, [commit]);
+    // No-op: fake default devices removed
+  }, []);
 
   return useMemo(
     () => ({ records, hydrated, add, update, remove, suggestId, restoreDefaults }),
