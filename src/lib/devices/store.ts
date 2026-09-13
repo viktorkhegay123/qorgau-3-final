@@ -30,6 +30,24 @@ export const LEGACY_FAKE_NAMES = new Set([
   "Проходное ущелье",
 ]);
 
+export const LEGACY_FAKE_IDS = new Set([
+  "QRG-001",
+  "QRG-002",
+  "QRG-003",
+  "QRG-004",
+  "QRG-005",
+  "QRG-006",
+]);
+
+export const LEGACY_FAKE_COORDS = [
+  { lat: 43.0561, lng: 76.9848 }, // Большое Алматинское ущелье
+  { lat: 43.1571, lng: 77.0574 }, // Медеу, гребень
+  { lat: 43.1348, lng: 77.0812 }, // Долина Кимасар
+  { lat: 43.1689, lng: 77.1204 }, // Бутаковский водопад
+  { lat: 43.1402, lng: 77.0208 }, // Плато Кок-Жайляу
+  { lat: 43.0912, lng: 76.8931 }, // Проходное ущелье
+];
+
 export const ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9_-]{0,23}$/;
 
 export function normaliseId(raw: string): string {
@@ -64,6 +82,64 @@ export function nextDeviceId(existing: DeviceRecord[]): string {
   return candidate;
 }
 
+export function isLegacyFakeDevice(record: {
+  id?: string;
+  name?: string;
+  lat?: number;
+  lng?: number;
+  origin?: string;
+}): boolean {
+  if (!record) return false;
+  const rawName = typeof record.name === "string" ? record.name.trim() : "";
+  const nameLower = rawName.toLowerCase();
+  const nameNorm = nameLower.replace(/[\s\-_,.]+/g, " ").trim();
+  const id = typeof record.id === "string" ? normaliseId(record.id) : "";
+
+  // 1. Direct name match (exact, lowercased, or normalized)
+  if (LEGACY_FAKE_NAMES.has(rawName)) return true;
+  for (const fake of LEGACY_FAKE_NAMES) {
+    const fakeNorm = fake.toLowerCase().replace(/[\s\-_,.]+/g, " ").trim();
+    if (nameLower === fake.toLowerCase() || nameNorm === fakeNorm) {
+      return true;
+    }
+  }
+
+  // 2. Substrings of known mock places
+  const fakeKeywords = [
+    "большое алматинское",
+    "алматинское ущелье",
+    "медеу",
+    "кимасар",
+    "бутаковск",
+    "кок-жайляу",
+    "кок жайляу",
+    "кокжайляу",
+    "проходное ущелье",
+  ];
+  for (const kw of fakeKeywords) {
+    if (nameLower.includes(kw) || nameNorm.includes(kw.replace(/[\s\-_,.]+/g, " "))) {
+      return true;
+    }
+  }
+
+  // 3. Known fake coordinates (unless it's an actively detected ESP32 board)
+  if (record.origin !== "board" && typeof record.lat === "number" && typeof record.lng === "number") {
+    const matchesCoord = LEGACY_FAKE_COORDS.some(
+      (c) => Math.abs(c.lat - record.lat!) < 0.0005 && Math.abs(c.lng - record.lng!) < 0.0005,
+    );
+    if (matchesCoord) return true;
+  }
+
+  // 4. Legacy fake ID without a board origin if name is missing or matches id
+  if (record.origin !== "board" && LEGACY_FAKE_IDS.has(id)) {
+    if (!rawName || rawName === id || nameLower.startsWith("qrg-")) {
+      return true;
+    }
+  }
+
+  return false;
+}
+
 function toRecord(raw: unknown): DeviceRecord | null {
   if (!raw || typeof raw !== "object") return null;
   const o = raw as Record<string, unknown>;
@@ -83,13 +159,23 @@ function toRecord(raw: unknown): DeviceRecord | null {
   };
 }
 
-const CLEANUP_MIGRATION_KEY = "qorgau.purge_fake_defaults.v2";
-
-function purgeLegacyFakeDevices(): void {
+export function purgeLegacyFakeDevices(): void {
   if (typeof window === "undefined") return;
   try {
-    if (window.localStorage.getItem(CLEANUP_MIGRATION_KEY)) return;
+    // 1. Remove obsolete migration keys so nothing blocks or lingers
+    window.localStorage.removeItem("qorgau.purge_fake_defaults.v2");
+    window.localStorage.removeItem("qorgau.purge_fake_defaults.v1");
+    window.localStorage.removeItem("qorgau.purge_fake_defaults");
 
+    // 2. Remove alternate / obsolete device keys
+    const legacyKeys = ["qorgau_devices", "qorgau.devices", "devices"];
+    for (const key of legacyKeys) {
+      try {
+        window.localStorage.removeItem(key);
+      } catch {}
+    }
+
+    // 3. Clean the authoritative storage key
     const raw = window.localStorage.getItem(STORAGE_KEY);
     if (raw) {
       const parsed = JSON.parse(raw);
@@ -100,55 +186,73 @@ function purgeLegacyFakeDevices(): void {
         for (const item of parsed) {
           if (!item || typeof item !== "object") continue;
           const o = item as Record<string, unknown>;
-          const name = typeof o.name === "string" ? o.name.trim() : "";
-          const id = typeof o.id === "string" ? normaliseId(o.id) : "";
-          const createdAt = Number(o.createdAt);
+          const isFake = isLegacyFakeDevice({
+            id: typeof o.id === "string" ? o.id : undefined,
+            name: typeof o.name === "string" ? o.name : undefined,
+            lat: typeof o.lat === "number" ? o.lat : Number(o.lat),
+            lng: typeof o.lng === "number" ? o.lng : Number(o.lng),
+            origin: typeof o.origin === "string" ? o.origin : undefined,
+          });
 
-          // Purge only legacy seeded devices matching the 6 fake places
-          const isLegacyFake =
-            LEGACY_FAKE_NAMES.has(name) && (!createdAt || createdAt === 0);
-
-          if (isLegacyFake) {
+          if (isFake) {
+            const id = typeof o.id === "string" ? normaliseId(o.id) : "";
             if (id) removedIds.add(id);
           } else {
             remaining.push(item);
           }
         }
 
-        window.localStorage.setItem(STORAGE_KEY, JSON.stringify(remaining));
+        // If fake devices were removed OR if the list was changed
+        if (removedIds.size > 0 || remaining.length !== parsed.length) {
+          window.localStorage.setItem(STORAGE_KEY, JSON.stringify(remaining));
 
-        if (removedIds.size > 0) {
-          try {
-            const rawSummaries = window.localStorage.getItem("qorgau.readings.v1");
-            if (rawSummaries) {
-              const parsedSummaries = JSON.parse(rawSummaries) as Record<string, unknown>;
-              let changed = false;
-              for (const id of removedIds) {
-                if (id in parsedSummaries) {
-                  delete parsedSummaries[id];
-                  changed = true;
+          if (removedIds.size > 0) {
+            try {
+              const rawSummaries = window.localStorage.getItem("qorgau.readings.v1");
+              if (rawSummaries) {
+                const parsedSummaries = JSON.parse(rawSummaries) as Record<string, unknown>;
+                let changed = false;
+                for (const id of removedIds) {
+                  if (id in parsedSummaries) {
+                    delete parsedSummaries[id];
+                    changed = true;
+                  }
+                }
+                if (changed) {
+                  window.localStorage.setItem("qorgau.readings.v1", JSON.stringify(parsedSummaries));
                 }
               }
-              if (changed) {
-                window.localStorage.setItem("qorgau.readings.v1", JSON.stringify(parsedSummaries));
-              }
-            }
 
-            const rawEvents = window.localStorage.getItem("qorgau.events.v1");
-            if (rawEvents) {
-              const parsedEvents = JSON.parse(rawEvents);
-              if (Array.isArray(parsedEvents)) {
-                const cleanedEvents = parsedEvents.filter(
-                  (e) => !e || typeof e !== "object" || !removedIds.has(normaliseId(String(e.deviceId))),
-                );
-                window.localStorage.setItem("qorgau.events.v1", JSON.stringify(cleanedEvents));
+              const rawEvents = window.localStorage.getItem("qorgau.events.v1");
+              if (rawEvents) {
+                const parsedEvents = JSON.parse(rawEvents);
+                if (Array.isArray(parsedEvents)) {
+                  const cleanedEvents = parsedEvents.filter(
+                    (e) => !e || typeof e !== "object" || !removedIds.has(normaliseId(String(e.deviceId))),
+                  );
+                  window.localStorage.setItem("qorgau.events.v1", JSON.stringify(cleanedEvents));
+                }
               }
-            }
-          } catch {}
+
+              const rawBindings = window.localStorage.getItem("qorgau.bindings.v1");
+              if (rawBindings) {
+                const parsedBindings = JSON.parse(rawBindings) as Record<string, unknown>;
+                let changed = false;
+                for (const [k, v] of Object.entries(parsedBindings)) {
+                  if (typeof v === "string" && removedIds.has(normaliseId(v))) {
+                    delete parsedBindings[k];
+                    changed = true;
+                  }
+                }
+                if (changed) {
+                  window.localStorage.setItem("qorgau.bindings.v1", JSON.stringify(parsedBindings));
+                }
+              }
+            } catch {}
+          }
         }
       }
     }
-    window.localStorage.setItem(CLEANUP_MIGRATION_KEY, "true");
   } catch {
     // Ignore localStorage errors
   }
@@ -178,7 +282,7 @@ export function loadDevices(): DeviceRecord[] | null {
     for (const item of parsed) {
       const record = toRecord(item);
       if (record && !seen.has(record.id)) {
-        if (LEGACY_FAKE_NAMES.has(record.name) && record.createdAt === 0) {
+        if (isLegacyFakeDevice(record)) {
           continue;
         }
         seen.add(record.id);
