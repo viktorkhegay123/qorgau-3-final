@@ -1,3 +1,4 @@
+import { purgeLegacyFakeDevices } from "@/lib/devices/store";
 import {
   SOUND_CLASSES,
   type Classification,
@@ -79,6 +80,7 @@ function write(key: string, value: unknown): void {
 }
 
 export function loadSummaries(): SummaryMap {
+  purgeLegacyFakeDevices();
   const raw = read(SUMMARY_KEY);
   if (!raw || typeof raw !== "object") return {};
 
@@ -108,6 +110,7 @@ export function saveSummaries(summaries: SummaryMap): void {
 }
 
 export function loadEvents(): SoundEvent[] {
+  purgeLegacyFakeDevices();
   const raw = read(EVENTS_KEY);
   if (!Array.isArray(raw)) return [];
 
