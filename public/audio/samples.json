@@ -2,7 +2,7 @@
   {
     "file": "bird-demo.wav",
     "name": "bird-demo",
-    "title": "Птица (тональный свист)",
+    "title": "Птица",
     "expected": "animal",
     "expectedLabel": "Птицы, звери"
   },
@@ -37,29 +37,85 @@
   {
     "file": "nature-waterfall.wav",
     "name": "nature-waterfall",
-    "title": "Водопад (громкий ровный шум)",
+    "title": "Водопад",
     "expected": "nature",
     "expectedLabel": "Природа"
   },
   {
     "file": "quiet-demo.wav",
     "name": "quiet-demo",
-    "title": "Тишина (фон леса)",
+    "title": null,
     "expected": "other",
     "expectedLabel": "Тишина"
   },
   {
+    "file": "real-bird-01.wav",
+    "name": "real-bird-01",
+    "title": null,
+    "expected": "animal",
+    "expectedLabel": "Птицы, звери"
+  },
+  {
+    "file": "real-chainsaw-01.wav",
+    "name": "real-chainsaw-01",
+    "title": null,
+    "expected": "chainsaw",
+    "expectedLabel": "Бензопила"
+  },
+  {
+    "file": "real-dog-bark-01.wav",
+    "name": "real-dog-bark-01",
+    "title": null,
+    "expected": "dog",
+    "expectedLabel": "Собака"
+  },
+  {
+    "file": "real-gunshot-01.wav",
+    "name": "real-gunshot-01",
+    "title": null,
+    "expected": "gunshot",
+    "expectedLabel": "Выстрел"
+  },
+  {
+    "file": "real-nature-rain-01.wav",
+    "name": "real-nature-rain-01",
+    "title": null,
+    "expected": "nature",
+    "expectedLabel": "Природа"
+  },
+  {
+    "file": "real-nature-wind-01.wav",
+    "name": "real-nature-wind-01",
+    "title": null,
+    "expected": "nature",
+    "expectedLabel": "Природа"
+  },
+  {
+    "file": "real-vehicle-01.wav",
+    "name": "real-vehicle-01",
+    "title": null,
+    "expected": "vehicle",
+    "expectedLabel": "Транспорт"
+  },
+  {
+    "file": "real-voice-01.wav",
+    "name": "real-voice-01",
+    "title": null,
+    "expected": "voice",
+    "expectedLabel": "Человек"
+  },
+  {
     "file": "vehicle-demo.wav",
     "name": "vehicle-demo",
-    "title": "Машина (гул двигателя)",
+    "title": "Машина",
     "expected": "vehicle",
     "expectedLabel": "Транспорт"
   },
   {
     "file": "voice-demo.wav",
     "name": "voice-demo",
-    "title": "Человек (речь)",
-    "expected": null,
-    "expectedLabel": null
+    "title": null,
+    "expected": "voice",
+    "expectedLabel": "Человек"
   }
 ]

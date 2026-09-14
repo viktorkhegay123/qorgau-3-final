@@ -175,6 +175,7 @@ for (const { file, seconds, synth } of SOUNDS) {
  * `лай собаки.mp3` into the folder is all it takes to add a sample.
  */
 const HINTS = [
+  [/voice|speech|human|laugh|cough|голос|речь|человек/i, "voice", "Человек"],
   [/gun|shot|shoot|rifle|выстрел|ружь|стрель/i, "gunshot", "Выстрел"],
   [/dog|bark|лай|собак|пёс|пес/i, "dog", "Собака"],
   [/chain|saw|пила|бензо|пил/i, "chainsaw", "Бензопила"],

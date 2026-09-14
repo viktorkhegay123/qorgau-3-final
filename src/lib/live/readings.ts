@@ -69,11 +69,11 @@ const ALERT_THRESHOLD = 45;
  * insisting on a steady one costs exactly these few frames of delay.
  */
 const CONFIRM_FRAMES: Record<SoundClass, number> = {
-  chainsaw: 8,
-  vehicle: 8,
-  voice: 6,
-  dog: 5,
-  gunshot: 4,
+  chainsaw: 6,
+  vehicle: 6,
+  voice: 4,
+  dog: 3,
+  gunshot: 2,
   nature: 0,
   animal: 0,
   other: 0,
@@ -87,14 +87,14 @@ const CONFIRM_FRAMES: Record<SoundClass, number> = {
  * that loud that briefly.
  */
 const EVIDENCE_SECONDS: Record<SoundClass, number> = {
-  chainsaw: 1.0,
-  vehicle: 1.0,
+  chainsaw: 0.8,
+  vehicle: 0.8,
   // Речь опознаётся по движению спектра, а движение видно только на нескольких
   // слогах: за полсекунды человек успевает сказать один слог, и он ничем не
   // отличается от крика птицы.
-  voice: 0.8,
-  dog: 0.5,
-  gunshot: 0.25,
+  voice: 0.5,
+  dog: 0.3,
+  gunshot: 0.12,
   nature: 0,
   animal: 0,
   other: 0,

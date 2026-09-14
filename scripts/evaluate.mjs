@@ -176,9 +176,9 @@ function listen(samples) {
     if (showFrames) {
       console.log(
         `    ${(time / 1000).toFixed(2)}s rms=${window.rms.toFixed(1)} duty=${window.duty.toFixed(2)} ` +
-        `onset=${window.onsets.toFixed(2)} steady=${window.steady.toFixed(2)} mod=${window.modDepth.toFixed(2)}@${window.modRate.toFixed(1)}Гц ` +
+        `onset=${window.onsets.toFixed(2)} steady=${window.steady.toFixed(2)} ` +
         `cen=${window.centroid.toFixed(2)} tonal=${window.tonal.toFixed(2)} harm=${window.harmonic.toFixed(2)} ` +
-        `flat=${window.flatness.toFixed(2)} crest=${window.crest.toFixed(2)} span=${window.levelSpan.toFixed(2)} → ${reading.top} ${reading.topValue}%`,
+        `flat=${window.flatness.toFixed(2)} crest=${window.crest.toFixed(2)} span=${window.levelSpan.toFixed(2)} → ${reading.top} ${reading.topValue}% (status: ${reading.status})`,
       );
     }
   }

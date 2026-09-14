@@ -869,9 +869,9 @@ static const int   CLS_ALERT_PCT   = 45;       // уверенность, с к�
 static const uint32_t DANGER_HOLD_MS = 8000;   // выстрел длится 200 мс; красный держим дольше
 
 /** Сколько кадров подряд должны сказать одно и то же, чтобы это была тревога. */
-static const int CLS_CONFIRM[CLS_COUNT] = {0, 0, 6, 5, 8, 8, 4, 0};
+static const int CLS_CONFIRM[CLS_COUNT] = {0, 0, 4, 3, 6, 6, 2, 0};
 /** И сколько секунд звука должно накопиться в окне, прежде чем класс считается. */
-static const float CLS_EVIDENCE[CLS_COUNT] = {0.0f, 0.0f, 0.8f, 0.5f, 1.0f, 1.0f, 0.25f, 0.0f};
+static const float CLS_EVIDENCE[CLS_COUNT] = {0.0f, 0.0f, 0.5f, 0.3f, 0.8f, 0.8f, 0.12f, 0.0f};
 
 /** Сумма полос [from, to) — доля энергии в этом диапазоне, 0..1. */
 static float bandSum(int from, int to) {
@@ -905,111 +905,99 @@ static float classScore(const float *w, const float *v, int n, const float *gate
 }
 
 static void classifyWindow() {
-  float deepLow = bandSum(0, 3);    //   60 –  150 Гц  гул двигателя
-  float body    = bandSum(3, 11);   //  150 – 1700 Гц  корпус бензопилы
-  float mid     = bandSum(6, 13);   //  380 – 3200 Гц  форманты лая
-  float speech  = bandSum(5, 12);   //  280 – 2400 Гц  форманты голоса
-  float veryHigh = bandSum(11, 16); //  1.7 –    8 кГц птицы и стрёкот
-  float high    = bandSum(10, 16);  //  1.3 –    8 кГц птицы, стрёкот, шипение
+  float deepLow   = bandSum(0, 3);    //   60 –  150 Гц
+  float lowEngine = bandSum(0, 6);    //   60 –  380 Гц  гул двигателя
+  float body      = bandSum(3, 11);   //  150 – 1700 Гц  корпус бензопилы
+  float mid       = bandSum(6, 13);   //  380 – 3200 Гц  форманты лая
+  float speech    = bandSum(5, 12);   //  280 – 2400 Гц  форманты голоса
+  float veryHigh  = bandSum(11, 16);  //  1.7 –    8 кГц птицы и стрёкот
+  float high      = bandSum(10, 16);  //  1.3 –    8 кГц птицы, стрёкот, шипение
 
   float score[CLS_COUNT];
   {
-    // Природа: звук, который просто идёт и идёт. Обязательных условий нет —
-    // это класс по умолчанию: когда ничто другое не подошло, в лесу шумит лес.
-    // Зато есть терм «это не мотор»: ровный звук с высотой тона издаёт
-    // механизм, и без этого терма природа выигрывала у бензопилы.
+    // Природа: звук, который просто идёт и идёт.
     const float w[] = {3.0f, 3.0f, 2.5f, 2.5f, 3.0f, 2.0f, 2.0f, 3.0f};
     const float v[] = {
       rampf(win.duty, 0.5f, 0.9f),
       1.0f - rampf(win.onsets, 0.12f, 0.5f),
       1.0f - rampf(win.levelSpan, 0.2f, 0.6f),
       1.0f - rampf(win.harmonic, 0.25f, 0.55f),
-      1.0f - rampf(win.harmonic, 0.25f, 0.55f) * rampf(win.steady, 0.3f, 0.7f),
+      1.0f - rampf(win.steady, 0.5f, 0.85f) * rampf(lowEngine, 0.22f, 0.45f),
       rampf(win.spread, 0.7f, 0.9f),
       1.0f - rampf(win.bandPeak, 0.2f, 0.45f),
-      1.0f - rampf(deepLow, 0.2f, 0.42f),
+      1.0f - rampf(lowEngine, 0.22f, 0.48f),
     };
     score[CLS_NATURE] = classScore(w, v, 8, NULL, 0);
   }
   {
     // Птицы и стрёкот: энергия высоко и собрана в узкие пики.
-    const float w[] = {3.0f, 2.5f, 2.0f, 2.5f, 2.0f, 1.5f};
+    const float w[] = {3.0f, 2.5f, 2.0f, 2.0f, 1.5f};
     const float v[] = {
       rampf(win.bandPeak, 0.15f, 0.35f),
       rampf(high, 0.18f, 0.4f),
       rampf(win.zcr, 0.08f, 0.25f),
-      1.0f - rampf(win.levelSpan, 0.5f, 0.9f),
       rampf(win.tonal, 0.3f, 0.5f),
       1.0f - rampf(deepLow, 0.15f, 0.35f),
     };
-    const float g[] = {rampf(win.centroid, 0.42f, 0.62f)};
-    score[CLS_ANIMAL] = classScore(w, v, 6, g, 1);
+    const float g[] = {
+      rampf(win.centroid, 0.42f, 0.62f),
+      1.0f - rampf(win.levelSpan, 0.6f, 0.95f),
+    };
+    score[CLS_ANIMAL] = classScore(w, v, 5, g, 2);
   }
   {
-    // Человек: речь, смех, крик. Узнаётся не спектром, а его непрерывным
-    // движением — гласные, согласные, паузы между слогами идут четыре-восемь
-    // раз в секунду, и ни один механизм так не делает.
-    //
-    // От птиц отделяется тем, что голос живёт ниже: у речи выше 1.7 кГц лежит
-    // пятая часть энергии, у птичьего пения половина, у стрёкота почти всё.
-    const float w[] = {2.5f, 2.5f, 2.0f, 2.0f, 1.5f};
+    // Человек: речь, смех, кашель, крик.
+    const float w[] = {2.5f, 2.5f, 2.0f, 1.5f};
     const float v[] = {
-      rampf(win.harmonic, 0.25f, 0.6f),
+      rampf(win.harmonic, 0.22f, 0.58f),
       gaussf(win.duty, 0.72f, 0.3f),
       gaussf(win.centroid, 0.55f, 0.15f),
-      1.0f - rampf(win.crest, 0.25f, 0.55f),
       1.0f - rampf(win.bandPeak, 0.3f, 0.55f),
     };
     const float g[] = {
-      rampf(speech, 0.42f, 0.62f),
-      1.0f - rampf(veryHigh, 0.22f, 0.4f),
-      1.0f - rampf(win.steady, 0.45f, 0.75f),
-      1.0f - rampf(win.levelSpan, 0.65f, 0.95f),
+      rampf(speech, 0.40f, 0.60f),
+      1.0f - rampf(veryHigh, 0.24f, 0.45f),
+      1.0f - rampf(win.steady, 0.4f, 0.72f),
+      1.0f - rampf(win.levelSpan, 0.7f, 0.95f),
+      1.0f - rampf(win.crest, 0.35f, 0.7f),
     };
-    score[CLS_VOICE] = classScore(w, v, 5, g, 4);
+    score[CLS_VOICE] = classScore(w, v, 4, g, 5);
   }
   {
-    // Лай: отдельные выкрики с паузами, каждый много громче фона и голосом,
-    // а не щелчком. Похожи кудахтанье и капель, поэтому условий сразу четыре.
-    const float w[] = {2.5f, 2.0f, 1.5f};
+    // Лай: отдельные выкрики с паузами.
+    const float w[] = {2.5f, 2.5f, 2.0f, 1.5f};
     const float v[] = {
-      rampf(mid, 0.3f, 0.5f),
+      rampf(mid, 0.28f, 0.48f),
+      1.0f - rampf(win.crest, 0.25f, 0.55f),
       gaussf(win.centroid, 0.48f, 0.14f),
       rampf(win.harmonic, 0.25f, 0.6f),
     };
     const float g[] = {
-      1.0f - rampf(win.duty, 0.4f, 0.75f),
-      rampf(win.onsets, 0.2f, 0.6f),
-      rampf(win.levelSpan, 0.5f, 0.9f),
-      1.0f - rampf(win.crest, 0.1f, 0.3f),
+      1.0f - rampf(win.duty, 0.35f, 0.75f),
+      rampf(win.onsets, 0.15f, 0.55f),
+      rampf(win.levelSpan, 0.45f, 0.85f),
     };
-    score[CLS_DOG] = classScore(w, v, 3, g, 4);
+    score[CLS_DOG] = classScore(w, v, 4, g, 3);
   }
   {
-    // Двигатель: гул на самых низах, который не меняется. Ветер отсекается
-    // тем, что его энергия сидит выше 150 Гц, костёр — тем, что он трещит.
-    const float w[] = {3.0f, 2.5f, 2.5f, 1.5f};
+    // Двигатель: гул на низах, непрерывный спектр.
+    const float w[] = {3.0f, 3.0f, 2.5f, 1.5f};
     const float v[] = {
-      1.0f - rampf(win.levelSpan, 0.1f, 0.4f),
-      rampf(win.steady, 0.35f, 0.7f),
-      gaussf(win.centroid, 0.3f, 0.14f),
+      1.0f - rampf(win.crest, 0.2f, 0.5f),
+      1.0f - rampf(win.levelSpan, 0.1f, 0.45f),
+      gaussf(win.centroid, 0.3f, 0.15f),
       1.0f - rampf(win.zcr, 0.04f, 0.18f),
     };
     const float g[] = {
-      rampf(deepLow, 0.22f, 0.38f),
-      rampf(win.duty, 0.75f, 0.95f),
+      rampf(lowEngine, 0.22f, 0.45f),
+      rampf(win.duty, 0.65f, 0.92f),
       1.0f - rampf(win.onsets, 0.1f, 0.5f),
-      1.0f - rampf(win.crest, 0.2f, 0.45f),
+      rampf(win.steady, 0.52f, 0.8f),
     };
     score[CLS_VEHICLE] = classScore(w, v, 4, g, 4);
   }
   {
-    // Бензопила: непрерывный мотор, но выше по спектру, чем машина, и с
-    // выраженной высотой тона — пила визжит. Высота тона и отделяет её от
-    // ветра и дождя, которые тоже непрерывны и тоже шумят.
-    // Признака «громко» здесь нет намеренно: громкость говорит, как далеко
-    // источник, а не что это за источник. Пила за двести метров тихая — и
-    // именно её датчик обязан поймать.
+    // Бензопила: непрерывный мотор, выше по спектру, с высотой тона.
     const float w[] = {2.5f, 2.0f, 2.0f, 1.5f};
     const float v[] = {
       rampf(body, 0.35f, 0.55f),
@@ -1026,8 +1014,7 @@ static void classifyWindow() {
     score[CLS_CHAINSAW] = classScore(w, v, 4, g, 4);
   }
   {
-    // Выстрел: одиночный хлопок. Всё окно — тишина, в которой один-два кадра
-    // взлетают на два десятка децибел и тут же гаснут.
+    // Выстрел: одиночный хлопок.
     const float w[] = {2.5f, 2.0f, 2.0f, 2.0f, 1.5f};
     const float v[] = {
       1.0f - rampf(win.duty, 0.15f, 0.6f),
@@ -1037,10 +1024,10 @@ static void classifyWindow() {
       1.0f - rampf(win.centroid, 0.45f, 0.7f),
     };
     const float g[] = {
-      rampf(win.attack, 0.6f, 0.95f),
-      1.0f - rampf(win.duty, 0.45f, 0.8f),
+      rampf(win.attack, 0.35f, 0.8f),
+      1.0f - rampf(win.duty, 0.35f, 0.75f),
       rampf(win.levelSpan, 0.45f, 0.8f),
-      1.0f - rampf(win.harmonic, 0.3f, 0.6f),
+      1.0f - rampf(win.harmonic, 0.45f, 0.8f),
     };
     score[CLS_GUNSHOT] = classScore(w, v, 5, g, 4);
   }
