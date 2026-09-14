@@ -21,6 +21,7 @@ export interface SerialPortLike extends EventTarget {
   open(options: { baudRate: number }): Promise<void>;
   close(): Promise<void>;
   getInfo(): { usbVendorId?: number; usbProductId?: number };
+  setSignals?(signals: { dataTerminalReady?: boolean; requestToSend?: boolean; break?: boolean }): Promise<void>;
 }
 
 interface SerialLike extends EventTarget {
@@ -143,6 +144,15 @@ export interface SerialOptions {
 export async function openPort(port: SerialPortLike, options: SerialOptions): Promise<SerialHandle> {
   await port.open({ baudRate: options.baudRate ?? 115200 });
 
+  // Assert DTR and RTS so ESP32-S3 native USB CDC activates transmission
+  try {
+    if (typeof port.setSignals === "function") {
+      await port.setSignals({ dataTerminalReady: true, requestToSend: true });
+    }
+  } catch {
+    // Some drivers/platforms do not support setSignals, ignore.
+  }
+
   let stopped = false;
   let reader: ReadableStreamDefaultReader<Uint8Array> | null = null;
   let closing: Promise<void> | null = null;
@@ -226,9 +236,14 @@ export async function openPort(port: SerialPortLike, options: SerialOptions): Pr
     if (!stopped) void stop();
   });
 
-  // Ask the board to introduce itself. Firmware without the command ignores
-  // the line, and its frames carry the id anyway.
-  void send({ get: "hello" }).catch(() => {});
+  // Ask the board to introduce itself. Give CDC endpoint a moment to settle, then query.
+  const queryHello = async () => {
+    await new Promise((r) => setTimeout(r, 150));
+    if (!stopped) await send({ get: "hello" });
+    await new Promise((r) => setTimeout(r, 600));
+    if (!stopped) await send({ get: "hello" });
+  };
+  void queryHello().catch(() => {});
 
   return { port, stop, send };
 }
@@ -252,6 +267,18 @@ function handleLine(line: string, options: SerialOptions): void {
       mic: typeof packet.mic === "string" ? packet.mic : null,
     });
     return;
+  }
+
+  if (typeof packet.error === "string") {
+    const errText = packet.error;
+    const boardId = idOf(packet);
+    if (errText.includes("микрофон") || errText.includes("I2S") || errText.includes("порт")) {
+      options.onHello?.({
+        boardId,
+        firmware: null,
+        mic: errText,
+      });
+    }
   }
 
   if (packet.gps && typeof packet.gps === "object") {

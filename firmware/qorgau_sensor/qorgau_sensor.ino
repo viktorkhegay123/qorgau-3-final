@@ -496,7 +496,7 @@ static bool readFrame() {
 #if QORGAU_NEW_I2S
   got = i2s.readBytes((char *)rawBuf, want);
 #else
-  if (i2s_read(I2S_NUM_0, rawBuf, want, &got, portMAX_DELAY) != ESP_OK) return false;
+  if (i2s_read(I2S_NUM_0, rawBuf, want, &got, pdMS_TO_TICKS(150)) != ESP_OK) return false;
 #endif
 
   if (got < want) return false;

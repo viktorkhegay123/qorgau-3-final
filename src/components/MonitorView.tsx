@@ -84,11 +84,28 @@ export function MonitorView() {
     return () => window.clearTimeout(timer);
   }, [notice]);
 
-  /** Where a new device lands before the user places it: the middle of the view. */
+  // Where a new device lands before the user places it: the middle of the view.
   const viewCenter = useCallback((): LatLng => {
     const center = mapRef.current?.getCenter();
     return center ? { lat: center.lat, lng: center.lng } : PARK_CENTER;
   }, []);
+
+  const ensureDevice = useCallback((): string => {
+    if (store.records.length > 0) {
+      const current = store.records.find((r) => r.id === sensorDeviceId) ?? store.records[0];
+      if (current) return current.id;
+    }
+    const at = viewCenter();
+    const record = store.add({
+      id: "MIC-001",
+      name: "Микрофон ноутбука",
+      lat: at.lat,
+      lng: at.lng,
+      origin: "manual",
+    });
+    setSensorDeviceId(record.id);
+    return record.id;
+  }, [store, sensorDeviceId, viewCenter]);
 
   // A board that introduces itself with an id nobody has heard of becomes a
   // device on the spot. That is the whole "plug it in and it appears" flow:
@@ -392,6 +409,7 @@ export function MonitorView() {
               onCameraPerson={(score) => sensorDeviceId && logCamera(sensorDeviceId, score)}
               onSelectDevice={selectById}
               onMicChange={setMicOn}
+              onEnsureDevice={ensureDevice}
             />
           )}
 
