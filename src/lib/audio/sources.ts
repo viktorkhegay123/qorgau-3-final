@@ -21,15 +21,24 @@ export async function startMicrophone(
   deviceId: string,
   onFeatures: (features: Features) => void,
 ): Promise<SourceHandle> {
-  const stream = await navigator.mediaDevices.getUserMedia({
-    audio: {
-      echoCancellation: false,
-      noiseSuppression: false,
-      autoGainControl: false,
-    },
-  });
+  let stream: MediaStream;
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({
+      audio: {
+        echoCancellation: false,
+        noiseSuppression: false,
+        autoGainControl: false,
+      },
+    });
+  } catch {
+    // В некоторых окружениях строгие ограничения отклоняются
+    stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+  }
 
   const context = await getSensorContext();
+  if (context.state === "suspended") {
+    await context.resume();
+  }
   const node = context.createMediaStreamSource(stream);
   const sensor = runSensor(context, node, { deviceId, source: "mic", onFeatures });
 

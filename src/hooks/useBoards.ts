@@ -65,6 +65,7 @@ export interface BoardsResult {
   /** Prompts for a port. Must be called from a click. */
   connect: () => Promise<void>;
   disconnect: (key: string) => void;
+  retry: (key: string) => void;
   /** Sends this board's frames elsewhere from now on, and remembers it. */
   bind: (key: string, deviceId: string) => void;
   /** Writes the bound device's id into the board's flash. */
@@ -327,6 +328,84 @@ export function useBoards(options: BoardsOptions): BoardsResult {
     [flush],
   );
 
+  const retry = useCallback(
+    (key: string) => {
+      const slot = slots.current.get(key);
+      if (!slot) return;
+      slot.board.state = "connecting";
+      slot.board.error = null;
+      flush();
+      void enqueue(slot.port, async () => {
+        try {
+          await slot.handle?.stop();
+        } catch {}
+        slot.handle = null;
+        try {
+          const identify = (boardId: string | null) => {
+            if (!boardId || slot.board.boardId === boardId) return;
+            slot.board.boardId = boardId;
+            slot.board.deviceId = routeFor(boardId);
+            flush();
+          };
+
+          const onHello = (hello: BoardHello) => {
+            slot.board.firmware = hello.firmware;
+            slot.board.mic = hello.mic;
+            identify(hello.boardId);
+            flush();
+          };
+
+          const onGps = (gps: BoardGps) => {
+            slot.board.gps = gps;
+            if (gps.fix && gps.lat !== null && gps.lng !== null && slot.board.deviceId) {
+              opts.current.onFix(slot.board.deviceId, { lat: gps.lat, lng: gps.lng });
+            }
+            flush();
+          };
+
+          const onFrame = (frame: BoardFrame) => {
+            identify(frame.boardId);
+            slot.board.frames += 1;
+            slot.board.lastAt = Date.now();
+            if (frame.battery !== null) slot.board.battery = frame.battery;
+            if (frame.verdict) slot.board.verdict = frame.verdict;
+
+            const target = slot.board.deviceId ?? opts.current.fallbackDeviceId;
+            if (!target) return;
+            if (slot.board.deviceId === null) slot.board.deviceId = target;
+            opts.current.publish(target, "esp32", frame.features, {
+              battery: frame.battery,
+              board: frame.verdict,
+            });
+          };
+
+          slot.handle = await openPort(slot.port, {
+            onFrame,
+            onHello,
+            onGps,
+            onError: (message) => {
+              slot.board.state = "error";
+              slot.board.error = friendlyError(message);
+              flush();
+            },
+            onClose: () => {
+              if (slot.board.state !== "error") slots.current.delete(key);
+              flush();
+            },
+          });
+          slot.board.state = "listening";
+          slot.board.error = null;
+          flush();
+        } catch (error) {
+          slot.board.state = "error";
+          slot.board.error = friendlyError(error instanceof Error ? error.message : String(error));
+          flush();
+        }
+      });
+    },
+    [flush, routeFor],
+  );
+
   const bind = useCallback(
     (key: string, deviceId: string) => {
       const slot = slots.current.get(key);
@@ -361,7 +440,7 @@ export function useBoards(options: BoardsOptions): BoardsResult {
   );
 
   return useMemo(
-    () => ({ boards, supported, connect, disconnect, bind, writeId }),
-    [boards, supported, connect, disconnect, bind, writeId],
+    () => ({ boards, supported, connect, disconnect, retry, bind, writeId }),
+    [boards, supported, connect, disconnect, retry, bind, writeId],
   );
 }

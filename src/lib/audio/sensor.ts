@@ -77,6 +77,17 @@ export function runSensor(
   analyser.smoothingTimeConstant = 0;
   node.connect(analyser);
 
+  // Без соединения с выходом браузер (особенно Chromium на Linux) может
+  // оптимизировать граф и не тянуть отсчёты с микрофона.
+  const dummyGain = context.createGain();
+  dummyGain.gain.value = 0;
+  node.connect(dummyGain);
+  try {
+    dummyGain.connect(context.destination);
+  } catch {
+    // В некоторых средах context.destination может быть недоступен
+  }
+
   const window = new Float32Array(analyser.fftSize);
   const frame = new Float32Array(FRAME_SAMPLES);
   const extractor = new FeatureExtractor(SENSOR_RATE);
@@ -99,6 +110,12 @@ export function runSensor(
       clearInterval(timer);
       try {
         node.disconnect(analyser);
+      } catch {
+        // Уже разобрано.
+      }
+      try {
+        node.disconnect(dummyGain);
+        dummyGain.disconnect();
       } catch {
         // Уже разобрано.
       }

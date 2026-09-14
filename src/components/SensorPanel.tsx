@@ -72,12 +72,14 @@ function BoardRow({
   devices,
   onBind,
   onDisconnect,
+  onRetry,
   onOpen,
 }: {
   board: Board;
   devices: Device[];
   onBind: (deviceId: string) => void;
   onDisconnect: () => void;
+  onRetry: () => void;
   onOpen: () => void;
 }) {
   const device = devices.find((d) => d.id === board.deviceId) ?? null;
@@ -165,9 +167,16 @@ function BoardRow({
       </div>
 
       {board.error && (
-        <p className="mt-2 rounded-lg bg-alarm-soft px-2.5 py-1.5 text-[11px] leading-relaxed text-alarm">
-          {board.error}
-        </p>
+        <div className="mt-2 flex items-center justify-between gap-2 rounded-lg bg-alarm-soft px-2.5 py-1.5 text-[11px] leading-relaxed text-alarm">
+          <p className="min-w-0">{board.error}</p>
+          <button
+            type="button"
+            onClick={onRetry}
+            className="shrink-0 rounded-md bg-alarm px-2.5 py-1 text-[11px] font-medium text-white shadow-sm transition-all duration-200 hover:bg-alarm/90 active:scale-95"
+          >
+            Повторить
+          </button>
+        </div>
       )}
 
       {board.state === "listening" && (
@@ -388,6 +397,7 @@ export function SensorPanel({
                   devices={devices}
                   onBind={(deviceId) => boards.bind(board.key, deviceId)}
                   onDisconnect={() => boards.disconnect(board.key)}
+                  onRetry={() => boards.retry(board.key)}
                   onOpen={() => board.deviceId && onSelectDevice(board.deviceId)}
                 />
               ))}
