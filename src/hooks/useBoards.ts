@@ -225,9 +225,12 @@ export function useBoards(options: BoardsOptions): BoardsResult {
         if (frame.battery !== null) slot.board.battery = frame.battery;
         if (frame.verdict) slot.board.verdict = frame.verdict;
 
-        const target = slot.board.deviceId ?? opts.current.fallbackDeviceId;
-        if (!target) return;
-        if (slot.board.deviceId === null) slot.board.deviceId = target;
+        let target = slot.board.deviceId ?? opts.current.fallbackDeviceId;
+        if (!target) {
+          const defaultBoardId = frame.boardId ?? `QRG-${slot.board.key.replace(/\D/g, "") || "001"}`;
+          target = opts.current.resolveDevice(defaultBoardId);
+          slot.board.deviceId = target;
+        }
         opts.current.publish(target, "esp32", frame.features, {
           battery: frame.battery,
           board: frame.verdict,
@@ -370,9 +373,12 @@ export function useBoards(options: BoardsOptions): BoardsResult {
             if (frame.battery !== null) slot.board.battery = frame.battery;
             if (frame.verdict) slot.board.verdict = frame.verdict;
 
-            const target = slot.board.deviceId ?? opts.current.fallbackDeviceId;
-            if (!target) return;
-            if (slot.board.deviceId === null) slot.board.deviceId = target;
+            let target = slot.board.deviceId ?? opts.current.fallbackDeviceId;
+            if (!target) {
+              const defaultBoardId = frame.boardId ?? `QRG-${slot.board.key.replace(/\D/g, "") || "001"}`;
+              target = opts.current.resolveDevice(defaultBoardId);
+              slot.board.deviceId = target;
+            }
             opts.current.publish(target, "esp32", frame.features, {
               battery: frame.battery,
               board: frame.verdict,

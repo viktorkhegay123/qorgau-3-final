@@ -33,7 +33,27 @@ function compose(
   summaries: SummaryMap,
   now: number,
 ): Device[] {
-  return records
+  const existingIds = new Set(records.map((r) => r.id));
+  const list: DeviceRecord[] = [...records];
+
+  // Если есть живые показания для датчика, которого ещё нет в records (например, только что подключённая плата или микрофон),
+  // сразу добавляем его в список, чтобы спектр и вердикт отображались мгновенно без задержки.
+  for (const [id, reading] of Object.entries(readings)) {
+    if (!existingIds.has(id) && now - reading.at < ONLINE_WINDOW_MS) {
+      list.push({
+        id,
+        name: `Датчик ${id}`,
+        lat: 43.11,
+        lng: 76.98,
+        origin: reading.source === "esp32" ? "board" : "manual",
+        createdAt: reading.at,
+        followGps: reading.source === "esp32",
+      });
+      existingIds.add(id);
+    }
+  }
+
+  return list
     .map((record): Device => {
       const reading = readings[record.id];
       if (reading) {
