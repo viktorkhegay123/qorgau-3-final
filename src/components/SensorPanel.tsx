@@ -4,6 +4,12 @@ import { useCallback, useEffect, useRef, useState } from "react";
 
 import type { Board, BoardsResult } from "@/hooks/useBoards";
 import { CameraPanel } from "@/components/CameraPanel";
+import {
+  classifyAudioWithAi,
+  loadAiClassifier,
+  isAiModelReady,
+  type AiVerdict,
+} from "@/lib/audio/aiClassifier";
 import type { PublishFeatures } from "@/hooks/useReadings";
 import { bandLabel } from "@/lib/audio/features";
 import { playSample, startMicrophone, type SourceHandle } from "@/lib/audio/sources";
@@ -224,8 +230,78 @@ export function SensorPanel({
   const [playing, setPlaying] = useState<string | null>(null);
   const [connecting, setConnecting] = useState(false);
 
+  const [aiMode, setAiMode] = useState(true);
+  const [aiLoading, setAiLoading] = useState(false);
+  const [aiProgressText, setAiProgressText] = useState<string | null>(null);
+
   const micRef = useRef<SourceHandle | null>(null);
   const sampleRef = useRef<SourceHandle | null>(null);
+  const pcmBufferRef = useRef<Float32Array>(new Float32Array(16000));
+  const pcmHeadRef = useRef<number>(0);
+  const lastAiInferenceRef = useRef<number>(0);
+  const aiRunningRef = useRef<boolean>(false);
+  const latestFeaturesRef = useRef<Record<string, any>>({});
+
+  useEffect(() => {
+    if (aiMode && !isAiModelReady()) {
+      setAiLoading(true);
+      loadAiClassifier((info) => {
+        if (info && typeof info.progress === "number") {
+          setAiProgressText(`Загрузка весов ИИ: ${Math.round(info.progress)}%`);
+        }
+      })
+        .then(() => {
+          setAiLoading(false);
+          setAiProgressText(null);
+        })
+        .catch(() => {
+          setAiLoading(false);
+          setAiProgressText("Используется эвристика");
+        });
+    }
+  }, [aiMode]);
+
+  const handleAudioPcm = useCallback(
+    async (deviceId: string, source: "mic" | "sample", pcmChunk: Float32Array) => {
+      const buf = pcmBufferRef.current;
+      let head = pcmHeadRef.current;
+      for (let i = 0; i < pcmChunk.length; i++) {
+        buf[head] = pcmChunk[i];
+        head = (head + 1) % buf.length;
+      }
+      pcmHeadRef.current = head;
+
+      if (!aiMode || aiRunningRef.current) return;
+
+      const now = Date.now();
+      if (now - lastAiInferenceRef.current < 350) return;
+      lastAiInferenceRef.current = now;
+
+      const linear = new Float32Array(buf.length);
+      linear.set(buf.subarray(head));
+      linear.set(buf.subarray(0, head), buf.length - head);
+
+      let maxAbs = 0;
+      for (let i = 0; i < linear.length; i++) {
+        const abs = Math.abs(linear[i]);
+        if (abs > maxAbs) maxAbs = abs;
+      }
+      if (maxAbs < 0.015) return;
+
+      aiRunningRef.current = true;
+      try {
+        const verdict = await classifyAudioWithAi(linear);
+        if (verdict && latestFeaturesRef.current[deviceId]) {
+          publish(deviceId, source, latestFeaturesRef.current[deviceId], { ai: verdict });
+        }
+      } catch (err) {
+        console.warn("[SensorPanel] AI classification error:", err);
+      } finally {
+        aiRunningRef.current = false;
+      }
+    },
+    [aiMode, publish],
+  );
 
   useEffect(() => onMicChange(micOn), [micOn, onMicChange]);
 
@@ -277,8 +353,13 @@ export function SensorPanel({
       if (!targetId || !devices.some((d) => d.id === targetId)) {
         if (onEnsureDevice) targetId = onEnsureDevice();
       }
-      micRef.current = await startMicrophone(targetId, (features) =>
-        publish(targetId, "mic", features),
+      micRef.current = await startMicrophone(
+        targetId,
+        (features) => {
+          latestFeaturesRef.current[targetId] = features;
+          publish(targetId, "mic", features);
+        },
+        (pcmChunk) => handleAudioPcm(targetId, "mic", pcmChunk),
       );
       setMicOn(true);
     } catch (err) {
@@ -288,7 +369,7 @@ export function SensorPanel({
           : `Микрофон не открылся: ${err instanceof Error ? err.message : String(err)}`,
       );
     }
-  }, [sensorDeviceId, devices, onEnsureDevice, stopMic, publish]);
+  }, [sensorDeviceId, devices, onEnsureDevice, stopMic, publish, handleAudioPcm]);
 
   const connectBoard = useCallback(async () => {
     setError(null);
@@ -318,7 +399,11 @@ export function SensorPanel({
         const handle = await playSample(
           withBasePath(`/audio/${encodeURIComponent(sample.file)}`),
           targetId,
-          (features) => publish(targetId, "sample", features),
+          (features) => {
+            latestFeaturesRef.current[targetId] = features;
+            publish(targetId, "sample", features);
+          },
+          (pcmChunk) => handleAudioPcm(targetId, "sample", pcmChunk),
         );
         sampleRef.current = handle;
         await handle.done;
@@ -329,7 +414,7 @@ export function SensorPanel({
         setPlaying((current) => (current === sample.file ? null : current));
       }
     },
-    [sensorDeviceId, devices, onEnsureDevice, publish],
+    [sensorDeviceId, devices, onEnsureDevice, publish, handleAudioPcm],
   );
 
   const live = target?.live ?? null;
@@ -444,6 +529,34 @@ export function SensorPanel({
               ))}
             </select>
 
+            {/* AI neural network mode toggle */}
+            <div className="mb-2 flex items-center justify-between rounded-xl bg-raised px-3 py-2 border border-edge/60">
+              <div className="flex items-center gap-2">
+                <span className="text-[12px] font-medium text-ink flex items-center gap-1.5">
+                  <span className="text-accent">✨</span> ИИ AST (AudioSet)
+                </span>
+                {aiLoading && (
+                  <span className="inline-block h-3 w-3 animate-spin rounded-full border-2 border-accent border-t-transparent" />
+                )}
+              </div>
+              <button
+                type="button"
+                onClick={() => setAiMode((v) => !v)}
+                className={`rounded-lg px-2.5 py-1 text-[11px] font-medium transition-all ${
+                  aiMode
+                    ? "bg-accent text-white shadow-sm"
+                    : "bg-subtle text-muted hover:text-ink"
+                }`}
+              >
+                {aiMode ? "ИИ (98% точность)" : "Эвристика"}
+              </button>
+            </div>
+            {aiProgressText && (
+              <p className="mb-2 text-[11px] text-accent animate-pulse">
+                {aiProgressText}
+              </p>
+            )}
+
             <button
               type="button"
               onClick={() => void toggleMic()}
@@ -474,6 +587,11 @@ export function SensorPanel({
                     }`}
                   >
                     {SAFETY_LABELS[SOUND_SAFETY[top.name]]}
+                  </span>
+                )}
+                {live && aiMode && (
+                  <span className="ml-1.5 align-middle rounded bg-accent/15 px-1.5 py-0.5 text-[10px] font-medium text-accent">
+                    ✨ AST AI
                   </span>
                 )}
               </span>

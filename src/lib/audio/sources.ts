@@ -20,6 +20,7 @@ export interface SourceHandle extends SensorHandle {
 export async function startMicrophone(
   deviceId: string,
   onFeatures: (features: Features) => void,
+  onAudioPcm?: (pcm16k: Float32Array) => void,
 ): Promise<SourceHandle> {
   let stream: MediaStream;
   try {
@@ -40,7 +41,7 @@ export async function startMicrophone(
     await context.resume();
   }
   const node = context.createMediaStreamSource(stream);
-  const sensor = runSensor(context, node, { deviceId, source: "mic", onFeatures });
+  const sensor = runSensor(context, node, { deviceId, source: "mic", onFeatures, onAudioPcm });
 
   let stopped = false;
   return {
@@ -64,6 +65,7 @@ export async function playSample(
   url: string,
   deviceId: string,
   onFeatures: (features: Features) => void,
+  onAudioPcm?: (pcm16k: Float32Array) => void,
 ): Promise<SourceHandle> {
   const context = await getSensorContext();
 
@@ -77,7 +79,7 @@ export async function playSample(
   node.buffer = buffer;
   node.connect(context.destination);
 
-  const sensor = runSensor(context, node, { deviceId, source: "sample", onFeatures });
+  const sensor = runSensor(context, node, { deviceId, source: "sample", onFeatures, onAudioPcm });
 
   let stopped = false;
   const stop = () => {

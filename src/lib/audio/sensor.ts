@@ -28,6 +28,8 @@ export interface SensorOptions {
   source: ReadingSource;
   /** Получает каждый кадр. Так показания и попадают в приложение. */
   onFeatures: (features: Features) => void;
+  /** Сырые отсчеты PCM 16 кГц для ИИ-нейросети */
+  onAudioPcm?: (pcm16k: Float32Array) => void;
 }
 
 /**
@@ -99,6 +101,9 @@ export function runSensor(
     analyser.getFloatTimeDomainData(window);
     resampleInto(window.subarray(window.length - sourceSamples), frame);
     options.onFeatures(extractor.extract(frame));
+    if (options.onAudioPcm) {
+      options.onAudioPcm(frame);
+    }
   };
 
   const timer = window_setInterval(tick, FRAME_MS);

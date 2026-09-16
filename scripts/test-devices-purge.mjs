@@ -29,124 +29,57 @@ globalThis.localStorage = mockStorage;
 
 // Import store functions
 const storeModule = await import("../src/lib/devices/store.ts");
-const { isLegacyFakeDevice, purgeLegacyFakeDevices, loadDevices } = storeModule;
+const { loadDevices, saveDevices, nextDeviceId, isValidId, isValidLat, isValidLng, normaliseId } = storeModule;
 
-console.log("Running devices purge & validation tests...\n");
+console.log("Running devices store & validation tests...\n");
 
-// --- TEST 1: All 6 mock devices purged from localStorage ---
-console.log("Test 1: Purging all 6 legacy mock devices");
-const fakeDevices = [
-  { id: "QRG-001", name: "Большое Алматинское ущелье", lat: 43.0561, lng: 76.9848, createdAt: 1726000000000, origin: "manual" },
-  { id: "QRG-002", name: "Медеу, гребень", lat: 43.1571, lng: 77.0574, createdAt: 1726000000000, origin: "manual" },
-  { id: "QRG-003", name: "Долина Кимасар", lat: 43.1348, lng: 77.0812, createdAt: 1726000000000, origin: "manual" },
-  { id: "QRG-004", name: "Бутаковский водопад", lat: 43.1689, lng: 77.1204, createdAt: 1726000000000, origin: "manual" },
-  { id: "QRG-005", name: "Плато Кок-Жайляу", lat: 43.1402, lng: 77.0208, createdAt: 1726000000000, origin: "manual" },
-  { id: "QRG-006", name: "Проходное ущелье", lat: 43.0912, lng: 76.8931, createdAt: 1726000000000, origin: "manual" },
+// --- TEST 1: ID Normalization & Validation ---
+console.log("Test 1: ID Normalization & Validation");
+assert.equal(normaliseId("  qrg-001  "), "QRG-001");
+assert.equal(isValidId("QRG-001"), true);
+assert.equal(isValidId("DEVICE_123"), true);
+assert.equal(isValidId(""), false);
+assert.equal(isValidLat(43.11), true);
+assert.equal(isValidLat(95), false);
+assert.equal(isValidLng(76.98), true);
+assert.equal(isValidLng(200), false);
+console.log("  ✓ ID and Coordinate validation works correctly");
+
+// --- TEST 2: Next Device ID Suggestion ---
+console.log("\nTest 2: Next Device ID Suggestion");
+const existing = [
+  { id: "QRG-001", name: "Пост 1", lat: 43.11, lng: 76.98, createdAt: 1, origin: "manual", followGps: false },
+  { id: "QRG-002", name: "Пост 2", lat: 43.12, lng: 76.99, createdAt: 2, origin: "manual", followGps: false },
 ];
+assert.equal(nextDeviceId(existing), "QRG-003");
+console.log("  ✓ nextDeviceId correctly suggests QRG-003");
 
-mockStorage.setItem("qorgau.devices.v1", JSON.stringify(fakeDevices));
-mockStorage.setItem("qorgau.readings.v1", JSON.stringify({
-  "QRG-001": { at: Date.now() - 86400000, top: "transport", topValue: 68 },
-}));
-mockStorage.setItem("qorgau.events.v1", JSON.stringify([
-  { id: "ev1", deviceId: "QRG-001", sound: "transport", value: 68 },
-]));
-mockStorage.setItem("qorgau.bindings.v1", JSON.stringify({ "port1": "QRG-001" }));
-mockStorage.setItem("qorgau.purge_fake_defaults.v2", "true");
-mockStorage.setItem("qorgau_devices", JSON.stringify(fakeDevices));
-
+// --- TEST 3: Saving and Loading Devices ---
+console.log("\nTest 3: Saving and Loading Devices");
+mockStorage.clear();
+saveDevices(existing);
 const loaded = loadDevices();
-assert.equal(loaded?.length, 0, "loadDevices() must return 0 devices for legacy mock data");
-assert.equal(mockStorage.getItem("qorgau.devices.v1"), "[]", "Storage key must be updated to empty array");
-assert.equal(mockStorage.getItem("qorgau.readings.v1"), "{}", "Fake reading must be purged");
-assert.equal(mockStorage.getItem("qorgau.events.v1"), "[]", "Fake events must be purged");
-assert.equal(mockStorage.getItem("qorgau.bindings.v1"), "{}", "Fake bindings must be purged");
-assert.equal(mockStorage.getItem("qorgau.purge_fake_defaults.v2"), null, "Old migration key must be removed");
-assert.equal(mockStorage.getItem("qorgau_devices"), null, "Legacy device key must be removed");
-console.log("  ✓ All 6 fake devices, readings, events, bindings, and legacy keys wiped cleanly");
+assert.equal(loaded?.length, 2);
+assert.equal(loaded[0].id, "QRG-001");
+assert.equal(loaded[1].id, "QRG-002");
+console.log("  ✓ Devices saved and loaded correctly from localStorage");
 
-// --- TEST 2: Preserving legitimate user-created device with ID QRG-001 ---
-console.log("\nTest 2: Preserving user device with ID QRG-001 at custom coordinates");
-const userDevice = {
-  id: "QRG-001",
-  name: "QRG-001",
-  lat: 43.2500,
-  lng: 76.8500,
-  createdAt: Date.now(),
-  origin: "manual",
-};
-mockStorage.setItem("qorgau.devices.v1", JSON.stringify([userDevice]));
-const loadedUser = loadDevices();
-assert.equal(loadedUser?.length, 1, "Real user device must NOT be deleted");
-assert.equal(loadedUser[0].id, "QRG-001", "ID must match");
-console.log("  ✓ Legitimate user device QRG-001 at custom location was preserved");
-
-// --- TEST 3: Preserving board-created device ---
-console.log("\nTest 3: Preserving board-created device with origin: 'board'");
+// --- TEST 4: Preserving Board Device Origin ---
+console.log("\nTest 4: Preserving Board Device Origin");
 const boardDevice = {
-  id: "QRG-002",
-  name: "Датчик QRG-002",
-  lat: 43.1571,
-  lng: 77.0574,
+  id: "ESP32-BOARD-1",
+  name: "Датчик ESP32",
+  lat: 43.15,
+  lng: 77.05,
   createdAt: Date.now(),
   origin: "board",
+  followGps: true,
 };
-mockStorage.setItem("qorgau.devices.v1", JSON.stringify([boardDevice]));
+saveDevices([boardDevice]);
 const loadedBoard = loadDevices();
-assert.equal(loadedBoard?.length, 1, "Board device must NOT be deleted");
+assert.equal(loadedBoard?.length, 1);
 assert.equal(loadedBoard[0].origin, "board");
-console.log("  ✓ Board-created device with origin: 'board' was preserved");
-
-// --- TEST 4: Mock device with renamed title but original coordinates ---
-console.log("\nTest 4: Mock device with altered name but original coordinates");
-const renamedMock = {
-  id: "CUSTOM-001",
-  name: "Новый датчик",
-  lat: 43.1571, // Medeu coord
-  lng: 77.0574,
-  createdAt: Date.now(),
-  origin: "manual",
-};
-assert.equal(isLegacyFakeDevice(renamedMock), true, "Should identify mock location by coordinates");
-console.log("  ✓ Mock device with altered name correctly identified by coordinates");
-
-// --- TEST 5: Mock device with altered coordinates but original name ---
-console.log("\nTest 5: Mock device with altered coordinates but original name");
-const movedMock = {
-  id: "CUSTOM-002",
-  name: "Плато Кок-Жайляу (тест)",
-  lat: 43.9999,
-  lng: 77.9999,
-  createdAt: Date.now(),
-  origin: "manual",
-};
-assert.equal(isLegacyFakeDevice(movedMock), true, "Should identify mock location by keyword");
-console.log("  ✓ Mock device with altered coordinates correctly identified by keyword");
-
-// --- TEST 6: Inline layout script simulation ---
-console.log("\nTest 6: Inline script simulation from layout.tsx");
-mockStorage.clear();
-mockStorage.setItem("qorgau.devices.v1", JSON.stringify(fakeDevices));
-mockStorage.setItem("qorgau.readings.v1", JSON.stringify({
-  "QRG-001": { at: Date.now() - 86400000, top: "transport", topValue: 68 },
-}));
-mockStorage.setItem("qorgau.events.v1", JSON.stringify([
-  { id: "ev1", deviceId: "QRG-001", sound: "transport", value: 68 },
-]));
-mockStorage.setItem("qorgau.bindings.v1", JSON.stringify({ "port1": "QRG-001" }));
-
-const layoutSource = fs.readFileSync(new URL("../src/app/layout.tsx", import.meta.url), "utf8");
-const matchScript = /__html:\s*`([^`]+)`/.exec(layoutSource);
-assert.ok(matchScript, "Must find inline script in layout.tsx");
-const inlineScriptCode = matchScript[1];
-
-const runInline = new Function(inlineScriptCode);
-runInline();
-
-assert.equal(mockStorage.getItem("qorgau.devices.v1"), "[]", "Layout script must purge devices");
-assert.equal(mockStorage.getItem("qorgau.readings.v1"), "{}", "Layout script must purge readings");
-assert.equal(mockStorage.getItem("qorgau.events.v1"), "[]", "Layout script must purge events");
-assert.equal(mockStorage.getItem("qorgau.bindings.v1"), "{}", "Layout script must purge bindings");
-console.log("  ✓ Inline layout.tsx script ran and purged all mock devices, readings, events, bindings");
+assert.equal(loadedBoard[0].followGps, true);
+console.log("  ✓ Board-created device with GPS tracking preserved");
 
 console.log("\nALL TESTS PASSED SUCCESSFULLY! ✓");

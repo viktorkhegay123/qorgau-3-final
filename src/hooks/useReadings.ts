@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
+import type { AiVerdict } from "@/lib/audio/aiClassifier";
 import type { Features } from "@/lib/audio/features";
 import { ListeningWindow } from "@/lib/audio/window";
 import {
@@ -25,6 +26,8 @@ export interface PublishExtras {
   battery?: number | null;
   /** The board's own verdict, if its firmware classifies. */
   board?: BoardOpinion | null;
+  /** High-accuracy AI neural network verdict (AST / AudioSet). */
+  ai?: AiVerdict | null;
 }
 
 export type PublishFeatures = (
@@ -117,6 +120,8 @@ export function useReadings(): ReadingsResult {
           window.push(features),
           extras?.battery ?? null,
           extras?.board ?? null,
+          Date.now(),
+          extras?.ai ?? null,
         ),
       );
       latest.current = { ...latest.current, [deviceId]: merged };

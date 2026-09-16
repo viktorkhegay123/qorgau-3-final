@@ -1,4 +1,5 @@
 import { classify, explain, isAlertClass } from "@/lib/audio/classify";
+import type { AiVerdict } from "@/lib/audio/aiClassifier";
 import type { Features } from "@/lib/audio/features";
 import type { WindowFeatures } from "@/lib/audio/window";
 import {
@@ -122,7 +123,29 @@ export function makeReading(
   battery: number | null = null,
   board: BoardOpinion | null = null,
   at: number = Date.now(),
+  ai: AiVerdict | null = null,
 ): LiveReading {
+  if (ai) {
+    const isDanger = ai.danger || isAlertClass(ai.top);
+    return {
+      deviceId,
+      at,
+      classification: ai.classification,
+      top: ai.top,
+      topValue: ai.topValue,
+      status: "online",
+      soundType: isDanger ? SOUND_CLASS_LABELS[ai.top] : null,
+      reasons: ai.reasons,
+      rms: features.rms,
+      bands: features.bands,
+      source,
+      battery,
+      alertUntil: 0,
+      candidate: isDanger ? ai.top : null,
+      streak: 0,
+    };
+  }
+
   const classification = classify(window);
   const top = topSoundClass(classification);
 
