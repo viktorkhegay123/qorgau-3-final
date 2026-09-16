@@ -36,6 +36,7 @@ const AUDIOSET_TO_QORGAU: Record<string, SoundClass> = {
   "Firecracker": "gunshot",
   "Bang": "gunshot",
   "Blast": "gunshot",
+  "Eruption": "gunshot",
 
   // Бензопилы и вырубка (Опасность: Незаконная рубка)
   "Chainsaw": "chainsaw",
@@ -43,6 +44,11 @@ const AUDIOSET_TO_QORGAU: Record<string, SoundClass> = {
   "Handsaw, sawing": "chainsaw",
   "Power tool": "chainsaw",
   "Wood": "chainsaw",
+  "Lawn mower": "chainsaw",
+  "Weed trimmer": "chainsaw",
+  "Drill": "chainsaw",
+  "Jackhammer": "chainsaw",
+  "Hammer": "chainsaw",
 
   // Транспорт и техника (Подозрительная активность)
   "Vehicle": "vehicle",
@@ -64,6 +70,8 @@ const AUDIOSET_TO_QORGAU: Record<string, SoundClass> = {
   "Motorboat, speedboat": "vehicle",
   "Aircraft": "vehicle",
   "Helicopter": "vehicle",
+  "Heavy engine (low frequency)": "vehicle",
+  "Jet engine": "vehicle",
 
   // Лай собак (Браконьерская охота)
   "Dog": "dog",
@@ -101,6 +109,16 @@ const AUDIOSET_TO_QORGAU: Record<string, SoundClass> = {
   "Singing": "voice",
   "Choir": "voice",
   "Chant": "voice",
+  "Cough": "voice",
+  "Throat clearing": "voice",
+  "Sneeze": "voice",
+  "Gasp": "voice",
+  "Pant": "voice",
+  "Snort": "voice",
+  "Yawn": "voice",
+  "Breathing": "voice",
+  "Clapping": "voice",
+  "Footsteps": "voice",
 
   // Дикие звери и редкие птицы (Фауна нацпарка)
   "Animal": "animal",
@@ -171,6 +189,8 @@ const AUDIOSET_TO_QORGAU: Record<string, SoundClass> = {
   "Static": "other",
   "Hum": "other",
   "Noise": "other",
+  "Music": "other",
+  "Musical instrument": "other",
 };
 
 // Функция сопоставления произвольного названия AudioSet в класс QORGAU
@@ -181,13 +201,13 @@ export function mapAudioSetLabel(rawLabel: string): SoundClass {
   }
 
   const lower = clean.toLowerCase();
-  if (/gun|shot|firearm|explos|artillery|firework|blast|bullet/i.test(lower)) return "gunshot";
-  if (/chainsaw|sawing|handsaw|woodcut/i.test(lower)) return "chainsaw";
-  if (/vehicle|car|motor|truck|engine|traffic|siren|aircraft|boat/i.test(lower)) return "vehicle";
-  if (/dog|bark|howl|canine|puppy/i.test(lower)) return "dog";
-  if (/speech|voice|speak|shout|scream|laugh|sing|whisper|yell|human/i.test(lower)) return "voice";
-  if (/bird|chirp|animal|cat|feline|wildlife|roar|croak|insect|tweet/i.test(lower)) return "animal";
-  if (/wind|rain|water|thunder|stream|waterfall|nature|leaves|storm/i.test(lower)) return "nature";
+  if (/gun|shot|firearm|explos|artillery|firework|blast|bullet|rifle|pistol|weapon|cannon|pop\b/i.test(lower)) return "gunshot";
+  if (/chainsaw|sawing|handsaw|woodcut|mower|power tool|trimmer|saw\b|jackhammer|axe|chopping/i.test(lower)) return "chainsaw";
+  if (/vehicle|car\b|motor|truck|engine|traffic|siren|aircraft|boat|train|helicopter|tractor|bus\b|vroom|idling/i.test(lower)) return "vehicle";
+  if (/dog|bark|howl|canine|puppy|growl|bow-wow|wolf|wolves/i.test(lower)) return "dog";
+  if (/speech|voice|speak|shout|scream|laugh|sing|whisper|yell|human|talk|monologue|cry|cough|gasp|sneeze|footstep|applause|cheer/i.test(lower)) return "voice";
+  if (/bird|chirp|animal|cat\b|feline|wildlife|roar|croak|insect|tweet|squawk|caw|owl|frog|duck|goose|hen|rooster|bee|cricket|horse|cattle|moo|quack|growl|purr|meow|snarl|hiss/i.test(lower)) return "animal";
+  if (/wind|rain|water|thunder|stream|waterfall|nature|leaves|storm|waves|ocean|sea|weather|creek/i.test(lower)) return "nature";
 
   return "other";
 }

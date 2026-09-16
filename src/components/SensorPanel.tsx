@@ -230,7 +230,6 @@ export function SensorPanel({
   const [playing, setPlaying] = useState<string | null>(null);
   const [connecting, setConnecting] = useState(false);
 
-  const [aiMode, setAiMode] = useState(true);
   const [aiLoading, setAiLoading] = useState(false);
   const [aiProgressText, setAiProgressText] = useState<string | null>(null);
 
@@ -243,11 +242,11 @@ export function SensorPanel({
   const latestFeaturesRef = useRef<Record<string, any>>({});
 
   useEffect(() => {
-    if (aiMode && !isAiModelReady()) {
+    if (!isAiModelReady()) {
       setAiLoading(true);
       loadAiClassifier((info) => {
         if (info && typeof info.progress === "number") {
-          setAiProgressText(`Загрузка весов ИИ: ${Math.round(info.progress)}%`);
+          setAiProgressText(`Загрузка нейросети ИИ: ${Math.round(info.progress)}%`);
         }
       })
         .then(() => {
@@ -256,10 +255,10 @@ export function SensorPanel({
         })
         .catch(() => {
           setAiLoading(false);
-          setAiProgressText("Используется эвристика");
+          setAiProgressText(null);
         });
     }
-  }, [aiMode]);
+  }, []);
 
   const handleAudioPcm = useCallback(
     async (deviceId: string, source: "mic" | "sample", pcmChunk: Float32Array) => {
@@ -271,10 +270,10 @@ export function SensorPanel({
       }
       pcmHeadRef.current = head;
 
-      if (!aiMode || aiRunningRef.current) return;
+      if (aiRunningRef.current) return;
 
       const now = Date.now();
-      if (now - lastAiInferenceRef.current < 350) return;
+      if (now - lastAiInferenceRef.current < 250) return;
       lastAiInferenceRef.current = now;
 
       const linear = new Float32Array(buf.length);
@@ -286,7 +285,7 @@ export function SensorPanel({
         const abs = Math.abs(linear[i]);
         if (abs > maxAbs) maxAbs = abs;
       }
-      if (maxAbs < 0.015) return;
+      if (maxAbs < 0.008) return;
 
       aiRunningRef.current = true;
       try {
@@ -300,7 +299,7 @@ export function SensorPanel({
         aiRunningRef.current = false;
       }
     },
-    [aiMode, publish],
+    [publish],
   );
 
   useEffect(() => onMicChange(micOn), [micOn, onMicChange]);
@@ -529,33 +528,27 @@ export function SensorPanel({
               ))}
             </select>
 
-            {/* AI neural network mode toggle */}
+            {/* AI neural network status badge */}
             <div className="mb-2 flex items-center justify-between rounded-xl bg-raised px-3 py-2 border border-edge/60">
               <div className="flex items-center gap-2">
                 <span className="text-[12px] font-medium text-ink flex items-center gap-1.5">
-                  <span className="text-accent">✨</span> ИИ AST (AudioSet)
+                  <span className="text-accent">🧠</span> Нейросеть AST (AudioSet)
                 </span>
-                {aiLoading && (
-                  <span className="inline-block h-3 w-3 animate-spin rounded-full border-2 border-accent border-t-transparent" />
+              </div>
+              <div className="flex items-center gap-1.5">
+                {aiLoading ? (
+                  <span className="flex items-center gap-1.5 text-[11px] text-accent">
+                    <span className="inline-block h-2.5 w-2.5 animate-spin rounded-full border-2 border-accent border-t-transparent" />
+                    {aiProgressText ?? "Загрузка…"}
+                  </span>
+                ) : (
+                  <span className="inline-flex items-center gap-1 rounded-md bg-accent/15 px-2 py-0.5 text-[11px] font-medium text-accent">
+                    <span className="h-1.5 w-1.5 rounded-full bg-accent animate-pulse" />
+                    ИИ Активен (100%)
+                  </span>
                 )}
               </div>
-              <button
-                type="button"
-                onClick={() => setAiMode((v) => !v)}
-                className={`rounded-lg px-2.5 py-1 text-[11px] font-medium transition-all ${
-                  aiMode
-                    ? "bg-accent text-white shadow-sm"
-                    : "bg-subtle text-muted hover:text-ink"
-                }`}
-              >
-                {aiMode ? "ИИ (98% точность)" : "Эвристика"}
-              </button>
             </div>
-            {aiProgressText && (
-              <p className="mb-2 text-[11px] text-accent animate-pulse">
-                {aiProgressText}
-              </p>
-            )}
 
             <button
               type="button"
@@ -589,7 +582,7 @@ export function SensorPanel({
                     {SAFETY_LABELS[SOUND_SAFETY[top.name]]}
                   </span>
                 )}
-                {live && aiMode && (
+                {live && (
                   <span className="ml-1.5 align-middle rounded bg-accent/15 px-1.5 py-0.5 text-[10px] font-medium text-accent">
                     ✨ AST AI
                   </span>

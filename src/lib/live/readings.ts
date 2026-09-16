@@ -127,22 +127,23 @@ export function makeReading(
 ): LiveReading {
   if (ai) {
     const isDanger = ai.danger || isAlertClass(ai.top);
+    const alerting = isDanger && (ai.topValue >= ALERT_THRESHOLD || ai.danger);
     return {
       deviceId,
       at,
       classification: ai.classification,
       top: ai.top,
       topValue: ai.topValue,
-      status: "online",
-      soundType: isDanger ? SOUND_CLASS_LABELS[ai.top] : null,
+      status: alerting ? "alert" : "online",
+      soundType: alerting ? SOUND_CLASS_LABELS[ai.top] : null,
       reasons: ai.reasons,
       rms: features.rms,
       bands: features.bands,
       source,
       battery,
-      alertUntil: 0,
+      alertUntil: alerting ? at + ALERT_HOLD_MS : 0,
       candidate: isDanger ? ai.top : null,
-      streak: 0,
+      streak: alerting ? 10 : 0,
     };
   }
 
