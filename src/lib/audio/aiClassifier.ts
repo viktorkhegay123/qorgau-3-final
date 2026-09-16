@@ -85,10 +85,15 @@ const AUDIOSET_TO_QORGAU: Record<string, SoundClass> = {
 
   // Голоса людей (Нарушители в зоне покоя)
   "Speech": "voice",
-  "Human voice": "voice",
+  "Male speech, man speaking": "voice",
+  "Female speech, woman speaking": "voice",
   "Child speech, kid speaking": "voice",
+  "Human voice": "voice",
   "Conversation": "voice",
   "Narration, monologue": "voice",
+  "Babbling": "voice",
+  "Speech babble": "voice",
+  "Hubbub, speech noise, speech babble": "voice",
   "Shout": "voice",
   "Bellow": "voice",
   "Whoop": "voice",
@@ -109,6 +114,7 @@ const AUDIOSET_TO_QORGAU: Record<string, SoundClass> = {
   "Singing": "voice",
   "Choir": "voice",
   "Chant": "voice",
+  "Mantra": "voice",
   "Cough": "voice",
   "Throat clearing": "voice",
   "Sneeze": "voice",
@@ -116,6 +122,9 @@ const AUDIOSET_TO_QORGAU: Record<string, SoundClass> = {
   "Pant": "voice",
   "Snort": "voice",
   "Yawn": "voice",
+  "Cheering": "voice",
+  "Applause": "voice",
+  "Crowd": "voice",
   "Breathing": "voice",
   "Clapping": "voice",
   "Footsteps": "voice",
@@ -205,7 +214,7 @@ export function mapAudioSetLabel(rawLabel: string): SoundClass {
   if (/chainsaw|sawing|handsaw|woodcut|mower|power tool|trimmer|saw\b|jackhammer|axe|chopping/i.test(lower)) return "chainsaw";
   if (/vehicle|car\b|motor|truck|engine|traffic|siren|aircraft|boat|train|helicopter|tractor|bus\b|vroom|idling/i.test(lower)) return "vehicle";
   if (/dog|bark|howl|canine|puppy|growl|bow-wow|wolf|wolves/i.test(lower)) return "dog";
-  if (/speech|voice|speak|shout|scream|laugh|sing|whisper|yell|human|talk|monologue|cry|cough|gasp|sneeze|footstep|applause|cheer/i.test(lower)) return "voice";
+  if (/speech|voice|speak|shout|scream|laugh|sing|whisper|yell|human|talk|monologue|dialog|conversation|narration|babbl|cough|gasp|sneeze|footstep|applause|cheer|crowd|mumble|grunt|sigh|throat|snicker|chuckle/i.test(lower)) return "voice";
   if (/bird|chirp|animal|cat\b|feline|wildlife|roar|croak|insect|tweet|squawk|caw|owl|frog|duck|goose|hen|rooster|bee|cricket|horse|cattle|moo|quack|growl|purr|meow|snarl|hiss/i.test(lower)) return "animal";
   if (/wind|rain|water|thunder|stream|waterfall|nature|leaves|storm|waves|ocean|sea|weather|creek/i.test(lower)) return "nature";
 
