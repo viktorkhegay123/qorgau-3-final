@@ -45,7 +45,7 @@ interface SensorPanelProps {
   /** Where every frame of features goes. */
   publish: PublishFeatures;
   /** Камера подтвердила человека — в журнал тревог. */
-  onCameraPerson: (score: number) => void;
+  onCameraPerson: (score: number, photoUrl?: string) => void;
   onSelectDevice: (id: string) => void;
   /** Tells the parent whether the microphone is on, for the header pill. */
   onMicChange: (on: boolean) => void;

@@ -1,4 +1,5 @@
 import { parseFeatures, type Features } from "./features";
+import { parseLoraPacket, loraPacketToBoardFrame } from "@/lib/lora/packet";
 import { SOUND_CLASSES, type SoundClass } from "@/lib/types";
 
 /**
@@ -210,7 +211,13 @@ export async function openPort(port: SerialPortLike, options: SerialOptions): Pr
           const line = buffer.slice(0, newline).trim();
           buffer = buffer.slice(newline + 1);
           newline = buffer.indexOf("\n");
-          if (line.startsWith("{")) handleLine(line, options);
+          if (line.length > 0) handleLine(line, options);
+        }
+
+        // Direct 12-byte binary packet check if binary framing is used
+        if (value.length === 12) {
+          const lora = parseLoraPacket(value);
+          if (lora) options.onFrame(loraPacketToBoardFrame(lora));
         }
 
         // A board stuck mid-line must not grow the buffer without bound.
@@ -253,11 +260,34 @@ function idOf(packet: Record<string, unknown>): string | null {
 }
 
 function handleLine(line: string, options: SerialOptions): void {
+  // Check for non-JSON LoRa line (e.g. hex string or LORA: prefix)
+  if (!line.startsWith("{")) {
+    const lora = parseLoraPacket(line);
+    if (lora) {
+      options.onFrame(loraPacketToBoardFrame(lora));
+      return;
+    }
+  }
+
   let packet: Record<string, unknown>;
   try {
     packet = JSON.parse(line) as Record<string, unknown>;
   } catch {
+    // If not valid JSON, check if it is a LoRa hex packet
+    const lora = parseLoraPacket(line);
+    if (lora) {
+      options.onFrame(loraPacketToBoardFrame(lora));
+    }
     return;
+  }
+
+  // If JSON payload wraps a LoRa packet (e.g. { "lora": "00000001015f64..." })
+  if (typeof packet.lora === "string") {
+    const lora = parseLoraPacket(packet.lora);
+    if (lora) {
+      options.onFrame(loraPacketToBoardFrame(lora));
+      return;
+    }
   }
 
   if (packet.hello === "qorgau") {

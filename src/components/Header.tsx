@@ -18,9 +18,24 @@ interface HeaderProps {
   /** Optional language toggle for the about page */
   lang?: "ru" | "en";
   onLangChange?: (lang: "ru" | "en") => void;
+  incidentCount?: number;
+  onOpenIncidents?: () => void;
+  isSirenMuted?: boolean;
+  onToggleSiren?: () => void;
+  isSirenAlerting?: boolean;
 }
 
-export function Header({ connection, detail, lang, onLangChange }: HeaderProps) {
+export function Header({
+  connection,
+  detail,
+  lang,
+  onLangChange,
+  incidentCount,
+  onOpenIncidents,
+  isSirenMuted,
+  onToggleSiren,
+  isSirenAlerting,
+}: HeaderProps) {
   const { theme, toggleTheme } = useTheme();
   const state = connection ? CONNECTION[connection] : null;
 

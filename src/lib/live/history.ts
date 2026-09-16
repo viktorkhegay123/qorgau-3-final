@@ -31,7 +31,7 @@ export interface ReadingSummary {
 
 export type SummaryMap = Record<string, ReadingSummary>;
 
-const SOURCES: ReadonlySet<string> = new Set(["esp32", "mic", "sample"]);
+const SOURCES: ReadonlySet<string> = new Set(["esp32", "mic", "sample", "camera"]);
 
 function toClassification(raw: unknown): Classification | null {
   if (!raw || typeof raw !== "object") return null;
@@ -129,6 +129,11 @@ export function loadEvents(): SoundEvent[] {
     ) {
       continue;
     }
+    const lat = typeof o.lat === "number" && Number.isFinite(o.lat) ? o.lat : undefined;
+    const lng = typeof o.lng === "number" && Number.isFinite(o.lng) ? o.lng : undefined;
+    const deviceName = typeof o.deviceName === "string" ? o.deviceName : undefined;
+    const photoUrl = typeof o.photoUrl === "string" ? o.photoUrl : undefined;
+
     out.push({
       id: o.id,
       deviceId: o.deviceId,
@@ -137,6 +142,10 @@ export function loadEvents(): SoundEvent[] {
       value,
       source: isSource(o.source) ? o.source : "esp32",
       reasons: Array.isArray(o.reasons) ? o.reasons.filter((r) => typeof r === "string") : [],
+      lat,
+      lng,
+      deviceName,
+      photoUrl,
     });
   }
   return out.slice(-MAX_EVENTS);

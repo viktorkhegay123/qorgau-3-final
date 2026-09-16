@@ -142,6 +142,10 @@ export interface SoundEvent {
   value: number;
   source: ReadingSource;
   reasons: string[];
+  lat?: number;
+  lng?: number;
+  deviceName?: string;
+  photoUrl?: string;
 }
 
 /** The class the model is most confident about, or null without a breakdown. */

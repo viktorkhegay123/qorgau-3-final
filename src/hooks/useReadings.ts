@@ -50,7 +50,8 @@ export interface ReadingsResult {
    * у картинки нет ни спектра, ни громкости, и класть её в тот же вердикт
    * значило бы врать о том, чем он получен.
    */
-  logCamera: (deviceId: string, score: number) => void;
+  logCamera: (deviceId: string, score: number, photoUrl?: string) => void;
+  seedDemoEvents: () => void;
 }
 
 /** Summaries are written this often at most; frames arrive ~15×/s. */
@@ -169,7 +170,7 @@ export function useReadings(): ReadingsResult {
     [scheduleSave],
   );
 
-  const logCamera = useCallback((deviceId: string, score: number) => {
+  const logCamera = useCallback((deviceId: string, score: number, photoUrl?: string) => {
     const at = Date.now();
     eventsRef.current = [
       ...eventsRef.current,
@@ -180,11 +181,82 @@ export function useReadings(): ReadingsResult {
         sound: "voice" as const,
         value: Math.round(score * 100),
         source: "camera" as const,
-        reasons: ["камера видит человека в кадре"],
+        reasons: ["камера зафиксировала силуэт человека в охраняемой зоне", "детекция нейросетью COCO-SSD"],
+        photoUrl,
       },
     ].slice(-MAX_EVENTS);
     saveEvents(eventsRef.current);
     setEvents(eventsRef.current);
+  }, []);
+
+  const seedDemoEvents = useCallback(() => {
+    const now = Date.now();
+    const demo: SoundEvent[] = [
+      {
+        id: eventId(now - 3600000 * 2.5),
+        deviceId: "QRG-001",
+        deviceName: "Большое Алматинское ущелье",
+        lat: 43.0561,
+        lng: 76.9848,
+        at: now - 3600000 * 2.5,
+        sound: "gunshot",
+        value: 94,
+        source: "esp32",
+        reasons: ["резкий акустический удар (attack=0.88)", "широкий шумовой спектр порохового взрыва", "пик много выше фона"],
+      },
+      {
+        id: eventId(now - 3600000 * 1.8),
+        deviceId: "QRG-002",
+        deviceName: "Медеу, гребень",
+        lat: 43.1571,
+        lng: 77.0574,
+        at: now - 3600000 * 1.8,
+        sound: "chainsaw",
+        value: 88,
+        source: "esp32",
+        reasons: ["непрерывный звук мотора пилы", "устойчивая высота тона цепи (harmonic=0.72)", "спектр неподвижен"],
+      },
+      {
+        id: eventId(now - 3600000 * 0.9),
+        deviceId: "CAM-001",
+        deviceName: "Камера наблюдения (пост 1)",
+        lat: 43.115,
+        lng: 76.972,
+        at: now - 3600000 * 0.9,
+        sound: "voice",
+        value: 91,
+        source: "camera",
+        reasons: ["камера зафиксировала силуэт человека в охраняемой зоне", "детекция нейросетью COCO-SSD (уверенность 91%)"],
+      },
+      {
+        id: eventId(now - 1800000),
+        deviceId: "QRG-003",
+        deviceName: "Долина Кимасар",
+        lat: 43.1348,
+        lng: 77.0812,
+        at: now - 1800000,
+        sound: "vehicle",
+        value: 82,
+        source: "esp32",
+        reasons: ["низкочастотный гул двигателя внедорожника", "спектр неподвижен", "гудит в полосе 60–280 Гц"],
+      },
+      {
+        id: eventId(now - 450000),
+        deviceId: "QRG-001",
+        deviceName: "Большое Алматинское ущелье",
+        lat: 43.0561,
+        lng: 76.9848,
+        at: now - 450000,
+        sound: "dog",
+        value: 86,
+        source: "mic",
+        reasons: ["серия резких звуков с паузами (лай)", "форманты в полосе 0.4–3 кГц", "акустический признак сопровождения браконьера"],
+      },
+    ];
+
+    eventsRef.current = [...eventsRef.current, ...demo].slice(-MAX_EVENTS);
+    saveEvents(eventsRef.current);
+    setEvents([...eventsRef.current]);
   }, []);
 
   const forget = useCallback((deviceId: string) => {
@@ -209,7 +281,7 @@ export function useReadings(): ReadingsResult {
   }, []);
 
   return useMemo(
-    () => ({ readings, summaries, events, publish, forget, clearEvents, logCamera }),
-    [readings, summaries, events, publish, forget, clearEvents, logCamera],
+    () => ({ readings, summaries, events, publish, forget, clearEvents, logCamera, seedDemoEvents }),
+    [readings, summaries, events, publish, forget, clearEvents, logCamera, seedDemoEvents],
   );
 }

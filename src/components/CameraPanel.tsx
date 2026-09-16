@@ -34,7 +34,7 @@ const FRAME_MS = 250;
 
 export interface CameraPanelProps {
   /** Зовётся, когда камера подтвердила человека: для журнала тревог. */
-  onPerson?: (score: number) => void;
+  onPerson?: (score: number, photoUrl?: string) => void;
 }
 
 type State = "off" | "loading" | "watching" | "error";
@@ -193,7 +193,23 @@ export function CameraPanel({ onPerson }: CameraPanelProps) {
             // секунду: журнал тревог должен читаться человеком.
             if (confirmed && !reported.current) {
               reported.current = true;
-              onPerson?.(found[0].score);
+              let photoDataUrl: string | undefined;
+              try {
+                const canvas = document.createElement("canvas");
+                canvas.width = element.videoWidth || 640;
+                canvas.height = element.videoHeight || 480;
+                const ctx = canvas.getContext("2d");
+                if (ctx) {
+                  ctx.drawImage(element, 0, 0, canvas.width, canvas.height);
+                  for (const b of found) {
+                    ctx.strokeStyle = "#ef4444";
+                    ctx.lineWidth = 3;
+                    ctx.strokeRect(b.x, b.y, b.width, b.height);
+                  }
+                  photoDataUrl = canvas.toDataURL("image/jpeg", 0.65);
+                }
+              } catch {}
+              onPerson?.(found[0].score, photoDataUrl);
               // АВТОМАТИЧЕСКАЯ ОТПРАВКА ФОТО В TELEGRAM-ХРАНИЛИЩЕ
               void sendAlertToTelegram(found, found[0].score);
             }

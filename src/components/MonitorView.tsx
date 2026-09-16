@@ -11,6 +11,9 @@ import { Header, type ConnectionState } from "@/components/Header";
 import { SegmentedControl } from "@/components/SegmentedControl";
 import { SensorPanel } from "@/components/SensorPanel";
 import { StatsBar } from "@/components/StatsBar";
+import { IncidentHistoryModal } from "@/components/IncidentHistoryModal";
+import { InspectionActModal } from "@/components/InspectionActModal";
+import { useAlertSiren } from "@/hooks/useAlertSiren";
 import { useBoards, type Board } from "@/hooks/useBoards";
 import { useDeviceStore } from "@/hooks/useDeviceStore";
 import { useDevices } from "@/hooks/useDevices";
@@ -19,7 +22,7 @@ import { useReadings } from "@/hooks/useReadings";
 import { PARK_CENTER } from "@/lib/devices/store";
 import { distanceMeters } from "@/lib/geo";
 import { plural } from "@/lib/time";
-import type { Device, DeviceFilter } from "@/lib/types";
+import type { Device, DeviceFilter, SoundEvent } from "@/lib/types";
 
 /** Soft glass notice shown over the map, gone by itself after a moment. */
 function MapNotice({ title, children }: { title: string; children: React.ReactNode }) {
@@ -55,7 +58,7 @@ export function MonitorView() {
   // memory, the classifier in the bundle. The site is static files, so it
   // opens from a URL with nothing installed — and nothing is faked to get there.
   const store = useDeviceStore();
-  const { readings, summaries, events, publish, forget, logCamera } = useReadings();
+  const { readings, summaries, events, publish, forget, logCamera, clearEvents, seedDemoEvents } = useReadings();
   const devices = useDevices(store.records, readings, summaries);
   const now = useNow();
   const mapRef = useRef<MapRef | null>(null);
@@ -66,6 +69,9 @@ export function MonitorView() {
   const [sensorDeviceId, setSensorDeviceId] = useState("");
   const [micOn, setMicOn] = useState(false);
   const [notice, setNotice] = useState<Notice | null>(null);
+
+  const [incidentsOpen, setIncidentsOpen] = useState(false);
+  const [actEvent, setActEvent] = useState<SoundEvent | null>(null);
 
   const [form, setForm] = useState<FormState | null>(null);
   const [picking, setPicking] = useState(false);
@@ -164,6 +170,8 @@ export function MonitorView() {
     }),
     [devices],
   );
+
+  const siren = useAlertSiren(counts.alert > 0);
 
   const listeningBoards = boards.boards.filter((board) => board.state === "listening").length;
   const connection: ConnectionState = listeningBoards > 0 || micOn ? "live" : "idle";
@@ -329,7 +337,15 @@ export function MonitorView() {
 
   return (
     <div className="flex h-[100dvh] flex-col overflow-hidden">
-      <Header connection={connection} detail={connectionDetail} />
+      <Header
+        connection={connection}
+        detail={connectionDetail}
+        incidentCount={events.length}
+        onOpenIncidents={() => setIncidentsOpen(true)}
+        isSirenMuted={siren.isMuted}
+        onToggleSiren={siren.toggleMute}
+        isSirenAlerting={counts.alert > 0}
+      />
 
       <div className="relative flex min-h-0 flex-1">
         {/* Sidebar — a drawer under md, a column from md up */}
@@ -450,6 +466,31 @@ export function MonitorView() {
           />
         )}
       </div>
+
+      {incidentsOpen && (
+        <IncidentHistoryModal
+          events={events}
+          deviceIds={devices.map((d) => d.id)}
+          onClose={() => setIncidentsOpen(false)}
+          onClear={clearEvents}
+          onSelectEventForAct={(ev) => {
+            setIncidentsOpen(false);
+            setActEvent(ev);
+          }}
+          onSeedDemoEvents={seedDemoEvents}
+          onLocateOnMap={(lat, lng) => {
+            setIncidentsOpen(false);
+            flyTo({ lat, lng }, 14.5);
+          }}
+        />
+      )}
+
+      {actEvent && (
+        <InspectionActModal
+          event={actEvent}
+          onClose={() => setActEvent(null)}
+        />
+      )}
     </div>
   );
 }

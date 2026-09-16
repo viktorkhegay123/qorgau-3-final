@@ -1,0 +1,9 @@
+services:
+  qorgau:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: qorgau_site
+    ports:
+      - "3100:3100"
+    restart: unless-stopped

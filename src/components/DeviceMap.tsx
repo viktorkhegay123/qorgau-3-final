@@ -1,10 +1,12 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Map, {
   AttributionControl,
+  Layer,
   Marker,
   NavigationControl,
+  Source,
   type MapLayerMouseEvent,
   type MapRef,
 } from "react-map-gl/maplibre";
@@ -17,7 +19,8 @@ import {
   resolveDefaultStyle,
   type MapStyleName,
 } from "@/lib/mapStyles";
-import type { Device } from "@/lib/types";
+import { calculateAcousticTriangulation, type AlertingSensor } from "@/lib/geo";
+import { topSoundClass, type Device } from "@/lib/types";
 
 /** Ile-Alatau National Park, south of Almaty. */
 const INITIAL_VIEW = {
@@ -98,6 +101,27 @@ export function DeviceMap({ devices, selectedId, onSelect, mapRef, pick = null }
     [pick],
   );
 
+  const alertingSensors: AlertingSensor[] = useMemo(() => {
+    return devices
+      .filter((device) => device.status === "alert")
+      .map((device) => {
+        const top = topSoundClass(device.classification);
+        return {
+          id: device.id,
+          name: device.name,
+          lat: device.lat,
+          lng: device.lng,
+          sound: top?.name ?? "gunshot",
+          confidence: top?.value ?? 80,
+        };
+      });
+  }, [devices]);
+
+  const triangulation = useMemo(
+    () => calculateAcousticTriangulation(alertingSensors),
+    [alertingSensors],
+  );
+
   return (
     <>
       <Map
@@ -112,6 +136,65 @@ export function DeviceMap({ devices, selectedId, onSelect, mapRef, pick = null }
       >
         <AttributionControl compact position="bottom-left" />
         <NavigationControl position="bottom-right" showCompass={false} />
+
+        {/* Акустическая триангуляция и сектора тревоги */}
+        {triangulation.hasAlert && (
+          <Source id="triangulation-data" type="geojson" data={triangulation.geoJson}>
+            {/* Акустический радиус обнаружения для каждого датчика */}
+            <Layer
+              id="sensor-range-fill"
+              type="fill"
+              filter={["==", ["get", "type"], "sensor-range"]}
+              paint={{
+                "fill-color": "#ef4444",
+                "fill-opacity": 0.12,
+              }}
+            />
+            <Layer
+              id="sensor-range-line"
+              type="line"
+              filter={["==", ["get", "type"], "sensor-range"]}
+              paint={{
+                "line-color": "#ef4444",
+                "line-width": 1.5,
+                "line-dasharray": [4, 2],
+                "line-opacity": 0.7,
+              }}
+            />
+            {/* Базисная линия связи между сработавшими датчиками */}
+            <Layer
+              id="triangulation-baseline"
+              type="line"
+              filter={["==", ["get", "type"], "baseline"]}
+              paint={{
+                "line-color": "#f59e0b",
+                "line-width": 2.5,
+                "line-dasharray": [3, 2],
+                "line-opacity": 0.85,
+              }}
+            />
+            {/* Сектор вероятного нахождения браконьера */}
+            <Layer
+              id="triangulation-target-fill"
+              type="fill"
+              filter={["==", ["get", "type"], "target-zone"]}
+              paint={{
+                "fill-color": "#dc2626",
+                "fill-opacity": 0.3,
+              }}
+            />
+            <Layer
+              id="triangulation-target-line"
+              type="line"
+              filter={["==", ["get", "type"], "target-zone"]}
+              paint={{
+                "line-color": "#dc2626",
+                "line-width": 2.5,
+                "line-opacity": 0.9,
+              }}
+            />
+          </Source>
+        )}
 
         {devices.map((device) => (
           <Marker
@@ -130,6 +213,31 @@ export function DeviceMap({ devices, selectedId, onSelect, mapRef, pick = null }
             </button>
           </Marker>
         ))}
+
+        {/* Метка эпицентра триангуляции / цели */}
+        {triangulation.estimatedTarget && (
+          <Marker
+            longitude={triangulation.estimatedTarget.lng}
+            latitude={triangulation.estimatedTarget.lat}
+            anchor="center"
+          >
+            <div className="group relative flex items-center justify-center pointer-events-auto cursor-pointer">
+              <span className="absolute -inset-3 animate-ping rounded-full bg-danger/40 opacity-75" />
+              <span className="absolute -inset-1.5 rounded-full bg-danger/60" />
+              <span className="relative flex h-7 w-7 items-center justify-center rounded-full bg-danger text-white shadow-lifted border-2 border-white">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
+                  <circle cx="12" cy="12" r="7" />
+                  <path d="M12 2v3M12 19v3M2 12h3M19 12h3" />
+                </svg>
+              </span>
+              <div className="pointer-events-none absolute bottom-full mb-2 hidden group-hover:flex whitespace-nowrap rounded-lg bg-black/85 px-2.5 py-1 text-[11px] font-medium text-white shadow-lifted backdrop-blur-sm z-50">
+                {triangulation.isMultiSensor
+                  ? `Акустическая триангуляция (${triangulation.alertCount} датчика, ~${triangulation.targetRadiusMeters} м)`
+                  : `Сектор источника звука (~${triangulation.targetRadiusMeters} м)`}
+              </div>
+            </div>
+          </Marker>
+        )}
 
         {pick?.draft && (
           <Marker longitude={pick.draft.lng} latitude={pick.draft.lat} anchor="center">

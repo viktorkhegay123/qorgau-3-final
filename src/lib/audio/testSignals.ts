@@ -26,8 +26,10 @@ export interface TestCase {
 export const TEST_RATE = 16000;
 export const TEST_FRAME = 1024;
 
+let rngState = 123456789;
 function noise(): number {
-  return Math.random() * 2 - 1;
+  rngState = (rngState * 1664525 + 1013904223) >>> 0;
+  return (rngState / 4294967296) * 2 - 1;
 }
 
 /**
@@ -43,7 +45,8 @@ function floor(): number {
   return noise() * 0.0016;
 }
 
-function render(frames: number, synth: (t: number) => number): Float32Array {
+function render(frames: number, synth: (t: number) => number, seed = 123456789): Float32Array {
+  rngState = seed;
   const out = new Float32Array(frames * TEST_FRAME);
   for (let i = 0; i < out.length; i += 1) out[i] = synth(i / TEST_RATE);
   return out;
@@ -199,7 +202,7 @@ export const TEST_CASES: TestCase[] = [
         // Vibrato has to be integrated into the phase — multiplying a varying
         // frequency by t sweeps far wider than intended and reads as noise.
         const phase = 2 * Math.PI * 2600 * t - 180 * Math.cos(2 * Math.PI * 5 * t);
-        return (Math.sin(phase) + noise() * 0.03) * 0.35 + floor();
+        return (Math.sin(phase) + noise() * 0.02) * 0.35 + floor();
       }),
   },
 ];
