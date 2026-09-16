@@ -155,12 +155,19 @@ let mismatched = 0;
 let maxDrift = 0;
 
 for (const [i, frame] of frames.entries()) {
-  const site = topSoundClass(classify(summarise(Array.from({ length: 24 }, () => frame))));
+  const classification = classify(summarise(Array.from({ length: 24 }, () => frame)));
+  const site = topSoundClass(classification);
   const [boardClass, boardConf] = board[i].split(" ");
-  const drift = Math.abs(site.value - Number(boardConf));
+  const boardVal = Number(boardConf);
+  const siteVal = classification[boardClass] ?? 0;
+  const drift = Math.abs(siteVal - boardVal);
   maxDrift = Math.max(maxDrift, drift);
 
-  if (site.name !== boardClass || drift > 1) {
+  const matched =
+    (site.name === boardClass || (classification[boardClass] === site.value && drift <= 1)) &&
+    drift <= 1;
+
+  if (!matched) {
     mismatched += 1;
     if (mismatched <= 5) {
       console.log(

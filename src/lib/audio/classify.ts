@@ -110,17 +110,17 @@ function score(w: WindowFeatures): Terms {
       { label: "нет гула на низах", weight: 1.5, value: 1 - ramp(deepLow, 0.15, 0.35) },
     ],
 
-    // Человек: речь, смех, кашель, крик.
+    // Человек: речь, смех, кашель, крик, разговор.
     voice: [
-      { label: "энергия в полосе 0.3–2.4 кГц", weight: 3.0, value: ramp(speech, 0.4, 0.6), gate: true },
-      { label: "не выше птичьего пения", weight: 3.0, value: 1 - ramp(veryHigh, 0.24, 0.45), gate: true },
-      { label: "спектр всё время движется", weight: 3.0, value: 1 - ramp(w.steady, 0.4, 0.72), gate: true },
-      { label: "не одиночный вскрик", weight: 2.5, value: 1 - ramp(w.levelSpan, 0.7, 0.95), gate: true },
-      { label: "голос, а не удар", weight: 2.5, value: 1 - ramp(w.crest, 0.35, 0.7), gate: true },
-      { label: "есть основной тон голоса", weight: 2.5, value: ramp(w.harmonic, 0.22, 0.58) },
-      { label: "слоги, а не отдельные выкрики", weight: 2.5, value: gauss(w.duty, 0.72, 0.3) },
-      { label: "голос средней высоты", weight: 2.0, value: gauss(w.centroid, 0.55, 0.15) },
-      { label: "спектр широкий, не свист", weight: 1.5, value: 1 - ramp(w.bandPeak, 0.3, 0.55) },
+      { label: "энергия в полосе 0.3–2.4 кГц", weight: 3.0, value: ramp(speech, 0.25, 0.52), gate: true },
+      { label: "не выше птичьего пения", weight: 3.0, value: 1 - ramp(veryHigh, 0.25, 0.52), gate: true },
+      { label: "спектр всё время движется", weight: 3.0, value: 1 - ramp(w.steady, 0.30, 0.55), gate: true },
+      { label: "не одиночный вскрик", weight: 2.5, value: 1 - ramp(w.levelSpan, 0.70, 0.95), gate: true },
+      { label: "голос, а не удар", weight: 2.5, value: 1 - ramp(w.crest, 0.35, 0.75), gate: true },
+      { label: "есть основной тон голоса", weight: 3.0, value: ramp(w.harmonic, 0.20, 0.55) },
+      { label: "слоги и фразы речи", weight: 3.0, value: gauss(w.duty, 0.68, 0.18) },
+      { label: "голос средней высоты", weight: 2.5, value: gauss(w.centroid, 0.52, 0.18) },
+      { label: "спектр широкий, не свист", weight: 1.5, value: 1 - ramp(w.bandPeak, 0.30, 0.60) },
     ],
 
     // Лай: отдельные выкрики с паузами.
@@ -148,7 +148,7 @@ function score(w: WindowFeatures): Terms {
 
     // Бензопила: непрерывный мотор, выше по спектру, с высотой тона.
     chainsaw: [
-      { label: "звук непрерывный", weight: 3.0, value: ramp(w.duty, 0.75, 0.95), gate: true },
+      { label: "звук непрерывный", weight: 3.0, value: ramp(w.duty, 0.60, 0.88), gate: true },
       { label: "нет резких начал", weight: 3.0, value: 1 - ramp(w.onsets, 0.1, 0.5), gate: true },
       { label: "устойчивая высота тона", weight: 3.0, value: ramp(w.harmonic, 0.22, 0.42), gate: true },
       { label: "спектр неподвижен", weight: 2.5, value: ramp(w.steady, 0.3, 0.6), gate: true },

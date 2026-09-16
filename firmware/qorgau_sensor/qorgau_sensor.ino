@@ -946,20 +946,20 @@ static void classifyWindow() {
     score[CLS_ANIMAL] = classScore(w, v, 5, g, 2);
   }
   {
-    // Человек: речь, смех, кашель, крик.
-    const float w[] = {2.5f, 2.5f, 2.0f, 1.5f};
+    // Человек: речь, смех, кашель, крик, разговор.
+    const float w[] = {3.0f, 3.0f, 2.5f, 1.5f};
     const float v[] = {
-      rampf(win.harmonic, 0.22f, 0.58f),
-      gaussf(win.duty, 0.72f, 0.3f),
-      gaussf(win.centroid, 0.55f, 0.15f),
-      1.0f - rampf(win.bandPeak, 0.3f, 0.55f),
+      rampf(win.harmonic, 0.20f, 0.55f),
+      gaussf(win.duty, 0.68f, 0.18f),
+      gaussf(win.centroid, 0.52f, 0.18f),
+      1.0f - rampf(win.bandPeak, 0.30f, 0.60f),
     };
     const float g[] = {
-      rampf(speech, 0.40f, 0.60f),
-      1.0f - rampf(veryHigh, 0.24f, 0.45f),
-      1.0f - rampf(win.steady, 0.4f, 0.72f),
-      1.0f - rampf(win.levelSpan, 0.7f, 0.95f),
-      1.0f - rampf(win.crest, 0.35f, 0.7f),
+      rampf(speech, 0.25f, 0.52f),
+      1.0f - rampf(veryHigh, 0.25f, 0.52f),
+      1.0f - rampf(win.steady, 0.30f, 0.55f),
+      1.0f - rampf(win.levelSpan, 0.70f, 0.95f),
+      1.0f - rampf(win.crest, 0.35f, 0.75f),
     };
     score[CLS_VOICE] = classScore(w, v, 4, g, 5);
   }
@@ -1006,7 +1006,7 @@ static void classifyWindow() {
       1.0f - rampf(deepLow, 0.25f, 0.45f),
     };
     const float g[] = {
-      rampf(win.duty, 0.75f, 0.95f),
+      rampf(win.duty, 0.60f, 0.88f),
       1.0f - rampf(win.onsets, 0.1f, 0.5f),
       rampf(win.harmonic, 0.22f, 0.42f),
       rampf(win.steady, 0.3f, 0.6f),

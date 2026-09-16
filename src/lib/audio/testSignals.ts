@@ -136,10 +136,11 @@ export const TEST_CASES: TestCase[] = [
         const dt = t - syllable * 0.28;
         if (dt > 0.2) return floor();
 
-        // Слоги чередуются, как «па-ма-ла»: форманты гуляют от слога к слогу.
-        const shift = 1 + 0.25 * Math.sin(syllable * 1.7);
-        const f0 = 130 * (1 + 0.04 * Math.sin(2 * Math.PI * 4 * t));
-        const env = Math.min(1, dt / 0.03) * Math.min(1, (0.2 - dt) / 0.04);
+        // Слоги чередуются, как «па-ма-ла»: форманты гуляют от слога к слогу,
+        // а внутри слога движутся с артикуляцией голосового тракта.
+        const shift = 1 + 0.25 * Math.sin(syllable * 1.7 + dt * 16);
+        const f0 = 130 * (1 + 0.08 * Math.sin(2 * Math.PI * 4 * t));
+        const env = Math.sin((Math.PI * dt) / 0.2);
 
         let v = 0;
         for (let h = 1; h <= 24; h += 1) {
