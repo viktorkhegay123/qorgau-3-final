@@ -144,6 +144,11 @@ export function isLegacyFakeDevice(record: {
     }
   }
 
+  // 5. Legacy random mock IDs (e.g. QRG-2065852773, QRG-0597, QRG-0726) and mock names
+  if (/^QRG-\d{4,}$/i.test(id) || /Гордонбек|Кордонбек|Гордон/i.test(rawName)) {
+    return true;
+  }
+
   return false;
 }
 

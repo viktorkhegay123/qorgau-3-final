@@ -372,6 +372,7 @@ export function MonitorView() {
               selectedId={selectedId}
               onSelect={select}
               onAdd={openAdd}
+              onClearAll={store.clearAll}
               onRestoreDefaults={store.restoreDefaults}
               now={now}
               loading={!store.hydrated}

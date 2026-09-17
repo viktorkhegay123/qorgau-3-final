@@ -22,6 +22,7 @@ interface DeviceListProps {
   selectedId: string | null;
   onSelect: (device: Device) => void;
   onAdd: () => void;
+  onClearAll?: () => void;
   onRestoreDefaults?: () => void;
   now: number;
   loading: boolean;
@@ -42,6 +43,7 @@ export function DeviceList({
   selectedId,
   onSelect,
   onAdd,
+  onClearAll,
   now,
   loading,
 }: DeviceListProps) {
@@ -138,6 +140,17 @@ export function DeviceList({
           </li>
         );
       })}
+      {onClearAll && total > 0 && (
+        <li className="pt-2 text-center">
+          <button
+            type="button"
+            onClick={onClearAll}
+            className="text-[12px] text-faint transition-colors duration-200 hover:text-alarm underline underline-offset-4"
+          >
+            Очистить список устройств
+          </button>
+        </li>
+      )}
     </ul>
   );
 }

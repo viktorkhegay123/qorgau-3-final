@@ -28,6 +28,8 @@ export interface DeviceStore {
     patch: Partial<Pick<DeviceRecord, "name" | "lat" | "lng" | "followGps">>,
   ) => void;
   remove: (id: string) => void;
+  /** Clears all devices and historical entries from localStorage. */
+  clearAll: () => void;
   /** The next free QRG-NNN. */
   suggestId: () => string;
   /** Puts the six built-in places back. Only offered when the roster is empty. */
@@ -120,6 +122,18 @@ export function useDeviceStore(): DeviceStore {
     [commit],
   );
 
+  const clearAll = useCallback(() => {
+    commit([]);
+    if (typeof window !== "undefined") {
+      try {
+        window.localStorage.removeItem("qorgau.devices.v1");
+        window.localStorage.removeItem("qorgau.readings.v1");
+        window.localStorage.removeItem("qorgau.events.v1");
+        window.localStorage.removeItem("qorgau.bindings.v1");
+      } catch {}
+    }
+  }, [commit]);
+
   const suggestId = useCallback(() => nextDeviceId(latest.current), []);
 
   const restoreDefaults = useCallback(() => {
@@ -127,7 +141,7 @@ export function useDeviceStore(): DeviceStore {
   }, []);
 
   return useMemo(
-    () => ({ records, hydrated, add, update, remove, suggestId, restoreDefaults }),
-    [records, hydrated, add, update, remove, suggestId, restoreDefaults],
+    () => ({ records, hydrated, add, update, remove, clearAll, suggestId, restoreDefaults }),
+    [records, hydrated, add, update, remove, clearAll, suggestId, restoreDefaults],
   );
 }
