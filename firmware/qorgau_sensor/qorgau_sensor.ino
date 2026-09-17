@@ -909,6 +909,7 @@ static void classifyWindow() {
   float lowEngine = bandSum(0, 6);    //   60 –  380 Гц  гул двигателя
   float body      = bandSum(3, 11);   //  150 – 1700 Гц  корпус бензопилы
   float mid       = bandSum(6, 13);   //  380 – 3200 Гц  форманты лая
+  float sawBody   = bandSum(3, 13);   //  150 – 3200 Гц  корпус и зубья пилы
   float speech    = bandSum(1, 12);   //   90 – 2400 Гц  основной тон и форманты голоса
   float veryHigh  = bandSum(11, 16);  //  1.7 –    8 кГц птицы и стрёкот
   float high      = bandSum(10, 16);  //  1.3 –    8 кГц птицы, стрёкот, шипение
@@ -922,7 +923,7 @@ static void classifyWindow() {
       1.0f - rampf(win.onsets, 0.12f, 0.5f),
       1.0f - rampf(win.levelSpan, 0.2f, 0.6f),
       1.0f - rampf(win.harmonic, 0.25f, 0.55f),
-      1.0f - rampf(win.steady, 0.5f, 0.85f) * rampf(lowEngine, 0.22f, 0.45f),
+      1.0f - rampf(win.steady, 0.45f, 0.80f) * rampf(lowEngine + body, 0.35f, 0.65f),
       rampf(win.spread, 0.7f, 0.9f),
       1.0f - rampf(win.bandPeak, 0.2f, 0.45f),
       1.0f - rampf(lowEngine, 0.22f, 0.48f),
@@ -1000,26 +1001,26 @@ static void classifyWindow() {
     };
     const float g[] = {
       rampf(lowEngine, 0.22f, 0.45f),
-      rampf(win.duty, 0.65f, 0.92f),
+      rampf(win.duty, 0.60f, 0.90f),
       1.0f - rampf(win.onsets, 0.1f, 0.5f),
-      rampf(win.steady, 0.52f, 0.8f),
+      rampf(win.steady, 0.45f, 0.75f),
     };
     score[CLS_VEHICLE] = classScore(w, v, 4, g, 4);
   }
   {
     // Бензопила: непрерывный мотор, выше по спектру, с высотой тона.
-    const float w[] = {2.5f, 2.0f, 2.0f, 1.5f};
+    const float w[] = {3.5f, 2.5f, 2.5f, 2.5f};
     const float v[] = {
-      rampf(body, 0.35f, 0.55f),
-      gaussf(win.flatness, 0.5f, 0.18f),
-      gaussf(win.centroid, 0.45f, 0.14f),
-      1.0f - rampf(deepLow, 0.25f, 0.45f),
+      rampf(sawBody, 0.45f, 0.70f),
+      gaussf(win.flatness, 0.55f, 0.20f),
+      gaussf(win.centroid, 0.48f, 0.16f),
+      1.0f - rampf(deepLow, 0.20f, 0.42f),
     };
     const float g[] = {
-      rampf(win.duty, 0.60f, 0.88f),
-      1.0f - rampf(win.onsets, 0.1f, 0.5f),
-      rampf(win.harmonic, 0.22f, 0.42f),
-      rampf(win.steady, 0.3f, 0.6f),
+      rampf(win.duty, 0.45f, 0.80f),
+      1.0f - rampf(win.onsets, 0.25f, 0.65f),
+      rampf(win.harmonic, 0.18f, 0.42f),
+      rampf(win.steady, 0.25f, 0.55f),
     };
     score[CLS_CHAINSAW] = classScore(w, v, 4, g, 4);
   }

@@ -77,6 +77,7 @@ function score(w: WindowFeatures): Terms {
   const lowEngine = energy(w.bands, 0, 6); // 60 – 380 Гц: гул мотора
   const body = energy(w.bands, 3, 11);
   const mid = energy(w.bands, 6, 13);
+  const sawBody = energy(w.bands, 3, 13); // 150 – 3200 Гц: корпус и зубья пилы
   const speech = energy(w.bands, 1, 12); // 90 – 2400 Гц: основной тон и форманты голоса
   const high = energy(w.bands, 10, 16);
   const veryHigh = energy(w.bands, 11, 16); // 1.7 – 8 кГц: птицы и стрёкот
@@ -93,7 +94,7 @@ function score(w: WindowFeatures): Terms {
       {
         label: "это не мотор",
         weight: 3.0,
-        value: 1 - ramp(w.steady, 0.5, 0.85) * ramp(lowEngine, 0.22, 0.45),
+        value: 1 - ramp(w.steady, 0.45, 0.80) * ramp(lowEngine + body, 0.35, 0.65),
       },
       { label: "энергия по всему спектру", weight: 2.0, value: ramp(w.spread, 0.7, 0.9) },
       { label: "нет узкого пика", weight: 2.0, value: 1 - ramp(w.bandPeak, 0.2, 0.45) },
@@ -145,9 +146,9 @@ function score(w: WindowFeatures): Terms {
     // Двигатель: гул на низах, непрерывный спектр.
     vehicle: [
       { label: "гул на низах", weight: 3.5, value: ramp(lowEngine, 0.22, 0.45), gate: true },
-      { label: "звук непрерывный", weight: 3.0, value: ramp(w.duty, 0.65, 0.92), gate: true },
+      { label: "звук непрерывный", weight: 3.0, value: ramp(w.duty, 0.60, 0.90), gate: true },
       { label: "нет резких начал", weight: 3.0, value: 1 - ramp(w.onsets, 0.1, 0.5), gate: true },
-      { label: "спектр неподвижен", weight: 2.5, value: ramp(w.steady, 0.52, 0.8), gate: true },
+      { label: "спектр неподвижен", weight: 2.5, value: ramp(w.steady, 0.45, 0.75), gate: true },
       { label: "гудит, а не трещит", weight: 3.0, value: 1 - ramp(w.crest, 0.2, 0.5) },
       { label: "громкость ровная", weight: 3.0, value: 1 - ramp(w.levelSpan, 0.1, 0.45) },
       { label: "звук низкий", weight: 2.5, value: gauss(w.centroid, 0.3, 0.15) },
@@ -156,14 +157,14 @@ function score(w: WindowFeatures): Terms {
 
     // Бензопила: непрерывный мотор, выше по спектру, с высотой тона.
     chainsaw: [
-      { label: "звук непрерывный", weight: 3.0, value: ramp(w.duty, 0.60, 0.88), gate: true },
-      { label: "нет резких начал", weight: 3.0, value: 1 - ramp(w.onsets, 0.1, 0.5), gate: true },
-      { label: "устойчивая высота тона", weight: 3.0, value: ramp(w.harmonic, 0.22, 0.42), gate: true },
-      { label: "спектр неподвижен", weight: 2.5, value: ramp(w.steady, 0.3, 0.6), gate: true },
-      { label: "энергия в полосе 0.15–1.7 кГц", weight: 2.5, value: ramp(body, 0.35, 0.55) },
-      { label: "шум пилы поверх мотора", weight: 2.0, value: gauss(w.flatness, 0.5, 0.18) },
-      { label: "звук средней высоты", weight: 2.0, value: gauss(w.centroid, 0.45, 0.14) },
-      { label: "это не гул мотора", weight: 1.5, value: 1 - ramp(deepLow, 0.25, 0.45) },
+      { label: "звук непрерывный/пиление", weight: 3.5, value: ramp(w.duty, 0.45, 0.80), gate: true },
+      { label: "нет частых ударов", weight: 3.0, value: 1 - ramp(w.onsets, 0.25, 0.65), gate: true },
+      { label: "устойчивая высота тона мотора", weight: 3.5, value: ramp(w.harmonic, 0.18, 0.42), gate: true },
+      { label: "спектр относительно стабилен", weight: 2.5, value: ramp(w.steady, 0.25, 0.55), gate: true },
+      { label: "энергия пилы и мотора 150–3200 Гц", weight: 3.5, value: ramp(sawBody, 0.45, 0.70) },
+      { label: "шум трения цепи поверх мотора", weight: 2.5, value: gauss(w.flatness, 0.55, 0.20) },
+      { label: "звук выше обычного мотора", weight: 2.5, value: gauss(w.centroid, 0.48, 0.16) },
+      { label: "это не тяжелый дизель/машина", weight: 2.5, value: 1 - ramp(deepLow, 0.20, 0.42) },
     ],
 
     // Выстрел: одиночный хлопок.
