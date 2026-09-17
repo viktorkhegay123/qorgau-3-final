@@ -77,7 +77,7 @@ function score(w: WindowFeatures): Terms {
   const lowEngine = energy(w.bands, 0, 6); // 60 – 380 Гц: гул мотора
   const body = energy(w.bands, 3, 11);
   const mid = energy(w.bands, 6, 13);
-  const speech = energy(w.bands, 2, 12); // 120 – 2400 Гц: основной тон и форманты голоса
+  const speech = energy(w.bands, 1, 12); // 90 – 2400 Гц: основной тон и форманты голоса
   const high = energy(w.bands, 10, 16);
   const veryHigh = energy(w.bands, 11, 16); // 1.7 – 8 кГц: птицы и стрёкот
 
@@ -87,6 +87,8 @@ function score(w: WindowFeatures): Terms {
       { label: "звук не прерывается", weight: 3.0, value: ramp(w.duty, 0.5, 0.9) },
       { label: "нет резких начал", weight: 3.0, value: 1 - ramp(w.onsets, 0.12, 0.5) },
       { label: "ровная громкость", weight: 2.5, value: 1 - ramp(w.levelSpan, 0.2, 0.6) },
+      { label: "громкость не скачет", weight: 3.0, value: 1 - ramp(w.levelSpan, 0.40, 0.80), gate: true },
+      { label: "нет частых резких начал", weight: 3.0, value: 1 - ramp(w.onsets, 0.30, 0.75), gate: true },
       { label: "нет высоты тона", weight: 2.5, value: 1 - ramp(w.harmonic, 0.25, 0.55) },
       {
         label: "это не мотор",
@@ -110,33 +112,34 @@ function score(w: WindowFeatures): Terms {
       { label: "нет гула на низах", weight: 1.5, value: 1 - ramp(deepLow, 0.15, 0.35) },
     ],
 
-    // Человек: речь, смех, кашель, крик, разговор.
+    // Человек: речь, смех, кашель, крик, разговор (включая громкую речь и возгласы).
     voice: [
-      { label: "энергия в полосе голоса", weight: 3.5, value: ramp(speech, 0.25, 0.55), gate: true },
-      { label: "не выше птичьего пения", weight: 3.0, value: 1 - ramp(veryHigh, 0.28, 0.58), gate: true },
-      { label: "не монотонный гул двигателя/пилы", weight: 3.0, value: 1 - ramp(w.steady, 0.40, 0.75), gate: true },
-      { label: "речь прерывиста (паузы)", weight: 2.5, value: 1 - ramp(w.duty, 0.82, 0.98), gate: true },
-      { label: "есть основной тон голоса", weight: 3.5, value: ramp(w.harmonic, 0.18, 0.50) },
+      { label: "энергия в полосе голоса", weight: 3.5, value: ramp(speech, 0.20, 0.50), gate: true },
+      { label: "есть связный звук речи", weight: 3.0, value: ramp(w.duty, 0.18, 0.38), gate: true },
+      { label: "не выше птичьего пения", weight: 3.0, value: 1 - ramp(veryHigh, 0.38, 0.70), gate: true },
+      { label: "не монотонный гул двигателя/пилы", weight: 3.0, value: 1 - ramp(w.steady, 0.45, 0.80), gate: true },
+      { label: "речь прерывиста (паузы)", weight: 2.5, value: 1 - ramp(w.duty, 0.85, 0.98), gate: true },
+      { label: "есть основной тон голоса", weight: 3.5, value: ramp(w.harmonic, 0.15, 0.45) },
       { label: "слоги и фразы речи (начала)", weight: 3.0, value: ramp(w.onsets, 0.05, 0.30) },
-      { label: "связность речи (слоги)", weight: 3.5, value: ramp(w.duty, 0.40, 0.75) },
-      { label: "динамика громкости речи", weight: 2.5, value: ramp(w.levelSpan, 0.15, 0.45) },
-      { label: "речь, а не одиночные выкрики", weight: 2.5, value: 1 - ramp(w.levelSpan, 0.60, 0.92) },
+      { label: "связность речи (слоги)", weight: 3.5, value: ramp(w.duty, 0.35, 0.70) },
+      { label: "динамика громкости речи", weight: 3.0, value: ramp(w.levelSpan, 0.15, 0.50) },
       { label: "голос, а не удар", weight: 2.0, value: 1 - ramp(w.crest, 0.40, 0.80) },
-      { label: "голос средней высоты", weight: 2.5, value: gauss(w.centroid, 0.48, 0.20) },
+      { label: "голос средней высоты", weight: 2.5, value: gauss(w.centroid, 0.48, 0.18) },
       { label: "спектр широкий, не свист", weight: 1.5, value: 1 - ramp(w.bandPeak, 0.30, 0.60) },
     ],
 
     // Лай: отдельные выкрики с паузами, резкая атака, импульсивность.
     dog: [
-      { label: "отдельные выкрики с паузами", weight: 3.5, value: 1 - ramp(w.duty, 0.35, 0.75), gate: true },
-      { label: "выкрик много громче фона", weight: 3.5, value: ramp(w.levelSpan, 0.35, 0.75), gate: true },
-      { label: "взрывная атака выкрика", weight: 3.5, value: ramp(w.attack, 0.30, 0.70), gate: true },
+      { label: "отдельные выкрики с паузами", weight: 3.5, value: 1 - ramp(w.duty, 0.42, 0.75), gate: true },
+      { label: "выкрик много громче фона", weight: 3.5, value: ramp(w.levelSpan, 0.40, 0.80), gate: true },
+      { label: "взрывная атака выкрика", weight: 3.5, value: ramp(w.attack, 0.35, 0.75), gate: true },
+      { label: "нет низкого грудного голоса", weight: 3.0, value: 1 - ramp(deepLow, 0.15, 0.38), gate: true },
       { label: "резкие начала", weight: 3.0, value: ramp(w.onsets, 0.15, 0.50) },
       { label: "не плавная речь", weight: 2.5, value: 1 - ramp(w.steady, 0.15, 0.45) },
-      { label: "энергия в полосе 0.4–3 кГц", weight: 3.0, value: ramp(mid, 0.25, 0.50) },
+      { label: "энергия в полосе 0.4–3 кГц", weight: 3.0, value: ramp(mid, 0.28, 0.55) },
       { label: "голос, а не щелчок", weight: 2.0, value: 1 - ramp(w.crest, 0.25, 0.60) },
-      { label: "звук средней высоты", weight: 2.0, value: gauss(w.centroid, 0.48, 0.14) },
-      { label: "голосовая гармоника", weight: 2.0, value: ramp(w.harmonic, 0.20, 0.55) },
+      { label: "звук средней высоты", weight: 2.0, value: gauss(w.centroid, 0.50, 0.15) },
+      { label: "голосовая гармоника", weight: 2.0, value: ramp(w.harmonic, 0.18, 0.55) },
     ],
 
     // Двигатель: гул на низах, непрерывный спектр.
