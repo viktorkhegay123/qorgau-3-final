@@ -176,12 +176,20 @@ export function makeReading(
     isAlertClass(top.name) &&
     top.value >= ALERT_THRESHOLD &&
     window.seconds >= EVIDENCE_SECONDS[top.name];
-  const boardAlert = board !== null && board.danger && isAlertClass(board.top);
-  const alerting = ownAlert || boardAlert;
 
-  // The site's own verdict when it alerts; otherwise the board's.
-  const verdict = ownAlert || !boardAlert ? top.name : board.top;
-  const verdictValue = ownAlert || !boardAlert ? top.value : board.conf;
+  // The site's sliding window classifier evaluates all frames across 1.5 seconds.
+  // When the window has sufficient evidence (>= 0.2s), the site's own
+  // multi-frame classifier is authoritative over a legacy or un-flashed board frame.
+  const hasWindowEvidence = window.seconds >= 0.2;
+  const boardAlert = board !== null && board.danger && isAlertClass(board.top);
+
+  const verdict = hasWindowEvidence || ownAlert || !boardAlert ? top.name : board.top;
+  const verdictValue = hasWindowEvidence || ownAlert || !boardAlert ? top.value : board.conf;
+  const alerting =
+    isAlertClass(verdict) &&
+    (ownAlert ||
+      (boardAlert && verdict === board.top) ||
+      (hasWindowEvidence && verdictValue >= ALERT_THRESHOLD && window.seconds >= (EVIDENCE_SECONDS[verdict] ?? 0.3)));
 
   return {
     deviceId,

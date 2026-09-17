@@ -141,20 +141,21 @@ function BoardRow({
         </button>
 
         <div className="flex shrink-0 items-center gap-2">
-          {/* The board's own verdict when it has one — that is what a LoRa
-              packet would carry — otherwise the site's. */}
-          {board.state === "listening" && (board.verdict || (device && top)) && (
+          {/* Live classification from sliding window, fallback to board verdict */}
+          {board.state === "listening" && (top || board.verdict) && (
             <span className="text-right">
               <span
                 className={`block text-[12px] font-medium ${
-                  board.verdict?.danger ? "text-alarm" : ""
+                  (device?.status === "alert" || (SOUND_SAFETY[top?.name ?? board.verdict?.top ?? "other"] === "danger" && (top?.value ?? board.verdict?.conf ?? 0) >= 50))
+                    ? "text-alarm"
+                    : ""
                 }`}
               >
-                {SOUND_CLASS_LABELS[board.verdict ? board.verdict.top : top!.name]}
+                {SOUND_CLASS_LABELS[top ? top.name : board.verdict!.top]}
               </span>
               <span className="block text-[11px] tabular-nums text-muted">
-                {board.verdict ? board.verdict.conf : top!.value}% ·{" "}
-                {SAFETY_LABELS[SOUND_SAFETY[board.verdict ? board.verdict.top : top!.name]]}
+                {top ? top.value : board.verdict!.conf}% ·{" "}
+                {SAFETY_LABELS[SOUND_SAFETY[top ? top.name : board.verdict!.top]]}
               </span>
             </span>
           )}
