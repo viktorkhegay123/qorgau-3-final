@@ -909,7 +909,7 @@ static void classifyWindow() {
   float lowEngine = bandSum(0, 6);    //   60 –  380 Гц  гул двигателя
   float body      = bandSum(3, 11);   //  150 – 1700 Гц  корпус бензопилы
   float mid       = bandSum(6, 13);   //  380 – 3200 Гц  форманты лая
-  float speech    = bandSum(5, 12);   //  280 – 2400 Гц  форманты голоса
+  float speech    = bandSum(2, 12);   //  120 – 2400 Гц  основной тон и форманты голоса
   float veryHigh  = bandSum(11, 16);  //  1.7 –    8 кГц птицы и стрёкот
   float high      = bandSum(10, 16);  //  1.3 –    8 кГц птицы, стрёкот, шипение
 
@@ -950,21 +950,24 @@ static void classifyWindow() {
     const float w[] = {3.0f, 3.0f, 2.5f, 1.5f};
     const float v[] = {
       rampf(win.harmonic, 0.20f, 0.55f),
-      gaussf(win.duty, 0.68f, 0.18f),
-      gaussf(win.centroid, 0.52f, 0.18f),
+      rampf(win.duty, 0.15f, 0.40f),
+      gaussf(win.centroid, 0.50f, 0.20f),
       1.0f - rampf(win.bandPeak, 0.30f, 0.60f),
     };
     const float g[] = {
-      rampf(speech, 0.25f, 0.52f),
+      rampf(speech, 0.30f, 0.60f),
       1.0f - rampf(veryHigh, 0.25f, 0.52f),
-      1.0f - rampf(win.steady, 0.30f, 0.55f),
-      1.0f - rampf(win.levelSpan, 0.70f, 0.95f),
+      1.0f - rampf(win.steady, 0.60f, 0.85f),
+      rampf(win.onsets, 0.06f, 0.25f),
+      1.0f - rampf(win.duty, 0.75f, 0.95f),
+      rampf(win.levelSpan, 0.20f, 0.45f),
+      1.0f - rampf(win.levelSpan, 0.88f, 0.99f),
       1.0f - rampf(win.crest, 0.35f, 0.75f),
     };
-    score[CLS_VOICE] = classScore(w, v, 4, g, 5);
+    score[CLS_VOICE] = classScore(w, v, 4, g, 8);
   }
   {
-    // Лай: отдельные выкрики с паузами.
+    // Лай: отдельные выкрики с паузами, резкая атака, импульсивность.
     const float w[] = {2.5f, 2.5f, 2.0f, 1.5f};
     const float v[] = {
       rampf(mid, 0.28f, 0.48f),
@@ -973,11 +976,13 @@ static void classifyWindow() {
       rampf(win.harmonic, 0.25f, 0.6f),
     };
     const float g[] = {
-      1.0f - rampf(win.duty, 0.35f, 0.75f),
-      rampf(win.onsets, 0.15f, 0.55f),
-      rampf(win.levelSpan, 0.45f, 0.85f),
+      1.0f - rampf(win.duty, 0.30f, 0.70f),
+      rampf(win.onsets, 0.20f, 0.60f),
+      rampf(win.levelSpan, 0.50f, 0.90f),
+      rampf(win.attack, 0.45f, 0.85f),
+      1.0f - rampf(win.steady, 0.20f, 0.45f),
     };
-    score[CLS_DOG] = classScore(w, v, 4, g, 3);
+    score[CLS_DOG] = classScore(w, v, 4, g, 5);
   }
   {
     // Двигатель: гул на низах, непрерывный спектр.
