@@ -966,14 +966,14 @@ static void classifyWindow() {
       rampf(speech, 0.20f, 0.50f),
       rampf(win.duty, 0.18f, 0.38f),
       1.0f - rampf(veryHigh, 0.38f, 0.70f),
-      1.0f - rampf(win.steady, 0.45f, 0.80f),
+      1.0f - rampf(win.steady, 0.35f, 0.65f),
       1.0f - rampf(win.duty, 0.85f, 0.98f),
     };
     score[CLS_VOICE] = classScore(w, v, 7, g, 5);
   }
   {
     // Лай: отдельные выкрики с паузами, резкая атака, импульсивность.
-    const float w[] = {3.0f, 2.5f, 3.0f, 2.0f, 2.0f, 2.0f};
+    const float w[] = {3.0f, 2.5f, 3.0f, 2.0f, 2.0f, 2.0f, 2.5f};
     const float v[] = {
       rampf(win.onsets, 0.15f, 0.50f),
       1.0f - rampf(win.steady, 0.15f, 0.45f),
@@ -981,6 +981,7 @@ static void classifyWindow() {
       1.0f - rampf(win.crest, 0.25f, 0.60f),
       gaussf(win.centroid, 0.50f, 0.15f),
       rampf(win.harmonic, 0.18f, 0.55f),
+      1.0f - rampf(win.flatness, 0.45f, 0.70f),
     };
     const float g[] = {
       1.0f - rampf(win.duty, 0.42f, 0.75f),
@@ -988,16 +989,17 @@ static void classifyWindow() {
       rampf(win.attack, 0.35f, 0.75f),
       1.0f - rampf(deepLow, 0.15f, 0.38f),
     };
-    score[CLS_DOG] = classScore(w, v, 6, g, 4);
+    score[CLS_DOG] = classScore(w, v, 7, g, 4);
   }
   {
     // Двигатель: гул на низах, непрерывный спектр.
-    const float w[] = {3.0f, 3.0f, 2.5f, 1.5f};
+    const float w[] = {3.0f, 3.0f, 2.5f, 1.5f, 3.0f};
     const float v[] = {
       1.0f - rampf(win.crest, 0.2f, 0.5f),
       1.0f - rampf(win.levelSpan, 0.1f, 0.45f),
-      gaussf(win.centroid, 0.3f, 0.15f),
+      gaussf(win.centroid, 0.30f, 0.15f),
       1.0f - rampf(win.zcr, 0.04f, 0.18f),
+      1.0f - rampf(sawBody, 0.48f, 0.75f) * rampf(win.harmonic, 0.22f, 0.48f),
     };
     const float g[] = {
       rampf(lowEngine, 0.22f, 0.45f),
@@ -1005,31 +1007,32 @@ static void classifyWindow() {
       1.0f - rampf(win.onsets, 0.1f, 0.5f),
       rampf(win.steady, 0.45f, 0.75f),
     };
-    score[CLS_VEHICLE] = classScore(w, v, 4, g, 4);
+    score[CLS_VEHICLE] = classScore(w, v, 5, g, 4);
   }
   {
     // Бензопила: непрерывный мотор, выше по спектру, с высотой тона.
-    const float w[] = {3.5f, 2.5f, 2.5f, 2.5f};
+    const float w[] = {3.5f, 2.5f, 2.5f, 2.5f, 2.5f, 2.0f};
     const float v[] = {
-      rampf(sawBody, 0.45f, 0.70f),
-      gaussf(win.flatness, 0.55f, 0.20f),
-      gaussf(win.centroid, 0.48f, 0.16f),
-      1.0f - rampf(deepLow, 0.20f, 0.42f),
+      rampf(sawBody, 0.40f, 0.68f),
+      gaussf(win.flatness, 0.50f, 0.24f),
+      gaussf(win.centroid, 0.45f, 0.17f),
+      1.0f - rampf(deepLow, 0.22f, 0.45f),
+      rampf(win.harmonic, 0.25f, 0.55f),
+      1.0f - rampf(win.onsets, 0.40f, 0.85f),
     };
     const float g[] = {
-      rampf(win.duty, 0.45f, 0.80f),
-      1.0f - rampf(win.onsets, 0.25f, 0.65f),
-      rampf(win.harmonic, 0.18f, 0.42f),
-      rampf(win.steady, 0.25f, 0.55f),
+      rampf(win.duty, 0.20f, 0.55f),
+      rampf(win.harmonic, 0.10f, 0.32f),
+      rampf(win.steady, 0.18f, 0.48f),
     };
-    score[CLS_CHAINSAW] = classScore(w, v, 4, g, 4);
+    score[CLS_CHAINSAW] = classScore(w, v, 6, g, 3);
   }
   {
     // Выстрел: одиночный хлопок.
     const float w[] = {2.5f, 2.0f, 2.0f, 2.0f, 1.5f};
     const float v[] = {
       1.0f - rampf(win.duty, 0.15f, 0.6f),
-      rampf(win.crest, 0.15f, 0.45f),
+      rampf(win.crest, 0.18f, 0.48f),
       rampf(win.flatness, 0.2f, 0.5f),
       rampf(win.spread, 0.78f, 0.92f),
       1.0f - rampf(win.centroid, 0.45f, 0.7f),
@@ -1037,7 +1040,7 @@ static void classifyWindow() {
     const float g[] = {
       rampf(win.attack, 0.35f, 0.8f),
       1.0f - rampf(win.duty, 0.35f, 0.75f),
-      rampf(win.levelSpan, 0.45f, 0.8f),
+      rampf(win.levelSpan, 0.48f, 0.82f),
       1.0f - rampf(win.harmonic, 0.45f, 0.8f),
     };
     score[CLS_GUNSHOT] = classScore(w, v, 5, g, 4);
