@@ -1,4 +1,4 @@
-import { purgeLegacyFakeDevices } from "@/lib/devices/store";
+import { isLegacyFakeDevice, purgeLegacyFakeDevices } from "@/lib/devices/store";
 import {
   SOUND_CLASSES,
   type Classification,
@@ -87,6 +87,7 @@ export function loadSummaries(): SummaryMap {
   const out: SummaryMap = {};
   for (const [deviceId, value] of Object.entries(raw as Record<string, unknown>)) {
     if (!value || typeof value !== "object") continue;
+    if (deviceId === "CAM-001" || /^QRG-\d{4,}$/i.test(deviceId)) continue;
     const o = value as Record<string, unknown>;
     const classification = toClassification(o.classification);
     const at = Number(o.at);
@@ -133,6 +134,17 @@ export function loadEvents(): SoundEvent[] {
     const lng = typeof o.lng === "number" && Number.isFinite(o.lng) ? o.lng : undefined;
     const deviceName = typeof o.deviceName === "string" ? o.deviceName : undefined;
     const photoUrl = typeof o.photoUrl === "string" ? o.photoUrl : undefined;
+
+    if (
+      isLegacyFakeDevice({
+        id: o.deviceId,
+        name: deviceName,
+        lat,
+        lng,
+      })
+    ) {
+      continue;
+    }
 
     out.push({
       id: o.id,

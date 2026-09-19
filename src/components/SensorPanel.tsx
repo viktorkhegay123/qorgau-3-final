@@ -231,6 +231,13 @@ export function SensorPanel({
   const [playing, setPlaying] = useState<string | null>(null);
   const [connecting, setConnecting] = useState(false);
 
+  useEffect(() => {
+    // Start collapsed on small mobile screens so the map and basemap switcher are visible
+    if (typeof window !== "undefined" && window.innerWidth < 768) {
+      setOpen(false);
+    }
+  }, []);
+
   const [aiMode, setAiMode] = useState(false);
   const [aiLoading, setAiLoading] = useState(false);
   const [aiProgressText, setAiProgressText] = useState<string | null>(null);
@@ -438,7 +445,7 @@ export function SensorPanel({
   return (
     // Top-left: the basemap pill owns the top-right, and the map attribution
     // must stay visible bottom-left — it is the tile licensing condition.
-    <div className="glass scrollbar-none absolute inset-x-4 top-16 z-10 max-h-[calc(100%-5rem)] overflow-y-auto rounded-2xl shadow-lifted md:inset-x-auto md:left-4 md:top-4 md:max-h-[calc(100%-2rem)] md:w-[380px]">
+    <div className="glass scrollbar-none absolute inset-x-4 top-16 z-30 max-h-[calc(100%-5rem)] overflow-y-auto rounded-2xl shadow-lifted md:z-10 md:inset-x-auto md:left-4 md:top-4 md:max-h-[calc(100%-2rem)] md:w-[360px] lg:w-[380px]">
       <button
         type="button"
         onClick={() => setOpen((v) => !v)}

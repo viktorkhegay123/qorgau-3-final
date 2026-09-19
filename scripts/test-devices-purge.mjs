@@ -82,4 +82,123 @@ assert.equal(loadedBoard[0].origin, "board");
 assert.equal(loadedBoard[0].followGps, true);
 console.log("  ✓ Board-created device with GPS tracking preserved");
 
+// --- TEST 5: Detecting and Purging Legacy Fake Devices ---
+console.log("\nTest 5: Detecting and Purging Legacy Fake Devices");
+const fakeDevices = [
+  { id: "CAM-001", name: "Камера наблюдения (пост 1)", lat: 43.115, lng: 76.972, createdAt: 1, origin: "manual", followGps: false },
+  { id: "QRG-001", name: "Большое Алматинское ущелье", lat: 43.0561, lng: 76.9848, createdAt: 2, origin: "manual", followGps: false },
+  { id: "QRG-002", name: "Медеу, гребень", lat: 43.1571, lng: 77.0574, createdAt: 3, origin: "manual", followGps: false },
+  { id: "REAL-DEV-1", name: "Пост Аксай", lat: 43.20, lng: 76.90, createdAt: 4, origin: "manual", followGps: false },
+];
+mockStorage.clear();
+saveDevices(fakeDevices);
+const afterPurge = loadDevices();
+assert.equal(afterPurge?.length, 1);
+assert.equal(afterPurge[0].id, "REAL-DEV-1");
+assert.equal(afterPurge[0].name, "Пост Аксай");
+console.log("  ✓ Fake devices (CAM-001, Medeu, Almaty gorge) removed, real device preserved");
+
+// --- TEST 6: Purging Fake Events from Storage ---
+console.log("\nTest 6: Purging Fake Events from Storage");
+const historyModule = await import("../src/lib/live/history.ts");
+const { loadEvents, saveEvents } = historyModule;
+
+const mockEvents = [
+  {
+    id: "ev-1",
+    deviceId: "QRG-001",
+    deviceName: "Большое Алматинское ущелье",
+    lat: 43.0561,
+    lng: 76.9848,
+    at: Date.now() - 10000,
+    sound: "gunshot",
+    value: 90,
+    source: "esp32",
+    reasons: ["fake alert"],
+  },
+  {
+    id: "ev-2",
+    deviceId: "CAM-001",
+    deviceName: "Камера наблюдения (пост 1)",
+    lat: 43.115,
+    lng: 76.972,
+    at: Date.now() - 5000,
+    sound: "voice",
+    value: 95,
+    source: "camera",
+    reasons: ["fake camera"],
+  },
+  {
+    id: "ev-3",
+    deviceId: "REAL-DEV-1",
+    deviceName: "Пост Аксай",
+    lat: 43.20,
+    lng: 76.90,
+    at: Date.now() - 1000,
+    sound: "chainsaw",
+    value: 85,
+    source: "esp32",
+    reasons: ["real alert"],
+  },
+];
+saveEvents(mockEvents);
+const loadedEvents = loadEvents();
+assert.equal(loadedEvents.length, 1);
+assert.equal(loadedEvents[0].id, "ev-3");
+assert.equal(loadedEvents[0].deviceId, "REAL-DEV-1");
+console.log("  ✓ Fake demo events purged, authentic event for REAL-DEV-1 preserved");
+
+// --- TEST 7: Preserving User-Created QRG-001 with Default Name ---
+console.log("\nTest 7: Preserving User-Created QRG-001 with Default Name");
+const userQrgDevice = {
+  id: "QRG-001",
+  name: "QRG-001",
+  lat: 43.11,
+  lng: 76.98,
+  createdAt: Date.now(),
+  origin: "manual",
+  followGps: false,
+};
+mockStorage.clear();
+saveDevices([userQrgDevice]);
+const loadedUserDevice = loadDevices();
+assert.equal(loadedUserDevice?.length, 1);
+assert.equal(loadedUserDevice[0].id, "QRG-001");
+assert.equal(loadedUserDevice[0].name, "QRG-001");
+console.log("  ✓ User-created QRG-001 device with default name preserved across reload");
+
+// --- TEST 8: Preserving Runtime Events and Summaries for QRG-001 ---
+console.log("\nTest 8: Preserving Runtime Events and Summaries for QRG-001");
+const { loadSummaries, saveSummaries } = historyModule;
+const runtimeEvent = {
+  id: "ev-runtime-1",
+  deviceId: "QRG-001",
+  at: Date.now() - 500,
+  sound: "gunshot",
+  value: 92,
+  source: "esp32",
+  reasons: ["резкий акустический удар"],
+};
+saveEvents([runtimeEvent]);
+const loadedRuntimeEvents = loadEvents();
+assert.equal(loadedRuntimeEvents.length, 1);
+assert.equal(loadedRuntimeEvents[0].id, "ev-runtime-1");
+assert.equal(loadedRuntimeEvents[0].deviceId, "QRG-001");
+
+const runtimeSummary = {
+  "QRG-001": {
+    at: Date.now(),
+    classification: { gunshot: 92, chainsaws: 0, vehicle: 0, voice: 0, dog: 0, animal: 0, nature: 8, other: 0 },
+    top: "gunshot",
+    topValue: 92,
+    source: "esp32",
+    battery: 95,
+  },
+};
+saveSummaries(runtimeSummary);
+const loadedSummaries = loadSummaries();
+assert.ok(loadedSummaries["QRG-001"]);
+assert.equal(loadedSummaries["QRG-001"].top, "gunshot");
+console.log("  ✓ Runtime events and summaries for QRG-001 preserved correctly");
+
 console.log("\nALL TESTS PASSED SUCCESSFULLY! ✓");

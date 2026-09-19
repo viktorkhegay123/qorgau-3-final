@@ -251,14 +251,22 @@ export function DeviceMap({ devices, selectedId, onSelect, mapRef, pick = null }
 
 
       {/* Basemap picker — a Control Center style glass pill */}
-      <div className="glass absolute right-4 top-4 z-10 flex rounded-full p-[3px] shadow-card md:right-[416px]">
+      <div
+        role="group"
+        aria-label="Переключение стиля карты"
+        className={`glass absolute z-20 flex rounded-full p-[3px] shadow-card transition-all duration-300 ease-apple ${
+          selectedId
+            ? "bottom-6 left-1/2 -translate-x-1/2 2xl:bottom-auto 2xl:left-auto 2xl:translate-x-0 2xl:right-[416px] 2xl:top-4"
+            : "bottom-6 left-1/2 -translate-x-1/2 md:bottom-auto md:left-auto md:translate-x-0 md:right-6 md:top-4"
+        }`}
+      >
         {(Object.keys(MAP_STYLES) as MapStyleName[]).map((name) => (
           <button
             key={name}
             type="button"
             onClick={() => setUserSelectedStyle(name)}
             aria-pressed={style === name}
-            className={`rounded-full px-3.5 py-1.5 text-[12px] font-medium transition-all duration-300 ease-apple ${
+            className={`rounded-full px-2.5 py-1 text-[11px] font-medium transition-all duration-300 ease-apple whitespace-nowrap sm:px-3.5 sm:py-1.5 sm:text-[12px] ${
               style === name
                 ? "bg-raised text-ink shadow-sm"
                 : "text-muted hover:text-ink"

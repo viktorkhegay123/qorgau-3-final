@@ -28,6 +28,8 @@ export const LEGACY_FAKE_NAMES = new Set([
   "Бутаковский водопад",
   "Плато Кок-Жайляу",
   "Проходное ущелье",
+  "Камера наблюдения (пост 1)",
+  "Камера наблюдения",
 ]);
 
 export const LEGACY_FAKE_IDS = new Set([
@@ -37,6 +39,7 @@ export const LEGACY_FAKE_IDS = new Set([
   "QRG-004",
   "QRG-005",
   "QRG-006",
+  "CAM-001",
 ]);
 
 export const LEGACY_FAKE_COORDS = [
@@ -46,6 +49,7 @@ export const LEGACY_FAKE_COORDS = [
   { lat: 43.1689, lng: 77.1204 }, // Бутаковский водопад
   { lat: 43.1402, lng: 77.0208 }, // Плато Кок-Жайляу
   { lat: 43.0912, lng: 76.8931 }, // Проходное ущелье
+  { lat: 43.115, lng: 76.972 },   // Камера наблюдения (пост 1)
 ];
 
 export const ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9_-]{0,23}$/;
@@ -88,6 +92,7 @@ export function isLegacyFakeDevice(record: {
   lat?: number;
   lng?: number;
   origin?: string;
+  createdAt?: number;
 }): boolean {
   if (!record) return false;
   // A device created by an actively connected ESP32 board is never fake
@@ -98,35 +103,45 @@ export function isLegacyFakeDevice(record: {
   const nameNorm = nameLower.replace(/[\s\-_,.]+/g, " ").trim();
   const id = typeof record.id === "string" ? normaliseId(record.id) : "";
 
-  // 1. Direct name match (exact, lowercased, or normalized)
-  if (LEGACY_FAKE_NAMES.has(rawName)) return true;
-  for (const fake of LEGACY_FAKE_NAMES) {
-    const fakeNorm = fake.toLowerCase().replace(/[\s\-_,.]+/g, " ").trim();
-    if (nameLower === fake.toLowerCase() || nameNorm === fakeNorm) {
-      return true;
+  // 1. Mock camera device CAM-001 is always fake
+  if (id === "CAM-001") return true;
+
+  // 2. Direct name match (exact, lowercased, or normalized) with known fake places
+  if (rawName && LEGACY_FAKE_NAMES.has(rawName)) return true;
+  if (rawName) {
+    for (const fake of LEGACY_FAKE_NAMES) {
+      const fakeNorm = fake.toLowerCase().replace(/[\s\-_,.]+/g, " ").trim();
+      if (nameLower === fake.toLowerCase() || nameNorm === fakeNorm) {
+        return true;
+      }
     }
   }
 
-  // 2. Substrings of known mock places
-  const fakeKeywords = [
-    "большое алматинское",
-    "алматинское ущелье",
-    "медеу",
-    "кимасар",
-    "бутаковск",
-    "кок-жайляу",
-    "кок жайляу",
-    "кокжайляу",
-    "проходное ущелье",
-    "проходное",
-  ];
-  for (const kw of fakeKeywords) {
-    if (nameLower.includes(kw) || nameNorm.includes(kw.replace(/[\s\-_,.]+/g, " "))) {
-      return true;
+  // 3. Substrings of known mock places
+  if (rawName) {
+    const fakeKeywords = [
+      "большое алматинское",
+      "алматинское ущелье",
+      "медеу",
+      "кимасар",
+      "бутаковск",
+      "кок-жайляу",
+      "кок жайляу",
+      "кокжайляу",
+      "проходное ущелье",
+      "проходное",
+      "камера наблюдения",
+      "гордонбек",
+      "кордонбек",
+    ];
+    for (const kw of fakeKeywords) {
+      if (nameLower.includes(kw) || nameNorm.includes(kw.replace(/[\s\-_,.]+/g, " "))) {
+        return true;
+      }
     }
   }
 
-  // 3. Known fake coordinates (Ile-Alatau national park default spots)
+  // 4. Known fake coordinates (Ile-Alatau national park default spots)
   if (typeof record.lat === "number" && typeof record.lng === "number") {
     const matchesCoord = LEGACY_FAKE_COORDS.some(
       (c) => Math.abs(c.lat - record.lat!) < 0.001 && Math.abs(c.lng - record.lng!) < 0.001,
@@ -134,18 +149,19 @@ export function isLegacyFakeDevice(record: {
     if (matchesCoord) return true;
   }
 
-  // 4. Known fake ID (QRG-001..QRG-006) with fake coordinates or mock names
-  if (LEGACY_FAKE_IDS.has(id)) {
-    if (typeof record.lat === "number" && typeof record.lng === "number") {
-      const matchesCoord = LEGACY_FAKE_COORDS.some(
-        (c) => Math.abs(c.lat - record.lat!) < 0.001 && Math.abs(c.lng - record.lng!) < 0.001,
-      );
-      if (matchesCoord) return true;
-    }
+  // 5. Legacy seeded default records (had QRG-001..QRG-006 and createdAt === 0 or missing)
+  // Only evaluate this when createdAt is explicitly present as 0 on a DeviceRecord,
+  // NOT for sound events which do not have a createdAt property.
+  if (
+    LEGACY_FAKE_IDS.has(id) &&
+    record.createdAt !== undefined &&
+    (!record.createdAt || record.createdAt === 0)
+  ) {
+    return true;
   }
 
-  // 5. Legacy random mock IDs (e.g. QRG-2065852773, QRG-0597, QRG-0726) and mock names
-  if (/^QRG-\d{4,}$/i.test(id) || /Гордонбек|Кордонбек|Гордон/i.test(rawName)) {
+  // 6. Legacy random mock IDs (e.g. QRG-2065852773)
+  if (/^QRG-\d{4,}$/i.test(id)) {
     return true;
   }
 
@@ -206,6 +222,7 @@ export function purgeLegacyFakeDevices(): void {
             lat: typeof o.lat === "number" ? o.lat : Number(o.lat),
             lng: typeof o.lng === "number" ? o.lng : Number(o.lng),
             origin: typeof o.origin === "string" ? o.origin : undefined,
+            createdAt: typeof o.createdAt === "number" ? o.createdAt : Number(o.createdAt),
           });
 
           const id = typeof o.id === "string" ? normaliseId(o.id) : "";
@@ -234,8 +251,34 @@ export function purgeLegacyFakeDevices(): void {
       }
     }
 
-    if (idsToPurge.size > 0) {
-      try {
+    try {
+      const rawEvents = window.localStorage.getItem("qorgau.events.v1");
+      if (rawEvents) {
+        const parsedEvents = JSON.parse(rawEvents);
+        if (Array.isArray(parsedEvents)) {
+          const cleanedEvents = parsedEvents.filter((e) => {
+            if (!e || typeof e !== "object") return false;
+            const devId = normaliseId(String(e.deviceId || ""));
+            if (idsToPurge.has(devId)) return false;
+            if (
+              isLegacyFakeDevice({
+                id: devId,
+                name: typeof e.deviceName === "string" ? e.deviceName : undefined,
+                lat: typeof e.lat === "number" ? e.lat : undefined,
+                lng: typeof e.lng === "number" ? e.lng : undefined,
+              })
+            ) {
+              return false;
+            }
+            return true;
+          });
+          if (cleanedEvents.length !== parsedEvents.length) {
+            window.localStorage.setItem("qorgau.events.v1", JSON.stringify(cleanedEvents));
+          }
+        }
+      }
+
+      if (idsToPurge.size > 0) {
         const rawSummaries = window.localStorage.getItem("qorgau.readings.v1");
         if (rawSummaries) {
           const parsedSummaries = JSON.parse(rawSummaries) as Record<string, unknown>;
@@ -248,19 +291,6 @@ export function purgeLegacyFakeDevices(): void {
           }
           if (changed) {
             window.localStorage.setItem("qorgau.readings.v1", JSON.stringify(parsedSummaries));
-          }
-        }
-
-        const rawEvents = window.localStorage.getItem("qorgau.events.v1");
-        if (rawEvents) {
-          const parsedEvents = JSON.parse(rawEvents);
-          if (Array.isArray(parsedEvents)) {
-            const cleanedEvents = parsedEvents.filter(
-              (e) => !e || typeof e !== "object" || !idsToPurge.has(normaliseId(String(e.deviceId))),
-            );
-            if (cleanedEvents.length !== parsedEvents.length) {
-              window.localStorage.setItem("qorgau.events.v1", JSON.stringify(cleanedEvents));
-            }
           }
         }
 
@@ -278,8 +308,8 @@ export function purgeLegacyFakeDevices(): void {
             window.localStorage.setItem("qorgau.bindings.v1", JSON.stringify(parsedBindings));
           }
         }
-      } catch {}
-    }
+      }
+    } catch {}
   } catch {
     // Ignore localStorage errors
   }

@@ -58,7 +58,7 @@ export function MonitorView() {
   // memory, the classifier in the bundle. The site is static files, so it
   // opens from a URL with nothing installed — and nothing is faked to get there.
   const store = useDeviceStore();
-  const { readings, summaries, events, publish, forget, logCamera, clearEvents, seedDemoEvents } = useReadings();
+  const { readings, summaries, events, publish, forget, logCamera, clearEvents } = useReadings();
   const devices = useDevices(store.records, readings, summaries);
   const now = useNow();
   const mapRef = useRef<MapRef | null>(null);
@@ -478,7 +478,6 @@ export function MonitorView() {
             setIncidentsOpen(false);
             setActEvent(ev);
           }}
-          onSeedDemoEvents={seedDemoEvents}
           onLocateOnMap={(lat, lng) => {
             setIncidentsOpen(false);
             flyTo({ lat, lng }, 14.5);

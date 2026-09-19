@@ -17,7 +17,6 @@ export interface IncidentHistoryModalProps {
   onClose: () => void;
   onClear: () => void;
   onSelectEventForAct: (event: SoundEvent) => void;
-  onSeedDemoEvents?: () => void;
   onLocateOnMap?: (lat: number, lng: number) => void;
 }
 
@@ -29,7 +28,6 @@ export function IncidentHistoryModal({
   onClose,
   onClear,
   onSelectEventForAct,
-  onSeedDemoEvents,
   onLocateOnMap,
 }: IncidentHistoryModalProps) {
   const [selectedClass, setSelectedClass] = useState<string>("all");
@@ -90,16 +88,6 @@ export function IncidentHistoryModal({
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
-            {onSeedDemoEvents && events.length === 0 && (
-              <button
-                type="button"
-                onClick={onSeedDemoEvents}
-                className="rounded-lg bg-subtle px-3 py-1.5 text-xs font-medium text-ink hover:bg-raised transition active:scale-95"
-              >
-                + Демо-инциденты
-              </button>
-            )}
-
             <button
               type="button"
               onClick={handleExportCsv}
@@ -216,15 +204,6 @@ export function IncidentHistoryModal({
               <p className="mt-1 text-xs text-muted max-w-sm">
                 При возникновении выстрелов, шума бензопилы или появлении человека система автоматически занесет событие в данный журнал.
               </p>
-              {onSeedDemoEvents && events.length === 0 && (
-                <button
-                  type="button"
-                  onClick={onSeedDemoEvents}
-                  className="mt-4 rounded-lg bg-accent text-white px-3.5 py-1.5 text-xs font-semibold shadow-sm hover:opacity-90 active:scale-95 transition"
-                >
-                  Загрузить демонстрационные инциденты
-                </button>
-              )}
             </div>
           ) : (
             <div className="overflow-x-auto rounded-xl border border-edge">
