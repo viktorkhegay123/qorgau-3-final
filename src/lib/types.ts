@@ -1,3 +1,5 @@
+import type { Features } from "./audio/features";
+
 /**
  * A device is in `alert` while a verdict is latched, `online` while something
  * is actually feeding it sound, and `offline` the rest of the time. Nothing
@@ -46,8 +48,9 @@ export const SOUND_CLASS_HINTS: Record<SoundClass, string> = {
 };
 
 /**
- * What a class means for the park. The site alerts on danger; the board sends
- * the same flag so a LoRa packet of a few bytes is enough to raise the alarm.
+ * What the user actually cares about: is it trouble? The classes are
+ * concrete so the user knows what is happening; this rolls them up for the
+ * map and the header pill so a glance is enough.
  */
 export type Safety = "safe" | "danger";
 
@@ -55,8 +58,9 @@ export const SOUND_SAFETY: Record<SoundClass, Safety> = {
   nature: "safe",
   animal: "safe",
   other: "safe",
-  // Голос — это человек, а человека в заповедной зоне быть не должно. Прямее
-  // всех остальных признаков: лай, мотор и пила говорят о человеке косвенно,
+  // Опасные: техника, инструмент, выстрелы и всё, что связано с человеком
+  // (собака лает на чужих в лесу; голос браконьеров). Прошивка считает
+  // голос и собаку безопасными, но на сайте это настраиваемо — здесь ведем
   // голос — напрямую.
   voice: "danger",
   dog: "danger",
@@ -91,6 +95,8 @@ export interface LiveInfo {
   /** The 16 band energies, for the live spectrum strip. */
   bands: number[];
   source: ReadingSource;
+  /** Optional audio features for high-resolution visualization */
+  features?: Features;
 }
 
 /**

@@ -49,6 +49,7 @@ export interface LiveReading {
   candidate: SoundClass | null;
   /** How many frames in a row have now voted for this same dangerous class. */
   streak: number;
+  features?: Features;
 }
 
 /** A gunshot lasts 200 ms. Hold the alert long enough to be seen. */
@@ -169,6 +170,7 @@ export function makeReading(
       alertUntil: 0,
       candidate: null,
       streak: 0,
+      features,
     };
   }
 
@@ -208,6 +210,7 @@ export function makeReading(
     alertUntil: 0,
     candidate: alerting ? verdict : null,
     streak: 0,
+    features,
   };
 }
 

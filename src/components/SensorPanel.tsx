@@ -3,6 +3,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import type { Board, BoardsResult } from "@/hooks/useBoards";
+import { AudioVisualizer } from "@/components/AudioVisualizer";
+import { AudioDiagramModal } from "@/components/AudioDiagramModal";
 import { CameraPanel } from "@/components/CameraPanel";
 import {
   classifyAudioWithAi,
@@ -230,6 +232,7 @@ export function SensorPanel({
   const [samples, setSamples] = useState<SampleFile[]>([]);
   const [playing, setPlaying] = useState<string | null>(null);
   const [connecting, setConnecting] = useState(false);
+  const [modalOpen, setModalOpen] = useState(false);
 
   useEffect(() => {
     // Start collapsed on small mobile screens so the map and basemap switcher are visible
@@ -629,29 +632,18 @@ export function SensorPanel({
               </p>
             )}
 
-            {/* Live spectrum, 16 log bands */}
-            <div className="mt-3 flex h-10 items-end gap-[3px]" aria-hidden="true">
-              {(live?.bands ?? new Array(16).fill(0)).map((value, index) => {
-                const peak = Math.max(...(live?.bands ?? [1]), 0.001);
-                const height = Math.max(2, (value / peak) * 100);
-                return (
-                  <span
-                    key={index}
-                    title={bandLabel(index)}
-                    style={{ height: `${height}%` }}
-                    className={`flex-1 rounded-sm transition-all duration-100 ${
-                      live ? "bg-accent/70" : "bg-raised"
-                    }`}
-                  />
-                );
-              })}
+            {/* Real-time Oscilloscope & Frequency Spectrum Diagram */}
+            <div className="mt-3">
+              <AudioVisualizer
+                live={live}
+                classification={classification}
+                title={target?.name ?? "Аудио-осциллограф"}
+                height={125}
+                showControls={true}
+                defaultMode="combo"
+                onExpand={() => setModalOpen(true)}
+              />
             </div>
-
-            {live && (
-              <p className="mt-1.5 text-[11px] tabular-nums text-faint">
-                Уровень {live.rms.toFixed(0)} дБ · 60 Гц … 8 кГц
-              </p>
-            )}
 
             {/*
               Уровень на самом дне шкалы — это не тихая комната, а полное
@@ -727,6 +719,15 @@ export function SensorPanel({
           {/* Камера: второй, независимый ответ на вопрос «есть ли человек». */}
           <CameraPanel onPerson={onCameraPerson} />
         </div>
+      )}
+
+      {modalOpen && (
+        <AudioDiagramModal
+          live={live}
+          classification={classification}
+          deviceName={target?.name ?? "Датчик звука"}
+          onClose={() => setModalOpen(false)}
+        />
       )}
     </div>
   );

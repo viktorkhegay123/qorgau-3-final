@@ -75,6 +75,7 @@ function compose(
                   rms: reading.rms,
                   bands: reading.bands,
                   source: reading.source,
+                  features: reading.features,
                 },
         };
       }

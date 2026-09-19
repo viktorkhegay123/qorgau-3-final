@@ -49,6 +49,20 @@ export interface SensorOptions {
  * новый, замолкает после десятка нажатий — молча, без ошибки.
  */
 let sharedContext: AudioContext | null = null;
+let activeAnalyser: AnalyserNode | null = null;
+const analyserListeners = new Set<(analyser: AnalyserNode | null) => void>();
+
+export function getActiveAnalyser(): AnalyserNode | null {
+  return activeAnalyser;
+}
+
+export function subscribeAnalyser(callback: (analyser: AnalyserNode | null) => void): () => void {
+  analyserListeners.add(callback);
+  callback(activeAnalyser);
+  return () => {
+    analyserListeners.delete(callback);
+  };
+}
 
 export async function getSensorContext(): Promise<AudioContext> {
   if (!sharedContext || sharedContext.state === "closed") {
@@ -78,6 +92,21 @@ export function runSensor(
   analyser.fftSize = Math.min(32768, nextPowerOfTwo(sourceSamples * 2));
   analyser.smoothingTimeConstant = 0;
   node.connect(analyser);
+
+  // Отдельный анализатор для высокочастотной визуализации (осциллограф, спектр 60 FPS)
+  const visAnalyser = context.createAnalyser();
+  visAnalyser.fftSize = 1024;
+  visAnalyser.smoothingTimeConstant = 0.65;
+  node.connect(visAnalyser);
+
+  activeAnalyser = visAnalyser;
+  analyserListeners.forEach((cb) => {
+    try {
+      cb(activeAnalyser);
+    } catch {
+      // Игнорируем ошибки подписчиков
+    }
+  });
 
   // Без соединения с выходом браузер (особенно Chromium на Linux) может
   // оптимизировать граф и не тянуть отсчёты с микрофона.
@@ -119,10 +148,26 @@ export function runSensor(
         // Уже разобрано.
       }
       try {
+        node.disconnect(visAnalyser);
+      } catch {
+        // Уже разобрано.
+      }
+      try {
         node.disconnect(dummyGain);
         dummyGain.disconnect();
       } catch {
         // Уже разобрано.
+      }
+
+      if (activeAnalyser === visAnalyser) {
+        activeAnalyser = null;
+        analyserListeners.forEach((cb) => {
+          try {
+            cb(null);
+          } catch {
+            // Игнорируем ошибки подписчиков
+          }
+        });
       }
     },
   };

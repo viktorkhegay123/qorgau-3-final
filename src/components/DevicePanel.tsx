@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 
 import { BatteryStat, StatusPill } from "@/components/BatteryIcon";
+import { AudioVisualizer } from "@/components/AudioVisualizer";
 import type { Board } from "@/hooks/useBoards";
 import { formatClock, formatRelativeTime, plural } from "@/lib/time";
 import {
@@ -382,6 +383,21 @@ export function DevicePanel({
                   Переставить по GPS один раз
                 </button>
               )}
+            </div>
+          )}
+
+          {/* Live audio diagram / oscilloscope */}
+          {shown.live && (
+            <div className="mt-4">
+              <AudioVisualizer
+                live={shown.live}
+                classification={shown.classification}
+                title={`Звуковой поток · ${shown.name}`}
+                height={110}
+                showControls={true}
+                defaultMode="combo"
+                compact={true}
+              />
             </div>
           )}
 
