@@ -45,11 +45,8 @@ export function useAlertSiren(hasAlert: boolean): AlertSirenState {
     playTestChime();
   }, []);
 
-  // Срабатывание сирены при переходе любого устройства в статус alert
+  // Звуковой писк тревоги отключен по запросу пользователя
   useEffect(() => {
-    if (hasAlert && !prevAlertRef.current) {
-      playAlertSiren();
-    }
     prevAlertRef.current = hasAlert;
   }, [hasAlert]);
 

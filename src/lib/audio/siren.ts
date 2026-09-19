@@ -34,12 +34,13 @@ function getAudioContext(): AudioContext | null {
 }
 
 export function isSirenMuted(): boolean {
-  if (typeof window === "undefined") return false;
+  if (typeof window === "undefined") return true;
   try {
     const val = window.localStorage.getItem(STORAGE_KEY_MUTED);
+    if (val === null) return true;
     return val === "true";
   } catch {
-    return false;
+    return true;
   }
 }
 
@@ -51,102 +52,18 @@ export function setSirenMuted(muted: boolean): void {
 }
 
 /**
- * Воспроизводит звук тревоги (синтезированная сирена егерской охраны / биппер).
- * Длительность ~1.4 секунды.
+ * Звуковое оповещение отключено по запросу пользователя.
  */
 export function playAlertSiren(): void {
-  if (isSirenMuted()) return;
-
-  const now = Date.now();
-  if (now - lastPlayTime < PLAY_COOLDOWN_MS || isPlaying) {
-    return;
-  }
-  lastPlayTime = now;
-
-  const ctx = getAudioContext();
-  if (!ctx) return;
-
-  try {
-    isPlaying = true;
-
-    // Прерываем предыдущий звук, если был
-    if (activeOscillator) {
-      try {
-        activeOscillator.stop();
-        activeOscillator.disconnect();
-      } catch {}
-      activeOscillator = null;
-    }
-    if (activeGainNode) {
-      try {
-        activeGainNode.disconnect();
-      } catch {}
-      activeGainNode = null;
-    }
-
-    const t0 = ctx.currentTime;
-    const osc = ctx.createOscillator();
-    const gain = ctx.createGain();
-
-    // Тип волны: sawtooth с мягким спадом дает четкий тревожный тембр сирены
-    osc.type = "sawtooth";
-
-    // Частотная модуляция сирены: два цикла нарастания и спада (650 Гц -> 980 Гц -> 650 Гц)
-    osc.frequency.setValueAtTime(650, t0);
-    osc.frequency.linearRampToValueAtTime(980, t0 + 0.35);
-    osc.frequency.linearRampToValueAtTime(650, t0 + 0.7);
-    osc.frequency.linearRampToValueAtTime(980, t0 + 1.05);
-    osc.frequency.linearRampToValueAtTime(650, t0 + 1.4);
-
-    // Огибающая громкости с мягкой атакой и затуханием
-    gain.gain.setValueAtTime(0.001, t0);
-    gain.gain.linearRampToValueAtTime(0.28, t0 + 0.05);
-    gain.gain.setValueAtTime(0.28, t0 + 1.25);
-    gain.gain.exponentialRampToValueAtTime(0.001, t0 + 1.4);
-
-    osc.connect(gain);
-    gain.connect(ctx.destination);
-
-    activeOscillator = osc;
-    activeGainNode = gain;
-
-    osc.start(t0);
-    osc.stop(t0 + 1.42);
-
-    osc.onended = () => {
-      isPlaying = false;
-      activeOscillator = null;
-      activeGainNode = null;
-    };
-  } catch {
-    isPlaying = false;
-  }
+  // Полностью отключено: раздражающий пищащий звук убран
+  return;
 }
 
 /**
- * Короткий контрольный бип (0.2с) для проверки работы звука при включении.
+ * Проверочный бип отключен.
  */
 export function playTestChime(): void {
-  const ctx = getAudioContext();
-  if (!ctx) return;
-
-  try {
-    const t0 = ctx.currentTime;
-    const osc = ctx.createOscillator();
-    const gain = ctx.createGain();
-
-    osc.type = "sine";
-    osc.frequency.setValueAtTime(660, t0);
-    osc.frequency.exponentialRampToValueAtTime(880, t0 + 0.15);
-
-    gain.gain.setValueAtTime(0.001, t0);
-    gain.gain.linearRampToValueAtTime(0.18, t0 + 0.03);
-    gain.gain.exponentialRampToValueAtTime(0.001, t0 + 0.2);
-
-    osc.connect(gain);
-    gain.connect(ctx.destination);
-
-    osc.start(t0);
-    osc.stop(t0 + 0.21);
-  } catch {}
+  // Полностью отключено
+  return;
 }
+
