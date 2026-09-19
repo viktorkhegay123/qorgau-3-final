@@ -231,6 +231,7 @@ export function SensorPanel({
   const [playing, setPlaying] = useState<string | null>(null);
   const [connecting, setConnecting] = useState(false);
 
+  const [aiMode, setAiMode] = useState(false);
   const [aiLoading, setAiLoading] = useState(false);
   const [aiProgressText, setAiProgressText] = useState<string | null>(null);
 
@@ -243,7 +244,7 @@ export function SensorPanel({
   const latestFeaturesRef = useRef<Record<string, any>>({});
 
   useEffect(() => {
-    if (!isAiModelReady()) {
+    if (aiMode && !isAiModelReady()) {
       setAiLoading(true);
       loadAiClassifier((info) => {
         if (info && typeof info.progress === "number") {
@@ -259,10 +260,12 @@ export function SensorPanel({
           setAiProgressText(null);
         });
     }
-  }, []);
+  }, [aiMode]);
 
   const handleAudioPcm = useCallback(
     async (deviceId: string, source: "mic" | "sample", pcmChunk: Float32Array) => {
+      if (!aiMode) return;
+
       const buf = pcmBufferRef.current;
       let head = pcmHeadRef.current;
       for (let i = 0; i < pcmChunk.length; i++) {
@@ -274,7 +277,7 @@ export function SensorPanel({
       if (aiRunningRef.current) return;
 
       const now = Date.now();
-      if (now - lastAiInferenceRef.current < 250) return;
+      if (now - lastAiInferenceRef.current < 1200) return;
       lastAiInferenceRef.current = now;
 
       const linear = new Float32Array(buf.length);
@@ -300,7 +303,7 @@ export function SensorPanel({
         aiRunningRef.current = false;
       }
     },
-    [publish],
+    [aiMode, publish],
   );
 
   useEffect(() => onMicChange(micOn), [micOn, onMicChange]);
@@ -529,26 +532,39 @@ export function SensorPanel({
               ))}
             </select>
 
-            {/* AI neural network status badge */}
+            {/* Engine mode toggle: Fast DSP (0% lag, matches ESP32) vs Heavy AST AI */}
             <div className="mb-2 flex items-center justify-between rounded-xl bg-raised px-3 py-2 border border-edge/60">
               <div className="flex items-center gap-2">
                 <span className="text-[12px] font-medium text-ink flex items-center gap-1.5">
-                  <span className="text-accent">🧠</span> Нейросеть AST (AudioSet)
+                  {aiMode ? (
+                    <>
+                      <span className="text-accent">🧠</span> Нейросеть AST
+                    </>
+                  ) : (
+                    <>
+                      <span className="text-accent">⚡</span> DSP Движок (ESP32)
+                    </>
+                  )}
                 </span>
-              </div>
-              <div className="flex items-center gap-1.5">
-                {aiLoading ? (
+                {aiMode && aiLoading && (
                   <span className="flex items-center gap-1.5 text-[11px] text-accent">
                     <span className="inline-block h-2.5 w-2.5 animate-spin rounded-full border-2 border-accent border-t-transparent" />
                     {aiProgressText ?? "Загрузка…"}
                   </span>
-                ) : (
-                  <span className="inline-flex items-center gap-1 rounded-md bg-accent/15 px-2 py-0.5 text-[11px] font-medium text-accent">
-                    <span className="h-1.5 w-1.5 rounded-full bg-accent animate-pulse" />
-                    ИИ Активен (100%)
-                  </span>
                 )}
               </div>
+              <button
+                type="button"
+                onClick={() => setAiMode((v) => !v)}
+                className={`rounded-lg px-2.5 py-1 text-[11px] font-medium transition-all ${
+                  aiMode
+                    ? "bg-accent text-white shadow-sm"
+                    : "bg-subtle text-muted hover:text-ink"
+                }`}
+                title={aiMode ? "Переключить на быстрый процессор DSP" : "Включить экспериментальную нейросеть AST"}
+              >
+                {aiMode ? "ИИ (Тяжёлый)" : "⚡ Быстрый DSP"}
+              </button>
             </div>
 
             <button
@@ -585,7 +601,7 @@ export function SensorPanel({
                 )}
                 {live && (
                   <span className="ml-1.5 align-middle rounded bg-accent/15 px-1.5 py-0.5 text-[10px] font-medium text-accent">
-                    ✨ AST AI
+                    {aiMode ? "✨ AST AI" : "⚡ DSP Edge"}
                   </span>
                 )}
               </span>
