@@ -244,7 +244,7 @@ export async function loadAiClassifier(
 
   modelLoadingPromise = (async () => {
     try {
-      // Динамический импорт Transformers.js
+      // @ts-ignore - Optional runtime dependency for experimental AST AI
       const { pipeline, env } = await import("@huggingface/transformers");
 
       // Настройка кэша и бэкенда
