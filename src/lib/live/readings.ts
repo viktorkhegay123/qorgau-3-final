@@ -52,29 +52,29 @@ export interface LiveReading {
   features?: Features;
 }
 
-/** A gunshot lasts 200 ms. Hold the alert long enough to be seen. */
-export const ALERT_HOLD_MS = 8000;
+/** A gunshot lasts 200 ms. Hold the alert long enough to be seen (4 seconds). */
+export const ALERT_HOLD_MS = 4000;
 
 /**
  * An alert needs a confident verdict, not merely a winning one — otherwise
  * room tone leaning 22% chainsaw would light up the map.
  */
-const ALERT_THRESHOLD = 45;
+export const ALERT_THRESHOLD = 50;
 
 /**
  * How many frames in a row have to agree before a verdict becomes an alert.
- * A frame is 64 ms, so four frames is a quarter of a second.
+ * A frame is 64 ms, so 4-5 frames is around a third of a second.
  *
  * The window already smooths the features, but the verdict can still flicker
  * for a single frame on the boundary where two classes come out nearly equal.
  * A single flickering frame is most of what a false alarm is made of, and
  * insisting on a steady one costs exactly these few frames of delay.
  */
-const CONFIRM_FRAMES: Record<SoundClass, number> = {
-  chainsaw: 6,
-  vehicle: 6,
-  voice: 4,
-  dog: 3,
+export const CONFIRM_FRAMES: Record<SoundClass, number> = {
+  chainsaw: 7,
+  vehicle: 7,
+  voice: 5,
+  dog: 4,
   gunshot: 2,
   nature: 0,
   animal: 0,
@@ -102,6 +102,67 @@ const EVIDENCE_SECONDS: Record<SoundClass, number> = {
   other: 0,
 };
 
+export type SensitivityMode = "room" | "balanced" | "outdoor";
+
+export interface SensitivityConfig {
+  label: string;
+  shortLabel: string;
+  description: string;
+  threshold: number;
+  minAlertRms: Record<SoundClass, number>;
+}
+
+export const SENSITIVITY_CONFIGS: Record<SensitivityMode, SensitivityConfig> = {
+  room: {
+    label: "Помещение (фильтр шума)",
+    shortLabel: "Помещение",
+    description: "Фильтрует дыхание, шепот и шум кулера ноутбука",
+    threshold: 52,
+    minAlertRms: {
+      gunshot: -36,
+      chainsaw: -42,
+      vehicle: -44,
+      voice: -38,
+      dog: -40,
+      nature: -100,
+      animal: -100,
+      other: -100,
+    },
+  },
+  balanced: {
+    label: "Баланс (стандартный)",
+    shortLabel: "Баланс",
+    description: "Оптимально для тестов с динамиков и обычных звуков",
+    threshold: 50,
+    minAlertRms: {
+      gunshot: -40,
+      chainsaw: -46,
+      vehicle: -48,
+      voice: -44,
+      dog: -44,
+      nature: -100,
+      animal: -100,
+      other: -100,
+    },
+  },
+  outdoor: {
+    label: "Лес / Поле (высокая)",
+    shortLabel: "Лес / Поле",
+    description: "Максимальная чувствительность для дальних звуков",
+    threshold: 45,
+    minAlertRms: {
+      gunshot: -48,
+      chainsaw: -52,
+      vehicle: -52,
+      voice: -48,
+      dog: -48,
+      nature: -100,
+      animal: -100,
+      other: -100,
+    },
+  },
+};
+
 /** What the board decided on its own, when its firmware classifies. */
 export interface BoardOpinion {
   top: SoundClass;
@@ -125,10 +186,17 @@ export function makeReading(
   board: BoardOpinion | null = null,
   at: number = Date.now(),
   ai: AiVerdict | null = null,
+  sensitivity?: SensitivityMode,
 ): LiveReading {
+  const effectiveSensitivity: SensitivityMode =
+    sensitivity ?? (source === "mic" ? "room" : "balanced");
+  const cfg = SENSITIVITY_CONFIGS[effectiveSensitivity];
+
   if (ai) {
     const isDanger = ai.danger || isAlertClass(ai.top);
-    const alerting = isDanger && (ai.topValue >= ALERT_THRESHOLD || ai.danger);
+    const minRms = cfg.minAlertRms[ai.top] ?? -100;
+    const isLoudEnough = Math.max(features.rms, window.rms) >= minRms;
+    const alerting = isDanger && isLoudEnough && (ai.topValue >= cfg.threshold || ai.danger);
     return {
       deviceId,
       at,
@@ -143,7 +211,7 @@ export function makeReading(
       source,
       battery,
       alertUntil: alerting ? at + ALERT_HOLD_MS : 0,
-      candidate: isDanger ? ai.top : null,
+      candidate: isDanger && isLoudEnough ? ai.top : null,
       streak: alerting ? 10 : 0,
     };
   }
@@ -174,9 +242,13 @@ export function makeReading(
     };
   }
 
+  const minRms = cfg.minAlertRms[top.name] ?? -100;
+  const isLoudEnough = Math.max(features.rms, window.rms) >= minRms;
+
   const ownAlert =
     isAlertClass(top.name) &&
-    top.value >= ALERT_THRESHOLD &&
+    top.value >= cfg.threshold &&
+    isLoudEnough &&
     window.seconds >= EVIDENCE_SECONDS[top.name];
 
   // The site's sliding window classifier evaluates all frames across 1.5 seconds.
@@ -191,7 +263,7 @@ export function makeReading(
     isAlertClass(verdict) &&
     (ownAlert ||
       (boardAlert && verdict === board.top) ||
-      (hasWindowEvidence && verdictValue >= ALERT_THRESHOLD && window.seconds >= (EVIDENCE_SECONDS[verdict] ?? 0.3)));
+      (hasWindowEvidence && isLoudEnough && verdictValue >= cfg.threshold && window.seconds >= (EVIDENCE_SECONDS[verdict] ?? 0.3)));
 
   return {
     deviceId,
@@ -251,12 +323,12 @@ export function mergeReading(
         : 0;
   incoming = { ...incoming, streak };
 
-  // A vote becomes an alert once it has held for its class's number of frames,
-  // or while an alert is already latched and another frame of the same event
-  // arrives. The firmware applies the same rule to its LED and `danger` flag.
+  // A vote becomes an alert once it has held for its class's number of frames.
+  // When an alert is already holding, we only extend it if the current sound also has a confirmed streak,
+  // preventing stray single-frame flutter from perpetually resetting the hold timer.
   const confirmed =
     incoming.candidate !== null &&
-    (holding || streak >= CONFIRM_FRAMES[incoming.candidate]);
+    streak >= CONFIRM_FRAMES[incoming.candidate];
   if (confirmed) incoming = promote(incoming, incoming.at);
 
   if (!holding || !previous) {

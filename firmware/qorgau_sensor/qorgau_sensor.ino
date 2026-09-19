@@ -865,11 +865,9 @@ static const bool  CLS_DANGER[CLS_COUNT] = {false, false, true, true, true, true
 
 static const float CLS_SILENCE_DB  = -58.0f;   // тише — это фон, а не событие
 static const float CLS_TEMPERATURE = 0.15f;    // softmax: меньше — решительнее
-static const int   CLS_ALERT_PCT   = 45;       // уверенность, с которой опасный класс — тревога
-static const uint32_t DANGER_HOLD_MS = 8000;   // выстрел длится 200 мс; красный держим дольше
-
-/** Сколько кадров подряд должны сказать одно и то же, чтобы это была тревога. */
-static const int CLS_CONFIRM[CLS_COUNT] = {0, 0, 4, 3, 6, 6, 2, 0};
+static const int   CLS_ALERT_PCT   = 50;       // уверенность, с которой опасный класс — тревога
+static const uint32_t DANGER_HOLD_MS = 4000;   // выстрел длится 200 мс; держим 4 секунды
+static const int CLS_CONFIRM[CLS_COUNT] = {0, 0, 5, 4, 7, 7, 2, 0};
 /** И сколько секунд звука должно накопиться в окне, прежде чем класс считается. */
 static const float CLS_EVIDENCE[CLS_COUNT] = {0.0f, 0.0f, 0.5f, 0.3f, 0.8f, 0.8f, 0.12f, 0.0f};
 
@@ -1088,8 +1086,9 @@ static void classifyWindow() {
   else dangerStreak = vote ? 1 : 0;
   dangerVote = vote ? top : -1;
 
-  lastDanger = vote && (dangerStreak >= CLS_CONFIRM[top] || millis() < dangerUntilMs);
-  if (lastDanger) dangerUntilMs = millis() + DANGER_HOLD_MS;
+  bool confirmed = vote && dangerStreak >= CLS_CONFIRM[top];
+  if (confirmed) dangerUntilMs = millis() + DANGER_HOLD_MS;
+  lastDanger = confirmed || millis() < dangerUntilMs;
 }
 
 // <<< ОБЩЕЕ С САЙТОМ: конец >>>

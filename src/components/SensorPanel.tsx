@@ -25,6 +25,7 @@ import {
   topSoundClass,
   type Device,
 } from "@/lib/types";
+import { type SensitivityMode, SENSITIVITY_CONFIGS } from "@/lib/live/readings";
 
 /**
  * Ниже этого уровня звука нет вообще — это цифровой ноль, а не тихая комната:
@@ -59,6 +60,8 @@ interface SensorPanelProps {
   onMicChange: (on: boolean) => void;
   /** Auto-creates or returns a device id for laptop microphone/playback when none selected */
   onEnsureDevice?: () => string;
+  sensitivity?: SensitivityMode;
+  onSensitivityChange?: (mode: SensitivityMode) => void;
 }
 
 const buttonClass =
@@ -225,6 +228,8 @@ export function SensorPanel({
   onSelectDevice,
   onMicChange,
   onEnsureDevice,
+  sensitivity = "room",
+  onSensitivityChange,
 }: SensorPanelProps) {
   const [micOn, setMicOn] = useState(false);
   const [open, setOpen] = useState(true);
@@ -305,7 +310,10 @@ export function SensorPanel({
       try {
         const verdict = await classifyAudioWithAi(linear);
         if (verdict && latestFeaturesRef.current[deviceId]) {
-          publish(deviceId, source, latestFeaturesRef.current[deviceId], { ai: verdict });
+          publish(deviceId, source, latestFeaturesRef.current[deviceId], {
+            ai: verdict,
+            sensitivity,
+          });
         }
       } catch (err) {
         console.warn("[SensorPanel] AI classification error:", err);
@@ -313,7 +321,7 @@ export function SensorPanel({
         aiRunningRef.current = false;
       }
     },
-    [aiMode, publish],
+    [aiMode, publish, sensitivity],
   );
 
   useEffect(() => onMicChange(micOn), [micOn, onMicChange]);
@@ -323,11 +331,9 @@ export function SensorPanel({
     void fetch(withBasePath("/audio/samples.json"))
       .then((response) => response.json() as Promise<SampleFile[]>)
       .then((data) => {
-        if (!cancelled) setSamples(Array.isArray(data) ? data : []);
+        if (!cancelled) setSamples(data);
       })
-      .catch(() => {
-        if (!cancelled) setSamples([]);
-      });
+      .catch(() => {});
     return () => {
       cancelled = true;
     };
@@ -357,7 +363,7 @@ export function SensorPanel({
 
   const toggleMic = useCallback(async () => {
     setError(null);
-    if (micRef.current) {
+    if (micOn) {
       stopMic();
       return;
     }
@@ -370,7 +376,7 @@ export function SensorPanel({
         targetId,
         (features) => {
           latestFeaturesRef.current[targetId] = features;
-          publish(targetId, "mic", features);
+          publish(targetId, "mic", features, { sensitivity });
         },
         (pcmChunk) => handleAudioPcm(targetId, "mic", pcmChunk),
       );
@@ -382,7 +388,7 @@ export function SensorPanel({
           : `Микрофон не открылся: ${err instanceof Error ? err.message : String(err)}`,
       );
     }
-  }, [sensorDeviceId, devices, onEnsureDevice, stopMic, publish, handleAudioPcm]);
+  }, [sensorDeviceId, devices, onEnsureDevice, stopMic, publish, handleAudioPcm, micOn, sensitivity]);
 
   const connectBoard = useCallback(async () => {
     setError(null);
@@ -575,6 +581,42 @@ export function SensorPanel({
               >
                 {aiMode ? "ИИ (Тяжёлый)" : "⚡ Быстрый DSP"}
               </button>
+            </div>
+
+            {/* Sensitivity selector: Room (noise filter) / Balanced / Outdoor */}
+            <div className="mb-2 rounded-xl bg-raised p-2 border border-edge/60">
+              <div className="flex items-center justify-between mb-1.5 px-0.5">
+                <span className="text-[11px] font-medium text-muted flex items-center gap-1">
+                  <span>🎯</span> Чувствительность
+                </span>
+                <span className="text-[10px] text-muted">
+                  {SENSITIVITY_CONFIGS[sensitivity].shortLabel}
+                </span>
+              </div>
+              <div className="grid grid-cols-3 gap-1 bg-subtle p-0.5 rounded-lg">
+                {(["room", "balanced", "outdoor"] as const).map((mode) => {
+                  const cfg = SENSITIVITY_CONFIGS[mode];
+                  const active = sensitivity === mode;
+                  return (
+                    <button
+                      key={mode}
+                      type="button"
+                      onClick={() => onSensitivityChange?.(mode)}
+                      className={`rounded-md py-1 px-1 text-[11px] font-medium transition-all ${
+                        active
+                          ? "bg-raised text-ink shadow-xs font-semibold"
+                          : "text-muted hover:text-ink hover:bg-raised/40"
+                      }`}
+                      title={cfg.description}
+                    >
+                      {mode === "room" ? "🛡️ Помещение" : mode === "balanced" ? "⚖️ Баланс" : "🌲 Лес"}
+                    </button>
+                  );
+                })}
+              </div>
+              <p className="mt-1 px-0.5 text-[10px] leading-tight text-muted/80">
+                {SENSITIVITY_CONFIGS[sensitivity].description}
+              </p>
             </div>
 
             <button

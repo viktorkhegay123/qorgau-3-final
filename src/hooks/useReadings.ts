@@ -18,6 +18,7 @@ import {
   mergeReading,
   type BoardOpinion,
   type LiveReading,
+  type SensitivityMode,
 } from "@/lib/live/readings";
 import type { ReadingSource, SoundEvent } from "@/lib/types";
 
@@ -28,6 +29,8 @@ export interface PublishExtras {
   board?: BoardOpinion | null;
   /** High-accuracy AI neural network verdict (AST / AudioSet). */
   ai?: AiVerdict | null;
+  /** Sensitivity profile: room noise filter, balanced, or outdoor. */
+  sensitivity?: SensitivityMode;
 }
 
 export type PublishFeatures = (
@@ -54,6 +57,9 @@ export interface ReadingsResult {
    * значило бы врать о том, чем он получен.
    */
   logCamera: (deviceId: string, score: number, photoUrl?: string) => void;
+  /** Microphone sensitivity profile */
+  sensitivity: SensitivityMode;
+  setSensitivity: (mode: SensitivityMode) => void;
 }
 
 /** Summaries are written this often at most; frames arrive ~15×/s. */
@@ -78,6 +84,12 @@ export function useReadings(): ReadingsResult {
   const [readings, setReadings] = useState<Record<string, LiveReading>>({});
   const [summaries, setSummaries] = useState<SummaryMap>({});
   const [events, setEvents] = useState<SoundEvent[]>([]);
+  const [sensitivity, setSensitivity] = useState<SensitivityMode>("room");
+  const sensitivityRef = useRef<SensitivityMode>("room");
+
+  useEffect(() => {
+    sensitivityRef.current = sensitivity;
+  }, [sensitivity]);
 
   const latest = useRef<Record<string, LiveReading>>({});
   // A second and a half of memory per device: the classifier looks at a window
@@ -110,6 +122,8 @@ export function useReadings(): ReadingsResult {
     (deviceId, source, features, extras) => {
       const previous = latest.current[deviceId];
       const window = (windows.current[deviceId] ??= new ListeningWindow());
+      const chosenSensitivity =
+        extras?.sensitivity ?? (source === "mic" ? sensitivityRef.current : "balanced");
       const merged = mergeReading(
         previous,
         makeReading(
@@ -121,6 +135,7 @@ export function useReadings(): ReadingsResult {
           extras?.board ?? null,
           Date.now(),
           extras?.ai ?? null,
+          chosenSensitivity,
         ),
       );
       latest.current = { ...latest.current, [deviceId]: merged };
@@ -215,7 +230,17 @@ export function useReadings(): ReadingsResult {
   }, []);
 
   return useMemo(
-    () => ({ readings, summaries, events, publish, forget, clearEvents, logCamera }),
-    [readings, summaries, events, publish, forget, clearEvents, logCamera],
+    () => ({
+      readings,
+      summaries,
+      events,
+      publish,
+      forget,
+      clearEvents,
+      logCamera,
+      sensitivity,
+      setSensitivity,
+    }),
+    [readings, summaries, events, publish, forget, clearEvents, logCamera, sensitivity],
   );
 }
