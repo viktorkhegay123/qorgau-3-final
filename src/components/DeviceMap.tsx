@@ -250,15 +250,11 @@ export function DeviceMap({ devices, selectedId, onSelect, mapRef, pick = null }
       </Map>
 
 
-      {/* Basemap picker — a Control Center style glass pill */}
+      {/* Basemap picker — permanently anchored in the top-right corner to never collide with SensorPanel on the left */}
       <div
         role="group"
         aria-label="Переключение стиля карты"
-        className={`glass absolute z-20 flex rounded-full p-[3px] shadow-card transition-all duration-300 ease-apple ${
-          selectedId
-            ? "bottom-6 left-1/2 -translate-x-1/2 2xl:bottom-auto 2xl:left-auto 2xl:translate-x-0 2xl:right-[416px] 2xl:top-4"
-            : "bottom-6 left-1/2 -translate-x-1/2 md:bottom-auto md:left-auto md:translate-x-0 md:right-6 md:top-4"
-        }`}
+        className="glass absolute z-30 flex rounded-full p-[3px] shadow-card transition-all duration-300 ease-apple right-4 top-4 md:right-6 md:top-4"
       >
         {(Object.keys(MAP_STYLES) as MapStyleName[]).map((name) => (
           <button

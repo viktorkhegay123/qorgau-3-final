@@ -201,4 +201,18 @@ assert.ok(loadedSummaries["QRG-001"]);
 assert.equal(loadedSummaries["QRG-001"].top, "gunshot");
 console.log("  ✓ Runtime events and summaries for QRG-001 preserved correctly");
 
+// --- TEST 9: Purging Random Mock IDs like QRG-0597 and QRG-0726 ---
+console.log("\nTest 9: Purging Random Mock IDs like QRG-0597 and QRG-0726");
+mockStorage.clear();
+const mockDump = [
+  { id: "QRG-0597", name: "Датчик QRG-0597", lat: 43.11, lng: 76.98, createdAt: Date.now(), origin: "board" },
+  { id: "QRG-0726", name: "Датчик QRG-0726", lat: 43.12, lng: 76.99, createdAt: Date.now(), origin: "board" },
+  { id: "VALID-1", name: "Настоящий пост", lat: 43.20, lng: 76.90, createdAt: Date.now(), origin: "manual" },
+];
+saveDevices(mockDump);
+const afterMockDumpPurge = loadDevices();
+assert.equal(afterMockDumpPurge?.length, 1);
+assert.equal(afterMockDumpPurge[0].id, "VALID-1");
+console.log("  ✓ Mock devices QRG-0597 and QRG-0726 purged cleanly, real device VALID-1 preserved");
+
 console.log("\nALL TESTS PASSED SUCCESSFULLY! ✓");

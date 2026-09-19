@@ -88,7 +88,19 @@ export function DeviceList({
   }
 
   return (
-    <ul className="space-y-3">
+    <div className="space-y-3">
+      {onClearAll && total > 0 && (
+        <div className="flex justify-end pb-1">
+          <button
+            type="button"
+            onClick={onClearAll}
+            className="text-[12px] text-faint transition-colors duration-200 hover:text-alarm underline underline-offset-4"
+          >
+            Очистить все устройства ({total})
+          </button>
+        </div>
+      )}
+      <ul className="space-y-3">
       {devices.map((device) => {
         const selected = device.id === selectedId;
         const top = topSoundClass(device.classification);
@@ -152,5 +164,6 @@ export function DeviceList({
         </li>
       )}
     </ul>
+    </div>
   );
 }

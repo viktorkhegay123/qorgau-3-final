@@ -95,8 +95,6 @@ export function isLegacyFakeDevice(record: {
   createdAt?: number;
 }): boolean {
   if (!record) return false;
-  // A device created by an actively connected ESP32 board is never fake
-  if (record.origin === "board") return false;
 
   const rawName = typeof record.name === "string" ? record.name.trim() : "";
   const nameLower = rawName.toLowerCase();
@@ -149,19 +147,17 @@ export function isLegacyFakeDevice(record: {
     if (matchesCoord) return true;
   }
 
-  // 5. Legacy seeded default records (had QRG-001..QRG-006 and createdAt === 0 or missing)
-  // Only evaluate this when createdAt is explicitly present as 0 on a DeviceRecord,
-  // NOT for sound events which do not have a createdAt property.
+  // 5. Legacy mock IDs with 4+ digits (e.g. QRG-0597, QRG-0726, QRG-2065852773)
+  if (/^QRG-\d{4,}$/i.test(id)) {
+    return true;
+  }
+
+  // 6. Legacy seeded default records (had QRG-001..QRG-006 and createdAt === 0 or missing)
   if (
     LEGACY_FAKE_IDS.has(id) &&
     record.createdAt !== undefined &&
     (!record.createdAt || record.createdAt === 0)
   ) {
-    return true;
-  }
-
-  // 6. Legacy random mock IDs (e.g. QRG-2065852773)
-  if (/^QRG-\d{4,}$/i.test(id)) {
     return true;
   }
 
@@ -190,6 +186,20 @@ function toRecord(raw: unknown): DeviceRecord | null {
 export function purgeLegacyFakeDevices(): void {
   if (typeof window === "undefined") return;
   try {
+    // 0. Automatically wipe massive legacy mock dumps (like the 158 synthetic devices dump)
+    const initialRaw = window.localStorage.getItem(STORAGE_KEY);
+    if (initialRaw) {
+      try {
+        const list = JSON.parse(initialRaw);
+        if (Array.isArray(list) && list.length > 5) {
+          window.localStorage.removeItem(STORAGE_KEY);
+          window.localStorage.removeItem("qorgau.readings.v1");
+          window.localStorage.removeItem("qorgau.events.v1");
+          window.localStorage.removeItem("qorgau.bindings.v1");
+        }
+      } catch {}
+    }
+
     // 1. Remove obsolete migration keys so nothing blocks or lingers
     window.localStorage.removeItem("qorgau.purge_fake_defaults.v2");
     window.localStorage.removeItem("qorgau.purge_fake_defaults.v1");
