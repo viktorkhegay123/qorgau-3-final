@@ -2,8 +2,8 @@
 
 import { useEffect, useState, useCallback, useRef } from "react";
 import { AudioVisualizer, type VisualizerMode } from "@/components/AudioVisualizer";
+import { bandLabel } from "@/lib/audio/features";
 import {
-  SOUND_CLASSES,
   SOUND_CLASS_LABELS,
   SOUND_SAFETY,
   SAFETY_LABELS,
@@ -25,7 +25,7 @@ export function AudioDiagramModal({
   deviceName = "Текущий датчик",
   onClose,
 }: AudioDiagramModalProps) {
-  const [modalMode, setModalMode] = useState<VisualizerMode>("combo");
+  const [modalMode] = useState<VisualizerMode>("combo");
   const modalRef = useRef<HTMLDivElement | null>(null);
 
   // Close on Escape key
@@ -40,7 +40,7 @@ export function AudioDiagramModal({
   const top = topSoundClass(classification ?? null);
   const isDanger = Boolean(top && SOUND_SAFETY[top.name] === "danger");
 
-  // Approximate peak frequency and acoustic metrics from live bands
+  // Dominant frequency calculation: authoritative bandLabel from DSP features
   const bands = live?.bands ?? [];
   let maxBandIdx = 0;
   let maxBandVal = 0;
@@ -51,12 +51,7 @@ export function AudioDiagramModal({
     }
   });
 
-  const APPROX_FREQS = [
-    "60 Гц", "100 Гц", "160 Гц", "250 Гц", "400 Гц", "630 Гц",
-    "1.0 кГц", "1.6 кГц", "2.5 кГц", "3.2 кГц", "4.0 кГц", "5.0 кГц",
-    "6.3 кГц", "8.0 кГц", "10 кГц", "12 кГц"
-  ];
-  const dominantFreq = bands.length ? (APPROX_FREQS[maxBandIdx] ?? "—") : "—";
+  const dominantFreq = bands.length > 0 ? bandLabel(maxBandIdx) : "—";
   const rms = live?.rms !== undefined ? live.rms : -100;
   const rmsPct = Math.max(0, Math.min(100, ((rms + 100) / 100) * 100));
 
@@ -75,22 +70,22 @@ export function AudioDiagramModal({
       role="dialog"
       aria-modal="true"
       aria-label="Детальный аудио-анализатор и осциллограф"
-      className="fixed inset-0 z-50 flex items-center justify-center p-4 md:p-6"
+      className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 md:p-6"
     >
       {/* Frosted dark backdrop */}
       <div
         onClick={onClose}
         aria-hidden="true"
-        className="absolute inset-0 bg-black/75 backdrop-blur-md transition-opacity duration-300"
+        className="absolute inset-0 bg-black/80 backdrop-blur-md transition-opacity duration-300"
       />
 
-      {/* Modal Dialog Card */}
+      {/* Modal Dialog Card with responsive max-height and scrolling */}
       <div
         ref={modalRef}
-        className="glass relative z-10 flex w-full max-w-4xl flex-col overflow-hidden rounded-3xl border border-edge/80 bg-surface/95 shadow-lifted"
+        className="glass relative z-10 flex max-h-[94vh] w-full max-w-4xl flex-col overflow-y-auto rounded-3xl border border-edge/80 bg-surface/95 shadow-lifted"
       >
-        {/* Header */}
-        <div className="flex items-center justify-between border-b border-edge px-6 py-4">
+        {/* Sticky Header */}
+        <div className="sticky top-0 z-20 flex items-center justify-between border-b border-edge bg-surface/95 px-4 py-3 sm:px-6 sm:py-4 backdrop-blur-sm">
           <div className="flex items-center gap-3">
             <span
               className={`h-3 w-3 rounded-full ${
@@ -98,10 +93,10 @@ export function AudioDiagramModal({
               }`}
             />
             <div>
-              <h2 className="text-[17px] font-semibold text-ink">
+              <h2 className="text-[16px] sm:text-[17px] font-semibold text-ink">
                 Акустическая лаборатория и осциллограф
               </h2>
-              <p className="text-[12px] text-muted">
+              <p className="text-[11px] sm:text-[12px] text-muted">
                 {deviceName} · Анализ звуковых волн и спектра в реальном времени (60 FPS)
               </p>
             </div>
@@ -118,7 +113,7 @@ export function AudioDiagramModal({
                 <path d="M.5 9.9a.5.5 0 0 1 .5.5v2.5a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-2.5a.5.5 0 0 1 1 0v2.5a2 2 0 0 1-2 2H2a2 2 0 0 1-2-2v-2.5a.5.5 0 0 1 .5-.5z" />
                 <path d="M7.646 11.854a.5.5 0 0 0 .708 0l3-3a.5.5 0 0 0-.708-.708L8.5 10.293V1.5a.5.5 0 0 0-1 0v8.793L5.354 8.146a.5.5 0 1 0-.708.708l3 3z" />
               </svg>
-              <span>Снимок PNG</span>
+              <span className="hidden sm:inline">Снимок PNG</span>
             </button>
 
             <button
@@ -135,12 +130,12 @@ export function AudioDiagramModal({
         </div>
 
         {/* Big High-Res Visualizer Canvas */}
-        <div className="p-6 pb-4">
+        <div className="p-4 sm:p-6 pb-2 sm:pb-4">
           <AudioVisualizer
             live={live}
             classification={classification}
             title={deviceName}
-            height={260}
+            height={280}
             showControls={true}
             defaultMode={modalMode}
             className="w-full"
@@ -148,15 +143,15 @@ export function AudioDiagramModal({
         </div>
 
         {/* Telemetry & Analysis Bar */}
-        <div className="grid grid-cols-2 gap-3 border-t border-edge bg-subtle/50 px-6 py-4 md:grid-cols-4">
+        <div className="grid grid-cols-2 gap-2.5 border-t border-edge bg-subtle/50 p-4 sm:gap-3 sm:px-6 md:grid-cols-4">
           {/* Tile 1: RMS Level */}
           <div className="rounded-xl bg-raised/50 p-3">
             <span className="stat-label block text-[11px]">Уровень звука</span>
             <div className="mt-1 flex items-baseline gap-2">
-              <span className="text-[17px] font-semibold tabular-nums text-ink">
+              <span className="text-[16px] sm:text-[17px] font-semibold tabular-nums text-ink">
                 {rms > -95 ? `${rms.toFixed(1)} dBFS` : "—"}
               </span>
-              <span className="text-[11px] text-muted">
+              <span className="text-[10px] sm:text-[11px] text-muted">
                 {rms > -30 ? "Громко" : rms > -60 ? "Норма" : "Тишина"}
               </span>
             </div>
@@ -173,10 +168,10 @@ export function AudioDiagramModal({
           {/* Tile 2: Dominant Frequency */}
           <div className="rounded-xl bg-raised/50 p-3">
             <span className="stat-label block text-[11px]">Пиковая частота</span>
-            <span className="mt-1 block text-[17px] font-semibold tabular-nums text-ink">
+            <span className="mt-1 block text-[15px] sm:text-[17px] font-semibold tabular-nums text-ink">
               {dominantFreq}
             </span>
-            <span className="mt-0.5 block text-[11px] text-muted">
+            <span className="mt-0.5 block text-[10px] sm:text-[11px] text-muted">
               {maxBandIdx < 4 ? "Низкие басы" : maxBandIdx < 10 ? "Средние частоты" : "Высокие частоты"}
             </span>
           </div>
@@ -185,14 +180,14 @@ export function AudioDiagramModal({
           <div className="rounded-xl bg-raised/50 p-3">
             <span className="stat-label block text-[11px]">Распознавание</span>
             <div className="mt-1 flex items-baseline gap-2">
-              <span className={`text-[17px] font-semibold ${isDanger ? "text-alarm" : "text-ink"}`}>
+              <span className={`text-[15px] sm:text-[17px] font-semibold ${isDanger ? "text-alarm" : "text-ink"}`}>
                 {top ? SOUND_CLASS_LABELS[top.name] : "—"}
               </span>
               <span className="text-[12px] font-medium tabular-nums text-muted">
                 {top ? `${top.value}%` : ""}
               </span>
             </div>
-            <span className="mt-0.5 block text-[11px] font-medium text-faint">
+            <span className="mt-0.5 block text-[10px] sm:text-[11px] font-medium text-faint">
               {top ? SAFETY_LABELS[SOUND_SAFETY[top.name]] : "Слушает"}
             </span>
           </div>
@@ -200,10 +195,10 @@ export function AudioDiagramModal({
           {/* Tile 4: Source & Sampling */}
           <div className="rounded-xl bg-raised/50 p-3">
             <span className="stat-label block text-[11px]">Аудио-тракт</span>
-            <span className="mt-1 block text-[17px] font-semibold text-ink">
+            <span className="mt-1 block text-[15px] sm:text-[17px] font-semibold text-ink">
               {live?.source === "esp32" ? "ESP32-S3" : "Web Audio"}
             </span>
-            <span className="mt-0.5 block font-mono text-[11px] text-muted">
+            <span className="mt-0.5 block font-mono text-[10px] sm:text-[11px] text-muted">
               {live?.source === "esp32" ? "16 кГц · INMP441" : "48 кГц · Микрофон"}
             </span>
           </div>
@@ -211,7 +206,7 @@ export function AudioDiagramModal({
 
         {/* Reasons & Sound Profile Breakdown */}
         {live?.reasons && live.reasons.length > 0 && (
-          <div className="border-t border-edge/60 px-6 py-3 text-[12px] text-muted">
+          <div className="border-t border-edge/60 px-4 sm:px-6 py-3 text-[12px] text-muted">
             <span className="font-medium text-ink">Признаки классификатора: </span>
             <span>{live.reasons.join(", ")}</span>
           </div>
