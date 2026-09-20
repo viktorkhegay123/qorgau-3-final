@@ -250,7 +250,13 @@ export async function openPort(port: SerialPortLike, options: SerialOptions): Pr
 }
 
 function idOf(packet: Record<string, unknown>): string | null {
-  return typeof packet.id === "string" && packet.id.trim() ? packet.id.trim().toUpperCase() : null;
+  if (typeof packet.id === "string" && packet.id.trim()) {
+    return packet.id.trim().toUpperCase();
+  }
+  if (typeof packet.id === "number" && Number.isFinite(packet.id)) {
+    return `QRG-${String(packet.id).padStart(3, "0")}`;
+  }
+  return null;
 }
 
 function handleLine(line: string, options: SerialOptions): void {

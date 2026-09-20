@@ -48,7 +48,9 @@ export interface DeviceStore {
 export function useDeviceStore(): DeviceStore {
   const [records, setRecords] = useState<DeviceRecord[]>([]);
   const [hydrated, setHydrated] = useState(false);
-  const latest = useRef<DeviceRecord[]>([]);
+  const latest = useRef<DeviceRecord[]>(
+    typeof window !== "undefined" ? (loadDevices() ?? []) : [],
+  );
 
   const commit = useCallback((next: DeviceRecord[]) => {
     latest.current = next;

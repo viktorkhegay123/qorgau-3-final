@@ -97,6 +97,7 @@ export function isLegacyFakeDevice(record: {
   lng?: number;
   origin?: string;
   createdAt?: number;
+  followGps?: boolean;
 }): boolean {
   if (!record) return false;
 
@@ -169,12 +170,13 @@ export function isLegacyFakeDevice(record: {
     return true;
   }
 
-  // 6. Rogue spawned duplicate board devices at park center:
-  // Auto-created devices with origin === "board" and default auto-name "Датчик QRG-..."
-  // at PARK_CENTER where id !== "QRG-001" (e.g. QRG-002..QRG-027 duplicate spawns)
+  // 6. Rogue spawned duplicate board devices without GPS tracking at park center:
+  // Rogue/mock board records with origin === "board" and default auto-name "Датчик QRG-..."
+  // at PARK_CENTER without active GPS tracking (followGps !== true) where id !== "QRG-001"
   if (
     record.origin === "board" &&
     id !== "QRG-001" &&
+    record.followGps !== true &&
     /^QRG-\d+$/i.test(id) &&
     typeof record.lat === "number" &&
     typeof record.lng === "number" &&
@@ -252,6 +254,7 @@ export function purgeLegacyFakeDevices(): void {
             lng: typeof o.lng === "number" ? o.lng : Number(o.lng),
             origin: typeof o.origin === "string" ? o.origin : undefined,
             createdAt: typeof o.createdAt === "number" ? o.createdAt : Number(o.createdAt),
+            followGps: typeof o.followGps === "boolean" ? o.followGps : o.followGps === "true" ? true : undefined,
           });
 
           const id = typeof o.id === "string" ? normaliseId(o.id) : "";

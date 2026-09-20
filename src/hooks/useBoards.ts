@@ -142,12 +142,90 @@ function enqueue(port: SerialPortLike, task: () => Promise<void>): Promise<void>
  * the board list itself only refreshes on a timer; the per-frame counters
  * live in refs.
  */
+function createSlotHandlers(
+  slot: Slot,
+  key: string,
+  flush: () => void,
+  routeFor: (boardId: string) => string,
+  opts: { current: BoardsOptions },
+  slots: { current: Map<string, Slot> },
+) {
+  const identify = (boardId: string | null) => {
+    if (!boardId) return;
+    const norm = boardId.trim().toUpperCase();
+    if (slot.board.boardId === norm && slot.board.deviceId) return;
+    slot.board.boardId = norm;
+    slot.board.deviceId = routeFor(norm);
+    flush();
+  };
+
+  const onHello = (hello: BoardHello) => {
+    slot.board.firmware = hello.firmware;
+    slot.board.mic = hello.mic;
+    identify(hello.boardId);
+    flush();
+  };
+
+  const onGps = (gps: BoardGps) => {
+    slot.board.gps = gps;
+    if (gps.fix && gps.lat !== null && gps.lng !== null && slot.board.deviceId) {
+      opts.current.onFix(slot.board.deviceId, { lat: gps.lat, lng: gps.lng });
+    }
+    flush();
+  };
+
+  const onFrame = (frame: BoardFrame) => {
+    identify(frame.boardId);
+    slot.board.frames += 1;
+    slot.board.lastAt = Date.now();
+    if (frame.battery !== null) slot.board.battery = frame.battery;
+    if (frame.verdict) slot.board.verdict = frame.verdict;
+
+    if (!slot.board.deviceId) {
+      const boardId = frame.boardId ?? slot.board.boardId;
+      if (boardId) {
+        const norm = boardId.trim().toUpperCase();
+        slot.board.boardId = norm;
+        slot.board.deviceId = routeFor(norm);
+      } else if (opts.current.fallbackDeviceId && opts.current.hasDevice(opts.current.fallbackDeviceId)) {
+        slot.board.deviceId = opts.current.fallbackDeviceId;
+      } else {
+        const defaultBoardId = "QRG-001";
+        slot.board.boardId = defaultBoardId;
+        slot.board.deviceId = routeFor(defaultBoardId);
+      }
+      flush();
+    }
+    const target = slot.board.deviceId;
+    if (!target) return;
+    opts.current.publish(target, "esp32", frame.features, {
+      battery: frame.battery,
+      board: frame.verdict,
+    });
+  };
+
+  const onError = (message: string) => {
+    slot.board.state = "error";
+    slot.board.error = friendlyError(message);
+    flush();
+  };
+
+  const onClose = () => {
+    if (slot.board.state !== "error") slots.current.delete(key);
+    flush();
+  };
+
+  return { onFrame, onHello, onGps, onError, onClose };
+}
+
 export function useBoards(options: BoardsOptions): BoardsResult {
   const [supported, setSupported] = useState(false);
   const [boards, setBoards] = useState<Board[]>([]);
 
   const slots = useRef<Map<string, Slot>>(new Map());
-  const bindings = useRef<Record<string, string>>({});
+  const bindings = useRef<Record<string, string>>(
+    typeof window !== "undefined" ? loadBindings() : {},
+  );
   const alive = useRef(false);
   const opts = useRef(options);
   opts.current = options;
@@ -200,73 +278,16 @@ export function useBoards(options: BoardsOptions): BoardsResult {
       slots.current.set(key, slot);
       flush();
 
-      const identify = (boardId: string | null) => {
-        if (!boardId) return;
-        const norm = boardId.trim().toUpperCase();
-        if (slot.board.boardId === norm && slot.board.deviceId) return;
-        slot.board.boardId = norm;
-        slot.board.deviceId = routeFor(norm);
-        flush();
-      };
-
-      const onHello = (hello: BoardHello) => {
-        slot.board.firmware = hello.firmware;
-        slot.board.mic = hello.mic;
-        identify(hello.boardId);
-        flush();
-      };
-
-      const onGps = (gps: BoardGps) => {
-        slot.board.gps = gps;
-        if (gps.fix && gps.lat !== null && gps.lng !== null && slot.board.deviceId) {
-          opts.current.onFix(slot.board.deviceId, { lat: gps.lat, lng: gps.lng });
-        }
-        flush();
-      };
-
-      const onFrame = (frame: BoardFrame) => {
-        identify(frame.boardId);
-        slot.board.frames += 1;
-        slot.board.lastAt = Date.now();
-        if (frame.battery !== null) slot.board.battery = frame.battery;
-        if (frame.verdict) slot.board.verdict = frame.verdict;
-
-        let target = slot.board.deviceId ?? opts.current.fallbackDeviceId;
-        if (!target) {
-          const defaultBoardId = frame.boardId ?? slot.board.boardId ?? "QRG-001";
-          target = routeFor(defaultBoardId);
-          slot.board.deviceId = target;
-          slot.board.boardId = defaultBoardId;
-        }
-        opts.current.publish(target, "esp32", frame.features, {
-          battery: frame.battery,
-          board: frame.verdict,
-        });
-      };
-
+      const handlers = createSlotHandlers(slot, key, flush, routeFor, opts, slots);
       try {
-        slot.handle = await openPort(port, {
-          onFrame,
-          onHello,
-          onGps,
-          onError: (message) => {
-            slot.board.state = "error";
-            slot.board.error = friendlyError(message);
-            flush();
-          },
-          onClose: () => {
-            // A pulled cable is not an error worth keeping on screen; the
-            // board simply leaves the list. A failed open stays, with its reason.
-            if (slot.board.state !== "error") slots.current.delete(key);
-            flush();
-          },
-        });
+        slot.handle = await openPort(port, handlers);
         // Unmounted while the port was opening: let it go again.
         if (!alive.current || slots.current.get(key) !== slot) {
           await slot.handle.stop();
           return;
         }
         slot.board.state = "listening";
+        slot.board.error = null;
         flush();
       } catch (error) {
         slot.board.state = "error";
@@ -304,6 +325,13 @@ export function useBoards(options: BoardsOptions): BoardsResult {
       },
     });
 
+    const onStorage = (event: StorageEvent) => {
+      if (event.key === BINDINGS_KEY) {
+        bindings.current = loadBindings();
+      }
+    };
+    window.addEventListener("storage", onStorage);
+
     // Frame counters and "last seen" refresh on a timer, not per frame.
     const timer = window.setInterval(() => {
       if (slots.current.size > 0) flush();
@@ -312,6 +340,7 @@ export function useBoards(options: BoardsOptions): BoardsResult {
     return () => {
       alive.current = false;
       unwatch();
+      window.removeEventListener("storage", onStorage);
       window.clearInterval(timer);
       for (const slot of slots.current.values()) {
         const { handle, port } = slot;
@@ -350,65 +379,9 @@ export function useBoards(options: BoardsOptions): BoardsResult {
           await slot.handle?.stop();
         } catch {}
         slot.handle = null;
+        const handlers = createSlotHandlers(slot, key, flush, routeFor, opts, slots);
         try {
-          const identify = (boardId: string | null) => {
-            if (!boardId) return;
-            const norm = boardId.trim().toUpperCase();
-            if (slot.board.boardId === norm && slot.board.deviceId) return;
-            slot.board.boardId = norm;
-            slot.board.deviceId = routeFor(norm);
-            flush();
-          };
-
-          const onHello = (hello: BoardHello) => {
-            slot.board.firmware = hello.firmware;
-            slot.board.mic = hello.mic;
-            identify(hello.boardId);
-            flush();
-          };
-
-          const onGps = (gps: BoardGps) => {
-            slot.board.gps = gps;
-            if (gps.fix && gps.lat !== null && gps.lng !== null && slot.board.deviceId) {
-              opts.current.onFix(slot.board.deviceId, { lat: gps.lat, lng: gps.lng });
-            }
-            flush();
-          };
-
-          const onFrame = (frame: BoardFrame) => {
-            identify(frame.boardId);
-            slot.board.frames += 1;
-            slot.board.lastAt = Date.now();
-            if (frame.battery !== null) slot.board.battery = frame.battery;
-            if (frame.verdict) slot.board.verdict = frame.verdict;
-
-            let target = slot.board.deviceId ?? opts.current.fallbackDeviceId;
-            if (!target) {
-              const defaultBoardId = frame.boardId ?? slot.board.boardId ?? "QRG-001";
-              target = routeFor(defaultBoardId);
-              slot.board.deviceId = target;
-              slot.board.boardId = defaultBoardId;
-            }
-            opts.current.publish(target, "esp32", frame.features, {
-              battery: frame.battery,
-              board: frame.verdict,
-            });
-          };
-
-          slot.handle = await openPort(slot.port, {
-            onFrame,
-            onHello,
-            onGps,
-            onError: (message) => {
-              slot.board.state = "error";
-              slot.board.error = friendlyError(message);
-              flush();
-            },
-            onClose: () => {
-              if (slot.board.state !== "error") slots.current.delete(key);
-              flush();
-            },
-          });
+          slot.handle = await openPort(slot.port, handlers);
           slot.board.state = "listening";
           slot.board.error = null;
           flush();

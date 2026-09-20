@@ -297,5 +297,22 @@ assert.equal(loadedDuplicatePurge[0].id, "QRG-001");
 assert.equal(loadedDuplicatePurge[1].id, "USER-DEV");
 console.log("  ✓ Rogue duplicate board devices QRG-002 and QRG-027 purged, authentic QRG-001 and USER-DEV preserved");
 
+// --- TEST 16: Preserving Multiple Authentic Board Devices Across Reloads ---
+console.log("\nTest 16: Preserving Multiple Authentic Board Devices Across Reloads");
+mockStorage.clear();
+const multiBoardFleet = [
+  { id: "QRG-001", name: "Датчик QRG-001", lat: 43.11, lng: 76.98, createdAt: Date.now(), origin: "board", followGps: true },
+  { id: "QRG-002", name: "Датчик QRG-002", lat: 43.11, lng: 76.98, createdAt: Date.now(), origin: "board", followGps: true },
+  { id: "QRG-003", name: "Датчик QRG-003", lat: 43.11, lng: 76.98, createdAt: Date.now(), origin: "board", followGps: true },
+];
+saveDevices(multiBoardFleet);
+const loadedMultiBoard = loadDevices();
+assert.equal(loadedMultiBoard?.length, 3);
+assert.equal(loadedMultiBoard[0].id, "QRG-001");
+assert.equal(loadedMultiBoard[1].id, "QRG-002");
+assert.equal(loadedMultiBoard[2].id, "QRG-003");
+console.log("  ✓ Multiple authentic board devices (QRG-001, QRG-002, QRG-003) preserved across reload");
+
 console.log("\nALL TESTS PASSED SUCCESSFULLY! ✓");
+
 
