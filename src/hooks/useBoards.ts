@@ -16,6 +16,7 @@ import {
   type SerialHandle,
   type SerialPortLike,
 } from "@/lib/audio/serialSensor";
+import { isLegacyFakeDevice, isValidId, normaliseId } from "@/lib/devices/store";
 import type { PublishFeatures } from "@/hooks/useReadings";
 
 export type BoardState = "connecting" | "listening" | "error";
@@ -152,8 +153,17 @@ function createSlotHandlers(
 ) {
   const identify = (boardId: string | null) => {
     if (!boardId) return;
-    const norm = boardId.trim().toUpperCase();
-    if (slot.board.boardId === norm && slot.board.deviceId) return;
+    const norm = normaliseId(boardId);
+    if (
+      slot.board.boardId === norm &&
+      slot.board.deviceId &&
+      opts.current.hasDevice(slot.board.deviceId)
+    ) {
+      return;
+    }
+    if (isLegacyFakeDevice({ id: norm }) || !isValidId(norm)) {
+      return;
+    }
     slot.board.boardId = norm;
     slot.board.deviceId = routeFor(norm);
     flush();
@@ -175,18 +185,27 @@ function createSlotHandlers(
   };
 
   const onFrame = (frame: BoardFrame) => {
-    identify(frame.boardId);
+    if (!slot.board.boardId && frame.boardId) {
+      identify(frame.boardId);
+    } else if (
+      slot.board.boardId &&
+      (!slot.board.deviceId || !opts.current.hasDevice(slot.board.deviceId))
+    ) {
+      identify(slot.board.boardId);
+    }
     slot.board.frames += 1;
     slot.board.lastAt = Date.now();
     if (frame.battery !== null) slot.board.battery = frame.battery;
     if (frame.verdict) slot.board.verdict = frame.verdict;
 
     if (!slot.board.deviceId) {
-      const boardId = frame.boardId ?? slot.board.boardId;
+      const boardId = slot.board.boardId ?? frame.boardId;
       if (boardId) {
-        const norm = boardId.trim().toUpperCase();
-        slot.board.boardId = norm;
-        slot.board.deviceId = routeFor(norm);
+        const norm = normaliseId(boardId);
+        if (!isLegacyFakeDevice({ id: norm }) && isValidId(norm)) {
+          slot.board.boardId = norm;
+          slot.board.deviceId = routeFor(norm);
+        }
       } else if (opts.current.fallbackDeviceId && opts.current.hasDevice(opts.current.fallbackDeviceId)) {
         slot.board.deviceId = opts.current.fallbackDeviceId;
       } else {
@@ -235,7 +254,10 @@ export function useBoards(options: BoardsOptions): BoardsResult {
   }, []);
 
   const routeFor = useCallback((boardId: string): string => {
-    const norm = boardId.trim().toUpperCase();
+    const norm = normaliseId(boardId);
+    if (isLegacyFakeDevice({ id: norm }) || !isValidId(norm)) {
+      return "QRG-001";
+    }
     const remembered = bindings.current[norm] ?? bindings.current[boardId];
     if (remembered && opts.current.hasDevice(remembered)) return remembered;
 

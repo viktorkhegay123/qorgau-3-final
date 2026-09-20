@@ -19,7 +19,7 @@ import { useDeviceStore } from "@/hooks/useDeviceStore";
 import { useDevices } from "@/hooks/useDevices";
 import { useNow } from "@/hooks/useNow";
 import { useReadings } from "@/hooks/useReadings";
-import { PARK_CENTER, normaliseId } from "@/lib/devices/store";
+import { PARK_CENTER, isLegacyFakeDevice, isValidId, normaliseId } from "@/lib/devices/store";
 import { distanceMeters } from "@/lib/geo";
 import { plural } from "@/lib/time";
 import type { Device, DeviceFilter, SoundEvent } from "@/lib/types";
@@ -113,6 +113,9 @@ export function MonitorView() {
     (boardId: string): string => {
       const id = normaliseId(boardId);
       if (store.has(id)) return id;
+      if (isLegacyFakeDevice({ id }) || !isValidId(id)) {
+        return "QRG-001";
+      }
       const record = store.add({
         id,
         name: `Датчик ${id}`,

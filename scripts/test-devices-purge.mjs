@@ -302,16 +302,30 @@ console.log("\nTest 16: Preserving Multiple Authentic Board Devices Across Reloa
 mockStorage.clear();
 const multiBoardFleet = [
   { id: "QRG-001", name: "Датчик QRG-001", lat: 43.11, lng: 76.98, createdAt: Date.now(), origin: "board", followGps: true },
-  { id: "QRG-002", name: "Датчик QRG-002", lat: 43.11, lng: 76.98, createdAt: Date.now(), origin: "board", followGps: true },
-  { id: "QRG-003", name: "Датчик QRG-003", lat: 43.11, lng: 76.98, createdAt: Date.now(), origin: "board", followGps: true },
+  { id: "QRG-010", name: "Датчик Сектор 1", lat: 43.15, lng: 77.05, createdAt: Date.now(), origin: "board", followGps: true },
+  { id: "QRG-020", name: "Датчик Сектор 2", lat: 43.20, lng: 76.90, createdAt: Date.now(), origin: "board", followGps: true },
 ];
 saveDevices(multiBoardFleet);
 const loadedMultiBoard = loadDevices();
 assert.equal(loadedMultiBoard?.length, 3);
 assert.equal(loadedMultiBoard[0].id, "QRG-001");
-assert.equal(loadedMultiBoard[1].id, "QRG-002");
-assert.equal(loadedMultiBoard[2].id, "QRG-003");
-console.log("  ✓ Multiple authentic board devices (QRG-001, QRG-002, QRG-003) preserved across reload");
+assert.equal(loadedMultiBoard[1].id, "QRG-010");
+assert.equal(loadedMultiBoard[2].id, "QRG-020");
+console.log("  ✓ Multiple authentic board devices (QRG-001, QRG-010, QRG-020) preserved across reload");
+
+// --- TEST 17: Purging Corrupted Serial IDs (e.g. QRG--001, QRG-CRES) ---
+console.log("\nTest 17: Purging Corrupted Serial IDs (e.g. QRG--001, QRG-CRES)");
+mockStorage.clear();
+const corruptedDump = [
+  { id: "QRG-001", name: "Датчик QRG-001", lat: 43.11, lng: 76.98, createdAt: Date.now(), origin: "board", followGps: true },
+  { id: "QRG--001", name: "Датчик QRG--001", lat: 43.11, lng: 76.98, createdAt: Date.now(), origin: "board", followGps: true },
+  { id: "QRG-CRES", name: "Датчик QRG-CRES", lat: 43.11, lng: 76.98, createdAt: Date.now(), origin: "board", followGps: true },
+];
+saveDevices(corruptedDump);
+const loadedCorrupted = loadDevices();
+assert.equal(loadedCorrupted?.length, 1);
+assert.equal(loadedCorrupted[0].id, "QRG-001");
+console.log("  ✓ Corrupted serial IDs QRG--001 and QRG-CRES purged cleanly, authentic QRG-001 preserved");
 
 console.log("\nALL TESTS PASSED SUCCESSFULLY! ✓");
 

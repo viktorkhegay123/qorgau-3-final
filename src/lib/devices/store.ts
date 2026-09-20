@@ -106,12 +106,22 @@ export function isLegacyFakeDevice(record: {
   const nameNorm = nameLower.replace(/[\s\-_,.]+/g, " ").trim();
   const id = typeof record.id === "string" ? normaliseId(record.id) : "";
 
-  // 1. Mock camera and auto-generated laptop mic devices
+  // 1. Malformed, corrupted or invalid IDs (e.g. QRG--001 from corrupted serial framing)
+  if (!id || id.length > 24) return true;
+  if (id.includes("--") || id.includes("__") || id.startsWith("-") || id.endsWith("-")) {
+    return true;
+  }
+  // Corrupted IDs starting with QRG- but containing non-digit characters (e.g. QRG-CRES from "crest")
+  if (id.startsWith("QRG-") && !/^QRG-\d+$/i.test(id)) {
+    return true;
+  }
+
+  // 2. Mock camera and auto-generated laptop mic devices
   if (id === "CAM-001" || id.startsWith("CAM-") || id === "MIC-001" || id.startsWith("MIC-")) {
     return true;
   }
 
-  // 2. Direct name match (exact, lowercased, or normalized) with known fake places
+  // 3. Direct name match (exact, lowercased, or normalized) with known fake places
   if (rawName && LEGACY_FAKE_NAMES.has(rawName)) return true;
   if (rawName) {
     for (const fake of LEGACY_FAKE_NAMES) {
@@ -122,7 +132,7 @@ export function isLegacyFakeDevice(record: {
     }
   }
 
-  // 3. Substrings of known mock places and fake names
+  // 4. Substrings of known mock places and fake names
   if (rawName) {
     const fakeKeywords = [
       "большое алматинское",
@@ -147,7 +157,7 @@ export function isLegacyFakeDevice(record: {
     }
   }
 
-  // 4. Known fake coordinates (Ile-Alatau national park default spots)
+  // 5. Known fake coordinates (Ile-Alatau national park default spots)
   if (typeof record.lat === "number" && typeof record.lng === "number") {
     const matchesCoord = LEGACY_FAKE_COORDS.some(
       (c) => Math.abs(c.lat - record.lat!) < 0.001 && Math.abs(c.lng - record.lng!) < 0.001,
@@ -155,7 +165,23 @@ export function isLegacyFakeDevice(record: {
     if (matchesCoord) return true;
   }
 
-  // 5. Rogue spawned IDs:
+  // 6. Explicit mock / legacy fake IDs:
+  // QRG-002..QRG-006 (the old seeded defaults), QRG-0597, QRG-0726, etc.
+  // Fake if they have default auto-name ("Датчик QRG-..." or "QRG-..."),
+  // or legacy fake name, or legacy coords, or origin === "board"
+  if (LEGACY_FAKE_IDS.has(id) && id !== "QRG-001") {
+    if (
+      rawName === `Датчик ${id}` ||
+      rawName === id ||
+      !rawName ||
+      record.origin === "board" ||
+      (!record.createdAt || record.createdAt === 0)
+    ) {
+      return true;
+    }
+  }
+
+  // 7. Rogue spawned IDs:
   // - Single/double digit IDs from slotCounter (e.g. QRG-1, QRG-2, ... QRG-27)
   // - Explicit mock IDs (QRG-0597, QRG-0726)
   // - IDs with 4+ digits starting with 0 (e.g. QRG-0597, QRG-0726 from zero-padded mock generators)
@@ -170,14 +196,12 @@ export function isLegacyFakeDevice(record: {
     return true;
   }
 
-  // 6. Rogue spawned duplicate board devices without GPS tracking at park center:
-  // Rogue/mock board records with origin === "board" and default auto-name "Датчик QRG-..."
-  // at PARK_CENTER without active GPS tracking (followGps !== true) where id !== "QRG-001"
+  // 8. Rogue spawned duplicate board devices:
+  // Any board record with origin === "board" where id !== "QRG-001"
+  // located at PARK_CENTER with default auto-name "Датчик QRG-..." or matching id
   if (
     record.origin === "board" &&
     id !== "QRG-001" &&
-    record.followGps !== true &&
-    /^QRG-\d+$/i.test(id) &&
     typeof record.lat === "number" &&
     typeof record.lng === "number" &&
     Math.abs(record.lat - PARK_CENTER.lat) < 0.001 &&
@@ -187,7 +211,7 @@ export function isLegacyFakeDevice(record: {
     return true;
   }
 
-  // 7. Legacy seeded default records (had QRG-001..QRG-006 and createdAt === 0 or missing)
+  // 9. Legacy seeded default records (had QRG-001..QRG-006 and createdAt === 0 or missing)
   if (
     LEGACY_FAKE_IDS.has(id) &&
     record.createdAt !== undefined &&
