@@ -814,7 +814,7 @@ static void windowSummarise() {
     }
     float rise = db - before;
     if (rise > steepest) steepest = rise;
-    if (rise > 10.0f && db > floorDb + 8.0f) onsetCount++;
+    if (rise > 14.0f && db > floorDb + 8.0f) onsetCount++;
   }
 
   float seconds = (float)n * FRAME_SECONDS;

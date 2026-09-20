@@ -14,6 +14,16 @@
  * скармливаются одинаковые случайные признаки. Класс обязан совпасть, процент
  * — с точностью до единицы (на плате float, в браузере double).
  *
+ * Громкость кадров в окне — РАЗНАЯ, не 24 копии одного кадра. Раньше все 24
+ * кадра были идентичны, и тогда `onsets`, `levelSpan`, `duty`, `attack` —
+ * всё, что вообще зависит от того, КАК звук ведёт себя во времени, —
+ * у обеих версий получало одно и то же тривиальное значение (обычно 0 или 1)
+ * независимо от порогов внутри summarise()/windowSummarise(). Из-за этого
+ * порог «резкое начало = подъём громче чем на N дБ» в прошивке разошёлся с
+ * сайтом (10 дБ против 14) и эта проверка молчала — оба класса синтетических
+ * данных никогда не задевали разошедшийся код. Синтетический всплеск на фоне
+ * (как ведут себя лай и выстрел) эту разницу ловит.
+ *
  * Если g++ в системе нет, скрипт честно говорит об этом и выходит без ошибки:
  * собрать прошивку он всё равно не может, а мешать сборке сайта не должен.
  */
@@ -70,19 +80,30 @@ static inline float clamp01(float v) {
 /**
  * Читает случайные признаки со стандартного ввода, гоняет их через окно и
  * классификатор платы и печатает вердикт. По строке на случай.
+ *
+ * Громкость (`rms`) читается по значению на каждый из 24 кадров окна — так
+ * `onsets`/`levelSpan`/`duty`/`attack` считаются по-настоящему, а не по
+ * константе. Остальные признаки в пределах одного случая одинаковы у всех
+ * кадров: этого достаточно, чтобы разница во времени была настоящей, и не
+ * усложняет генератор.
  */
 const MAIN = `
 int main(void) {
-  float rms, zcr, harm, flat, spread, centroid, tonal, crest, flux;
-  while (scanf("%f %f %f %f %f %f %f %f %f", &rms, &zcr, &harm, &flat, &spread,
-               &centroid, &tonal, &crest, &flux) == 9) {
+  float r[WIN_FRAMES];
+  float zcr, harm, flat, spread, centroid, tonal, crest, flux;
+  while (1) {
+    bool ok = true;
+    for (int f = 0; f < WIN_FRAMES; f++) if (scanf("%f", &r[f]) != 1) { ok = false; break; }
+    if (!ok) break;
+    if (scanf("%f %f %f %f %f %f %f %f", &zcr, &harm, &flat, &spread,
+              &centroid, &tonal, &crest, &flux) != 8) break;
     for (int b = 0; b < BAND_COUNT; b++) {
       if (scanf("%f", &bands[b]) != 1) return 1;
     }
     winCount = 0;
     winHead = 0;
     for (int f = 0; f < WIN_FRAMES; f++) {
-      windowPush(rms, zcr, harm, flat, spread, centroid, tonal, crest, flux);
+      windowPush(r[f], zcr, harm, flat, spread, centroid, tonal, crest, flux);
     }
     windowSummarise();
     classifyWindow();
@@ -120,12 +141,21 @@ function random() {
   return seed / 4294967296;
 }
 
+const WIN_FRAMES = 24;
+
 const frames = [];
 for (let i = 0; i < CASES; i += 1) {
   const bands = Array.from({ length: BANDS }, () => random() + 0.02);
   const total = bands.reduce((a, b) => a + b, 0);
+  // Фон + случайные всплески громче него — то, как во времени звучат лай и
+  // выстрел, и ровно то, на чём фичи типа onsets/levelSpan/duty различаются.
+  const base = -80 + random() * 55;
+  const burst = base + 8 + random() * 30;
+  const levels = Array.from({ length: WIN_FRAMES }, () =>
+    random() < 0.25 ? burst + random() * 4 : base + random() * 4,
+  );
   frames.push({
-    rms: -80 + random() * 75,
+    levels,
     zcr: random() * 0.4,
     harmonic: random(),
     flatness: random(),
@@ -141,7 +171,8 @@ for (let i = 0; i < CASES; i += 1) {
 
 const input = frames
   .map((f) =>
-    [f.rms, f.zcr, f.harmonic, f.flatness, f.spread, f.centroid, f.tonal, f.crest, f.flux]
+    f.levels.map((v) => v.toFixed(6)).join(" ") + " " +
+    [f.zcr, f.harmonic, f.flatness, f.spread, f.centroid, f.tonal, f.crest, f.flux]
       .map((v) => v.toFixed(6))
       .join(" ") + " " + f.bands.map((v) => v.toFixed(6)).join(" "),
   )
@@ -155,7 +186,8 @@ let mismatched = 0;
 let maxDrift = 0;
 
 for (const [i, frame] of frames.entries()) {
-  const classification = classify(summarise(Array.from({ length: 24 }, () => frame)));
+  const windowFrames = frame.levels.map((rms) => ({ ...frame, rms }));
+  const classification = classify(summarise(windowFrames));
   const site = topSoundClass(classification);
   const [boardClass, boardConf] = board[i].split(" ");
   const boardVal = Number(boardConf);
@@ -172,8 +204,9 @@ for (const [i, frame] of frames.entries()) {
     if (mismatched <= 5) {
       console.log(
         `  ✗ случай ${i}: сайт «${site.name} ${site.value}%», плата «${boardClass} ${boardConf}%»\n` +
-        `     rms=${frame.rms.toFixed(1)} harm=${frame.harmonic.toFixed(2)} ` +
-        `flat=${frame.flatness.toFixed(2)} cen=${frame.centroid.toFixed(2)} crest=${frame.crest.toFixed(2)}`,
+        `     rmsSpan=${Math.min(...frame.levels).toFixed(1)}..${Math.max(...frame.levels).toFixed(1)} ` +
+        `harm=${frame.harmonic.toFixed(2)} flat=${frame.flatness.toFixed(2)} ` +
+        `cen=${frame.centroid.toFixed(2)} crest=${frame.crest.toFixed(2)}`,
       );
     }
   }
