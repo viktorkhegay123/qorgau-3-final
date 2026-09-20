@@ -71,11 +71,11 @@ export const ALERT_THRESHOLD = 50;
  * insisting on a steady one costs exactly these few frames of delay.
  */
 export const CONFIRM_FRAMES: Record<SoundClass, number> = {
-  chainsaw: 7,
-  vehicle: 7,
-  voice: 5,
-  dog: 4,
-  gunshot: 2,
+  chainsaw: 5,
+  vehicle: 4,
+  voice: 4,
+  dog: 3,
+  gunshot: 1,
   nature: 0,
   animal: 0,
   other: 0,
@@ -89,13 +89,13 @@ export const CONFIRM_FRAMES: Record<SoundClass, number> = {
  * that loud that briefly.
  */
 const EVIDENCE_SECONDS: Record<SoundClass, number> = {
-  chainsaw: 0.8,
-  vehicle: 0.8,
+  chainsaw: 0.6,
+  vehicle: 0.6,
   // Речь опознаётся по движению спектра, а движение видно только на нескольких
   // слогах: за полсекунды человек успевает сказать один слог, и он ничем не
   // отличается от крика птицы.
-  voice: 0.5,
-  dog: 0.3,
+  voice: 0.4,
+  dog: 0.25,
   gunshot: 0.12,
   nature: 0,
   animal: 0,
@@ -117,13 +117,13 @@ export const SENSITIVITY_CONFIGS: Record<SensitivityMode, SensitivityConfig> = {
     label: "Помещение (фильтр шума)",
     shortLabel: "Помещение",
     description: "Фильтрует дыхание, шепот и шум кулера ноутбука",
-    threshold: 52,
+    threshold: 50,
     minAlertRms: {
-      gunshot: -36,
-      chainsaw: -42,
-      vehicle: -44,
-      voice: -38,
-      dog: -40,
+      gunshot: -44,
+      chainsaw: -48,
+      vehicle: -48,
+      voice: -46,
+      dog: -46,
       nature: -100,
       animal: -100,
       other: -100,
@@ -135,11 +135,11 @@ export const SENSITIVITY_CONFIGS: Record<SensitivityMode, SensitivityConfig> = {
     description: "Оптимально для тестов с динамиков и обычных звуков",
     threshold: 50,
     minAlertRms: {
-      gunshot: -40,
-      chainsaw: -46,
-      vehicle: -48,
-      voice: -44,
-      dog: -44,
+      gunshot: -48,
+      chainsaw: -52,
+      vehicle: -54,
+      voice: -48,
+      dog: -48,
       nature: -100,
       animal: -100,
       other: -100,
@@ -151,11 +151,11 @@ export const SENSITIVITY_CONFIGS: Record<SensitivityMode, SensitivityConfig> = {
     description: "Максимальная чувствительность для дальних звуков",
     threshold: 45,
     minAlertRms: {
-      gunshot: -48,
-      chainsaw: -52,
-      vehicle: -52,
-      voice: -48,
-      dog: -48,
+      gunshot: -54,
+      chainsaw: -55,
+      vehicle: -55,
+      voice: -52,
+      dog: -52,
       nature: -100,
       animal: -100,
       other: -100,
