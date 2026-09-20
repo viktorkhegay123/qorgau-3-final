@@ -21,7 +21,7 @@ export interface DeviceStore {
   records: DeviceRecord[];
   /** False during SSR and the first client render, before localStorage is read. */
   hydrated: boolean;
-  /** Returns the stored record. Throws if the id is taken. */
+  /** Returns the stored record. Idempotent: returns existing record if id is already registered. */
   add: (input: DeviceInput) => DeviceRecord;
   update: (
     id: string,
@@ -32,6 +32,10 @@ export interface DeviceStore {
   clearAll: () => void;
   /** The next free QRG-NNN. */
   suggestId: () => string;
+  /** Synchronously checks if a device ID exists in the authoritative store. */
+  has: (id: string) => boolean;
+  /** Synchronously retrieves a device record by ID. */
+  get: (id: string) => DeviceRecord | undefined;
 }
 
 /**
@@ -75,11 +79,22 @@ export function useDeviceStore(): DeviceStore {
     return () => window.removeEventListener("storage", onStorage);
   }, [commit]);
 
+  const has = useCallback((id: string): boolean => {
+    const norm = normaliseId(id);
+    return latest.current.some((device) => device.id === norm);
+  }, []);
+
+  const get = useCallback((id: string): DeviceRecord | undefined => {
+    const norm = normaliseId(id);
+    return latest.current.find((device) => device.id === norm);
+  }, []);
+
   const add = useCallback<DeviceStore["add"]>(
     (input) => {
       const id = normaliseId(input.id);
-      if (latest.current.some((device) => device.id === id)) {
-        throw new Error(`Устройство ${id} уже есть`);
+      const existing = latest.current.find((device) => device.id === id);
+      if (existing) {
+        return existing;
       }
       const origin = input.origin ?? "manual";
       const record: DeviceRecord = {
@@ -135,7 +150,7 @@ export function useDeviceStore(): DeviceStore {
   const suggestId = useCallback(() => nextDeviceId(latest.current), []);
 
   return useMemo(
-    () => ({ records, hydrated, add, update, remove, clearAll, suggestId }),
-    [records, hydrated, add, update, remove, clearAll, suggestId],
+    () => ({ records, hydrated, add, update, remove, clearAll, suggestId, has, get }),
+    [records, hydrated, add, update, remove, clearAll, suggestId, has, get],
   );
 }

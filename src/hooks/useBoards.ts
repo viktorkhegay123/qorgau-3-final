@@ -157,11 +157,12 @@ export function useBoards(options: BoardsOptions): BoardsResult {
   }, []);
 
   const routeFor = useCallback((boardId: string): string => {
-    const remembered = bindings.current[boardId];
+    const norm = boardId.trim().toUpperCase();
+    const remembered = bindings.current[norm] ?? bindings.current[boardId];
     if (remembered && opts.current.hasDevice(remembered)) return remembered;
 
-    const deviceId = opts.current.resolveDevice(boardId);
-    bindings.current = { ...bindings.current, [boardId]: deviceId };
+    const deviceId = opts.current.resolveDevice(norm);
+    bindings.current = { ...bindings.current, [norm]: deviceId, [boardId]: deviceId };
     saveBindings(bindings.current);
     return deviceId;
   }, []);
@@ -200,9 +201,11 @@ export function useBoards(options: BoardsOptions): BoardsResult {
       flush();
 
       const identify = (boardId: string | null) => {
-        if (!boardId || slot.board.boardId === boardId) return;
-        slot.board.boardId = boardId;
-        slot.board.deviceId = routeFor(boardId);
+        if (!boardId) return;
+        const norm = boardId.trim().toUpperCase();
+        if (slot.board.boardId === norm && slot.board.deviceId) return;
+        slot.board.boardId = norm;
+        slot.board.deviceId = routeFor(norm);
         flush();
       };
 
@@ -230,9 +233,10 @@ export function useBoards(options: BoardsOptions): BoardsResult {
 
         let target = slot.board.deviceId ?? opts.current.fallbackDeviceId;
         if (!target) {
-          const defaultBoardId = frame.boardId ?? `QRG-${slot.board.key.replace(/\D/g, "") || "001"}`;
-          target = opts.current.resolveDevice(defaultBoardId);
+          const defaultBoardId = frame.boardId ?? slot.board.boardId ?? "QRG-001";
+          target = routeFor(defaultBoardId);
           slot.board.deviceId = target;
+          slot.board.boardId = defaultBoardId;
         }
         opts.current.publish(target, "esp32", frame.features, {
           battery: frame.battery,
@@ -348,9 +352,11 @@ export function useBoards(options: BoardsOptions): BoardsResult {
         slot.handle = null;
         try {
           const identify = (boardId: string | null) => {
-            if (!boardId || slot.board.boardId === boardId) return;
-            slot.board.boardId = boardId;
-            slot.board.deviceId = routeFor(boardId);
+            if (!boardId) return;
+            const norm = boardId.trim().toUpperCase();
+            if (slot.board.boardId === norm && slot.board.deviceId) return;
+            slot.board.boardId = norm;
+            slot.board.deviceId = routeFor(norm);
             flush();
           };
 
@@ -378,9 +384,10 @@ export function useBoards(options: BoardsOptions): BoardsResult {
 
             let target = slot.board.deviceId ?? opts.current.fallbackDeviceId;
             if (!target) {
-              const defaultBoardId = frame.boardId ?? `QRG-${slot.board.key.replace(/\D/g, "") || "001"}`;
-              target = opts.current.resolveDevice(defaultBoardId);
+              const defaultBoardId = frame.boardId ?? slot.board.boardId ?? "QRG-001";
+              target = routeFor(defaultBoardId);
               slot.board.deviceId = target;
+              slot.board.boardId = defaultBoardId;
             }
             opts.current.publish(target, "esp32", frame.features, {
               battery: frame.battery,

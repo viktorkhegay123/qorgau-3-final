@@ -154,11 +154,13 @@ export function isLegacyFakeDevice(record: {
     if (matchesCoord) return true;
   }
 
-  // 5. Legacy mock IDs:
+  // 5. Rogue spawned IDs:
+  // - Single/double digit IDs from slotCounter (e.g. QRG-1, QRG-2, ... QRG-27)
   // - Explicit mock IDs (QRG-0597, QRG-0726)
   // - IDs with 4+ digits starting with 0 (e.g. QRG-0597, QRG-0726 from zero-padded mock generators)
-  // - Random large numeric mock IDs (e.g. QRG-2065852773)
+  // - Random large numeric mock IDs from raw LoRa decoding (e.g. QRG-2065852773)
   if (
+    /^QRG-[1-9]\d?$/i.test(id) ||
     id === "QRG-0597" ||
     id === "QRG-0726" ||
     /^QRG-0\d{3,}$/i.test(id) ||
@@ -167,7 +169,23 @@ export function isLegacyFakeDevice(record: {
     return true;
   }
 
-  // 6. Legacy seeded default records (had QRG-001..QRG-006 and createdAt === 0 or missing)
+  // 6. Rogue spawned duplicate board devices at park center:
+  // Auto-created devices with origin === "board" and default auto-name "Датчик QRG-..."
+  // at PARK_CENTER where id !== "QRG-001" (e.g. QRG-002..QRG-027 duplicate spawns)
+  if (
+    record.origin === "board" &&
+    id !== "QRG-001" &&
+    /^QRG-\d+$/i.test(id) &&
+    typeof record.lat === "number" &&
+    typeof record.lng === "number" &&
+    Math.abs(record.lat - PARK_CENTER.lat) < 0.001 &&
+    Math.abs(record.lng - PARK_CENTER.lng) < 0.001 &&
+    (rawName === `Датчик ${id}` || rawName === id || !rawName)
+  ) {
+    return true;
+  }
+
+  // 7. Legacy seeded default records (had QRG-001..QRG-006 and createdAt === 0 or missing)
   if (
     LEGACY_FAKE_IDS.has(id) &&
     record.createdAt !== undefined &&

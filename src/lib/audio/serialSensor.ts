@@ -145,10 +145,10 @@ export interface SerialOptions {
 export async function openPort(port: SerialPortLike, options: SerialOptions): Promise<SerialHandle> {
   await port.open({ baudRate: options.baudRate ?? 115200 });
 
-  // Assert DTR and RTS so ESP32-S3 native USB CDC activates transmission
+  // Assert DTR so ESP32-S3 native USB CDC activates transmission, but keep RTS low so auto-reset transistor circuit is not triggered
   try {
     if (typeof port.setSignals === "function") {
-      await port.setSignals({ dataTerminalReady: true, requestToSend: true });
+      await port.setSignals({ dataTerminalReady: true, requestToSend: false });
     }
   } catch {
     // Some drivers/platforms do not support setSignals, ignore.
@@ -214,12 +214,6 @@ export async function openPort(port: SerialPortLike, options: SerialOptions): Pr
           if (line.length > 0) handleLine(line, options);
         }
 
-        // Direct 12-byte binary packet check if binary framing is used
-        if (value.length === 12) {
-          const lora = parseLoraPacket(value);
-          if (lora) options.onFrame(loraPacketToBoardFrame(lora));
-        }
-
         // A board stuck mid-line must not grow the buffer without bound.
         if (buffer.length > 8192) buffer = "";
       }
@@ -260,24 +254,27 @@ function idOf(packet: Record<string, unknown>): string | null {
 }
 
 function handleLine(line: string, options: SerialOptions): void {
-  // Check for non-JSON LoRa line (e.g. hex string or LORA: prefix)
+  // Check for non-JSON LoRa line (only with explicit prefix or 24-char hex string)
   if (!line.startsWith("{")) {
-    const lora = parseLoraPacket(line);
-    if (lora) {
-      options.onFrame(loraPacketToBoardFrame(lora));
-      return;
+    const trimmed = line.trim();
+    if (
+      trimmed.startsWith("LORA:") ||
+      trimmed.startsWith("+RCV=") ||
+      /^(?:0x)?[0-9a-fA-F]{24}$/i.test(trimmed)
+    ) {
+      const lora = parseLoraPacket(trimmed);
+      if (lora) {
+        options.onFrame(loraPacketToBoardFrame(lora));
+      }
     }
+    return;
   }
 
   let packet: Record<string, unknown>;
   try {
     packet = JSON.parse(line) as Record<string, unknown>;
   } catch {
-    // If not valid JSON, check if it is a LoRa hex packet
-    const lora = parseLoraPacket(line);
-    if (lora) {
-      options.onFrame(loraPacketToBoardFrame(lora));
-    }
+    // Malformed JSON line — ignore instead of wrongly passing to LoRa parser
     return;
   }
 

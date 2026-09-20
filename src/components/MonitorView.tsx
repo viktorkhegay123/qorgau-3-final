@@ -19,7 +19,7 @@ import { useDeviceStore } from "@/hooks/useDeviceStore";
 import { useDevices } from "@/hooks/useDevices";
 import { useNow } from "@/hooks/useNow";
 import { useReadings } from "@/hooks/useReadings";
-import { PARK_CENTER } from "@/lib/devices/store";
+import { PARK_CENTER, normaliseId } from "@/lib/devices/store";
 import { distanceMeters } from "@/lib/geo";
 import { plural } from "@/lib/time";
 import type { Device, DeviceFilter, SoundEvent } from "@/lib/types";
@@ -111,10 +111,11 @@ export function MonitorView() {
   // the user then drags it to where the trap actually stands.
   const resolveDevice = useCallback(
     (boardId: string): string => {
-      if (store.records.some((record) => record.id === boardId)) return boardId;
+      const id = normaliseId(boardId);
+      if (store.has(id)) return id;
       const record = store.add({
-        id: boardId,
-        name: `Датчик ${boardId}`,
+        id,
+        name: `Датчик ${id}`,
         lat: PARK_CENTER.lat,
         lng: PARK_CENTER.lng,
         origin: "board",
@@ -129,8 +130,8 @@ export function MonitorView() {
   );
 
   const hasDevice = useCallback(
-    (id: string) => store.records.some((record) => record.id === id),
-    [store.records],
+    (id: string) => store.has(id),
+    [store],
   );
 
   // GPS moves a device only when it is set to follow, and only by a real

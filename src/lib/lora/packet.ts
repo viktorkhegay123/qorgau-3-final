@@ -120,11 +120,12 @@ export function parseLoraPacket(input: Uint8Array | ArrayBuffer | string): LoraP
 
   if (typeof input === "string") {
     let hex = input.trim();
+    const hasPrefix = hex.startsWith("LORA:") || hex.startsWith("+RCV=");
     if (hex.startsWith("LORA:")) hex = hex.slice(5).trim();
     if (hex.startsWith("+RCV=")) {
       // Некоторые LoRa модули шлют "+RCV=10,12,0102...,-45,12"
       const parts = hex.slice(5).split(",");
-      if (parts.length >= 3 && parts[2]) hex = parts[2];
+      if (parts.length >= 3 && parts[2]) hex = parts[2].trim();
     }
     if (hex.startsWith("0x") || hex.startsWith("0X")) hex = hex.slice(2);
 
@@ -134,8 +135,8 @@ export function parseLoraPacket(input: Uint8Array | ArrayBuffer | string): LoraP
       for (let i = 0; i < 12; i += 1) {
         bytes[i] = parseInt(hex.substr(i * 2, 2), 16);
       }
-    } else {
-      // Проверяем base64 (16 символов для 12 байт)
+    } else if (hasPrefix && /^[A-Za-z0-9+/]{16}={0,2}$/.test(hex)) {
+      // Base64 (16 символов для 12 байт) проверяем только при наличии явного префикса LORA: или +RCV=
       try {
         const binStr = typeof atob === "function" ? atob(hex) : Buffer.from(hex, "base64").toString("binary");
         if (binStr.length === 12) {
@@ -147,6 +148,8 @@ export function parseLoraPacket(input: Uint8Array | ArrayBuffer | string): LoraP
       } catch {
         return null;
       }
+    } else {
+      return null;
     }
   } else if (input instanceof ArrayBuffer) {
     if (input.byteLength !== 12) return null;
@@ -159,9 +162,11 @@ export function parseLoraPacket(input: Uint8Array | ArrayBuffer | string): LoraP
   }
 
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-  const { id: nodeId, raw: rawNodeId } = decodeNodeId(view);
-
   const eventCode = view.getUint8(4);
+  // Код события должен быть валидным (0..7)
+  if (eventCode > 7) return null;
+
+  const { id: nodeId, raw: rawNodeId } = decodeNodeId(view);
   const sound: SoundClass = EVENT_CODE_TO_SOUND[eventCode] ?? "other";
   const confidence = Math.max(0, Math.min(100, view.getUint8(5)));
   const battery = Math.max(0, Math.min(100, view.getUint8(6)));

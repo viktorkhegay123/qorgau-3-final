@@ -266,4 +266,36 @@ assert.equal(loadedFourDigit?.length, 1);
 assert.equal(loadedFourDigit[0].id, "QRG-1000");
 console.log("  ✓ Legitimate QRG-1000 preserved, mock QRG-0597 and QRG-2065852773 purged");
 
+// --- TEST 14: Purging Rogue Spawned Devices (QRG-1..QRG-27) while Preserving Authentic QRG-001 ---
+console.log("\nTest 14: Purging Rogue Spawned Devices (QRG-1..QRG-27) while Preserving Authentic QRG-001");
+mockStorage.clear();
+const rogueSpawnDump = [
+  { id: "QRG-001", name: "Датчик QRG-001", lat: 43.11, lng: 76.98, createdAt: Date.now(), origin: "board", followGps: true },
+  { id: "QRG-1", name: "Датчик QRG-1", lat: 43.11, lng: 76.98, createdAt: Date.now(), origin: "board", followGps: false },
+  { id: "QRG-2", name: "Датчик QRG-2", lat: 43.11, lng: 76.98, createdAt: Date.now(), origin: "board", followGps: false },
+  { id: "QRG-27", name: "Датчик QRG-27", lat: 43.11, lng: 76.98, createdAt: Date.now(), origin: "board", followGps: false },
+];
+saveDevices(rogueSpawnDump);
+const loadedRoguePurge = loadDevices();
+assert.equal(loadedRoguePurge?.length, 1);
+assert.equal(loadedRoguePurge[0].id, "QRG-001");
+console.log("  ✓ Rogue slot-counter devices QRG-1, QRG-2, QRG-27 purged, authentic QRG-001 preserved");
+
+// --- TEST 15: Purging Rogue Duplicate Board Spawns (QRG-002..QRG-027) while Preserving User Devices ---
+console.log("\nTest 15: Purging Rogue Duplicate Board Spawns (QRG-002..QRG-027) while Preserving User Devices");
+mockStorage.clear();
+const duplicateBoardDump = [
+  { id: "QRG-001", name: "Датчик QRG-001", lat: 43.11, lng: 76.98, createdAt: Date.now(), origin: "board", followGps: true },
+  { id: "QRG-002", name: "Датчик QRG-002", lat: 43.11, lng: 76.98, createdAt: Date.now(), origin: "board", followGps: false },
+  { id: "QRG-027", name: "Датчик QRG-027", lat: 43.11, lng: 76.98, createdAt: Date.now(), origin: "board", followGps: false },
+  { id: "USER-DEV", name: "Пост Рейнджеров", lat: 43.15, lng: 77.01, createdAt: Date.now(), origin: "manual", followGps: false },
+];
+saveDevices(duplicateBoardDump);
+const loadedDuplicatePurge = loadDevices();
+assert.equal(loadedDuplicatePurge?.length, 2);
+assert.equal(loadedDuplicatePurge[0].id, "QRG-001");
+assert.equal(loadedDuplicatePurge[1].id, "USER-DEV");
+console.log("  ✓ Rogue duplicate board devices QRG-002 and QRG-027 purged, authentic QRG-001 and USER-DEV preserved");
+
 console.log("\nALL TESTS PASSED SUCCESSFULLY! ✓");
+
