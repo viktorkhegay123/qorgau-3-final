@@ -32,8 +32,6 @@ export interface DeviceStore {
   clearAll: () => void;
   /** The next free QRG-NNN. */
   suggestId: () => string;
-  /** Puts the six built-in places back. Only offered when the roster is empty. */
-  restoreDefaults: () => void;
 }
 
 /**
@@ -136,12 +134,8 @@ export function useDeviceStore(): DeviceStore {
 
   const suggestId = useCallback(() => nextDeviceId(latest.current), []);
 
-  const restoreDefaults = useCallback(() => {
-    // No-op: fake default devices removed
-  }, []);
-
   return useMemo(
-    () => ({ records, hydrated, add, update, remove, clearAll, suggestId, restoreDefaults }),
-    [records, hydrated, add, update, remove, clearAll, suggestId, restoreDefaults],
+    () => ({ records, hydrated, add, update, remove, clearAll, suggestId }),
+    [records, hydrated, add, update, remove, clearAll, suggestId],
   );
 }

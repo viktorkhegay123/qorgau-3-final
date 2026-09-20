@@ -234,4 +234,36 @@ const { DEFAULT_DEVICES } = storeModule;
 assert.equal(DEFAULT_DEVICES.length, 0);
 console.log("  ✓ DEFAULT_DEVICES has 0 static / fake devices");
 
+// --- TEST 12: Preserving 6+ Legitimate Devices Across Reloads ---
+console.log("\nTest 12: Preserving 6+ Legitimate Devices Across Reloads");
+mockStorage.clear();
+const sixDevices = [
+  { id: "POST-1", name: "Пост 1", lat: 43.11, lng: 76.98, createdAt: 1, origin: "manual", followGps: false },
+  { id: "POST-2", name: "Пост 2", lat: 43.12, lng: 76.99, createdAt: 2, origin: "manual", followGps: false },
+  { id: "POST-3", name: "Пост 3", lat: 43.13, lng: 77.00, createdAt: 3, origin: "manual", followGps: false },
+  { id: "POST-4", name: "Пост 4", lat: 43.14, lng: 77.01, createdAt: 4, origin: "manual", followGps: false },
+  { id: "POST-5", name: "Пост 5", lat: 43.15, lng: 77.02, createdAt: 5, origin: "manual", followGps: false },
+  { id: "POST-6", name: "Пост 6", lat: 43.16, lng: 77.03, createdAt: 6, origin: "manual", followGps: false },
+];
+saveDevices(sixDevices);
+const loadedSix = loadDevices();
+assert.equal(loadedSix?.length, 6);
+assert.equal(loadedSix[0].id, "POST-1");
+assert.equal(loadedSix[5].id, "POST-6");
+console.log("  ✓ 6+ legitimate devices are safely preserved across reload without being wiped");
+
+// --- TEST 13: Preserving Legitimate 4-digit Sequential IDs (e.g. QRG-1000) while Purging Mocks ---
+console.log("\nTest 13: Preserving Legitimate 4-digit Sequential IDs (e.g. QRG-1000) while Purging Mocks");
+mockStorage.clear();
+const fourDigitTest = [
+  { id: "QRG-1000", name: "Пост 1000", lat: 43.11, lng: 76.98, createdAt: Date.now(), origin: "manual", followGps: false },
+  { id: "QRG-0597", name: "Датчик QRG-0597", lat: 43.12, lng: 76.99, createdAt: Date.now(), origin: "board", followGps: false },
+  { id: "QRG-2065852773", name: "Mock sensor", lat: 43.13, lng: 77.00, createdAt: Date.now(), origin: "board", followGps: false },
+];
+saveDevices(fourDigitTest);
+const loadedFourDigit = loadDevices();
+assert.equal(loadedFourDigit?.length, 1);
+assert.equal(loadedFourDigit[0].id, "QRG-1000");
+console.log("  ✓ Legitimate QRG-1000 preserved, mock QRG-0597 and QRG-2065852773 purged");
+
 console.log("\nALL TESTS PASSED SUCCESSFULLY! ✓");

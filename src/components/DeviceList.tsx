@@ -23,7 +23,6 @@ interface DeviceListProps {
   onSelect: (device: Device) => void;
   onAdd: () => void;
   onClearAll?: () => void;
-  onRestoreDefaults?: () => void;
   now: number;
   loading: boolean;
 }
