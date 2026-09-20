@@ -87,7 +87,7 @@ export function loadSummaries(): SummaryMap {
   const out: SummaryMap = {};
   for (const [deviceId, value] of Object.entries(raw as Record<string, unknown>)) {
     if (!value || typeof value !== "object") continue;
-    if (deviceId === "CAM-001" || /^QRG-\d{4,}$/i.test(deviceId)) continue;
+    if (deviceId === "CAM-001" || deviceId === "MIC-001" || isLegacyFakeDevice({ id: deviceId })) continue;
     const o = value as Record<string, unknown>;
     const classification = toClassification(o.classification);
     const at = Number(o.at);

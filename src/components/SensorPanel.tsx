@@ -58,8 +58,6 @@ interface SensorPanelProps {
   onSelectDevice: (id: string) => void;
   /** Tells the parent whether the microphone is on, for the header pill. */
   onMicChange: (on: boolean) => void;
-  /** Auto-creates or returns a device id for laptop microphone/playback when none selected */
-  onEnsureDevice?: () => string;
   sensitivity?: SensitivityMode;
   onSensitivityChange?: (mode: SensitivityMode) => void;
 }
@@ -227,7 +225,6 @@ export function SensorPanel({
   onCameraPerson,
   onSelectDevice,
   onMicChange,
-  onEnsureDevice,
   sensitivity = "room",
   onSensitivityChange,
 }: SensorPanelProps) {
@@ -367,11 +364,16 @@ export function SensorPanel({
       stopMic();
       return;
     }
+    if (devices.length === 0) {
+      setError("Сначала добавьте устройство на карте, нажав кнопку «+» или «Добавить устройство».");
+      return;
+    }
+    const targetId = sensorDeviceId || devices[0]?.id;
+    if (!targetId) {
+      setError("Выберите устройство для передачи звука микрофона.");
+      return;
+    }
     try {
-      let targetId = sensorDeviceId;
-      if (!targetId || !devices.some((d) => d.id === targetId)) {
-        if (onEnsureDevice) targetId = onEnsureDevice();
-      }
       micRef.current = await startMicrophone(
         targetId,
         (features) => {
@@ -388,7 +390,7 @@ export function SensorPanel({
           : `Микрофон не открылся: ${err instanceof Error ? err.message : String(err)}`,
       );
     }
-  }, [sensorDeviceId, devices, onEnsureDevice, stopMic, publish, handleAudioPcm, micOn, sensitivity]);
+  }, [sensorDeviceId, devices, stopMic, publish, handleAudioPcm, micOn, sensitivity]);
 
   const connectBoard = useCallback(async () => {
     setError(null);
@@ -409,12 +411,17 @@ export function SensorPanel({
     async (sample: SampleFile) => {
       setError(null);
       sampleRef.current?.stop();
+      if (devices.length === 0) {
+        setError("Сначала добавьте устройство на карте, нажав кнопку «+» или «Добавить устройство».");
+        return;
+      }
+      const targetId = sensorDeviceId || devices[0]?.id;
+      if (!targetId) {
+        setError("Выберите устройство для воспроизведения аудио.");
+        return;
+      }
       setPlaying(sample.file);
       try {
-        let targetId = sensorDeviceId;
-        if (!targetId || !devices.some((d) => d.id === targetId)) {
-          if (onEnsureDevice) targetId = onEnsureDevice();
-        }
         const handle = await playSample(
           withBasePath(`/audio/${encodeURIComponent(sample.file)}`),
           targetId,
@@ -433,7 +440,7 @@ export function SensorPanel({
         setPlaying((current) => (current === sample.file ? null : current));
       }
     },
-    [sensorDeviceId, devices, onEnsureDevice, publish, handleAudioPcm],
+    [sensorDeviceId, devices, publish, handleAudioPcm],
   );
 
   const live = target?.live ?? null;
@@ -540,7 +547,7 @@ export function SensorPanel({
               disabled={devices.length === 0}
               className={`${selectClass} mb-2`}
             >
-              {devices.length === 0 && <option value="">будет создано автоматически</option>}
+              {devices.length === 0 && <option value="">сначала добавьте устройство на карте</option>}
               {devices.map((device) => (
                 <option key={device.id} value={device.id}>
                   {device.name}
@@ -622,7 +629,8 @@ export function SensorPanel({
             <button
               type="button"
               onClick={() => void toggleMic()}
-              disabled={connecting}
+              disabled={connecting || devices.length === 0}
+              title={devices.length === 0 ? "Сначала добавьте устройство на карте" : undefined}
               className={`${buttonClass} w-full ${
                 micOn ? "bg-accent text-white" : "bg-raised text-ink hover:bg-raised/70"
               }`}
@@ -744,7 +752,8 @@ export function SensorPanel({
                     key={sample.file}
                     type="button"
                     onClick={() => void playFile(sample)}
-                    disabled={playing !== null}
+                    disabled={playing !== null || devices.length === 0}
+                    title={devices.length === 0 ? "Сначала добавьте устройство на карте" : undefined}
                     className={`rounded-full px-3 py-1.5 text-[12px] font-medium transition-all duration-300 ease-apple active:scale-95 disabled:opacity-40 ${
                       playing === sample.file
                         ? "bg-accent text-canvas"

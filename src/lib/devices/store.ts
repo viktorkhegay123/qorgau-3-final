@@ -30,6 +30,7 @@ export const LEGACY_FAKE_NAMES = new Set([
   "Проходное ущелье",
   "Камера наблюдения (пост 1)",
   "Камера наблюдения",
+  "Микрофон ноутбука",
 ]);
 
 export const LEGACY_FAKE_IDS = new Set([
@@ -40,6 +41,7 @@ export const LEGACY_FAKE_IDS = new Set([
   "QRG-005",
   "QRG-006",
   "CAM-001",
+  "MIC-001",
 ]);
 
 export const LEGACY_FAKE_COORDS = [
@@ -101,8 +103,10 @@ export function isLegacyFakeDevice(record: {
   const nameNorm = nameLower.replace(/[\s\-_,.]+/g, " ").trim();
   const id = typeof record.id === "string" ? normaliseId(record.id) : "";
 
-  // 1. Mock camera device CAM-001 is always fake
-  if (id === "CAM-001") return true;
+  // 1. Mock camera and auto-generated laptop mic devices
+  if (id === "CAM-001" || id.startsWith("CAM-") || id === "MIC-001" || id.startsWith("MIC-")) {
+    return true;
+  }
 
   // 2. Direct name match (exact, lowercased, or normalized) with known fake places
   if (rawName && LEGACY_FAKE_NAMES.has(rawName)) return true;
@@ -115,7 +119,7 @@ export function isLegacyFakeDevice(record: {
     }
   }
 
-  // 3. Substrings of known mock places
+  // 3. Substrings of known mock places and fake names
   if (rawName) {
     const fakeKeywords = [
       "большое алматинское",
@@ -129,6 +133,7 @@ export function isLegacyFakeDevice(record: {
       "проходное ущелье",
       "проходное",
       "камера наблюдения",
+      "микрофон ноутбука",
       "гордонбек",
       "кордонбек",
     ];

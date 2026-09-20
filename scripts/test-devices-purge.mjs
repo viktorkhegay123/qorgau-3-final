@@ -215,4 +215,23 @@ assert.equal(afterMockDumpPurge?.length, 1);
 assert.equal(afterMockDumpPurge[0].id, "VALID-1");
 console.log("  ✓ Mock devices QRG-0597 and QRG-0726 purged cleanly, real device VALID-1 preserved");
 
+// --- TEST 10: Purging MIC-001 and Laptop Microphone Mock Devices ---
+console.log("\nTest 10: Purging MIC-001 and Laptop Microphone Mock Devices");
+mockStorage.clear();
+const micDump = [
+  { id: "MIC-001", name: "Микрофон ноутбука", lat: 43.11, lng: 76.98, createdAt: Date.now(), origin: "manual" },
+  { id: "QRG-001", name: "Реальный пост", lat: 43.25, lng: 76.85, createdAt: Date.now(), origin: "manual" },
+];
+saveDevices(micDump);
+const afterMicPurge = loadDevices();
+assert.equal(afterMicPurge?.length, 1);
+assert.equal(afterMicPurge[0].id, "QRG-001");
+console.log("  ✓ MIC-001 and fake microphone devices purged cleanly, real device preserved");
+
+// --- TEST 11: Initial Devices List is Strictly Empty ---
+console.log("\nTest 11: Initial Devices List is Strictly Empty");
+const { DEFAULT_DEVICES } = storeModule;
+assert.equal(DEFAULT_DEVICES.length, 0);
+console.log("  ✓ DEFAULT_DEVICES has 0 static / fake devices");
+
 console.log("\nALL TESTS PASSED SUCCESSFULLY! ✓");

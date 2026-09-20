@@ -106,44 +106,26 @@ export function MonitorView() {
     return center ? { lat: center.lat, lng: center.lng } : PARK_CENTER;
   }, []);
 
-  const ensureDevice = useCallback((): string => {
-    if (store.records.length > 0) {
-      const current = store.records.find((r) => r.id === sensorDeviceId) ?? store.records[0];
-      if (current) return current.id;
-    }
-    const at = viewCenter();
-    const record = store.add({
-      id: "MIC-001",
-      name: "Микрофон ноутбука",
-      lat: at.lat,
-      lng: at.lng,
-      origin: "manual",
-    });
-    setSensorDeviceId(record.id);
-    return record.id;
-  }, [store, sensorDeviceId, viewCenter]);
-
   // A board that introduces itself with an id nobody has heard of becomes a
   // device on the spot. That is the whole "plug it in and it appears" flow:
   // the user then drags it to where the trap actually stands.
   const resolveDevice = useCallback(
     (boardId: string): string => {
       if (store.records.some((record) => record.id === boardId)) return boardId;
-      const at = viewCenter();
       const record = store.add({
         id: boardId,
         name: `Датчик ${boardId}`,
-        lat: at.lat,
-        lng: at.lng,
+        lat: PARK_CENTER.lat,
+        lng: PARK_CENTER.lng,
         origin: "board",
       });
       setNotice({
         title: `Новая плата: ${record.id}`,
-        text: "Она появилась в центре карты. Как только её GPS поймает спутники, она сама встанет на место; без GPS откройте её и нажмите «Переставить».",
+        text: "Она добавлена в систему. Как только её GPS поймает спутники, она сама встанет на место; без GPS откройте её и нажмите «Переставить».",
       });
       return record.id;
     },
-    [store, viewCenter],
+    [store],
   );
 
   const hasDevice = useCallback(
@@ -436,7 +418,6 @@ export function MonitorView() {
               onCameraPerson={(score) => sensorDeviceId && logCamera(sensorDeviceId, score)}
               onSelectDevice={selectById}
               onMicChange={setMicOn}
-              onEnsureDevice={ensureDevice}
               sensitivity={sensitivity}
               onSensitivityChange={setSensitivity}
             />
