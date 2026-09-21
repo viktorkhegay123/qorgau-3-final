@@ -49,6 +49,9 @@ export interface LoraPacket {
   battery: number;
   flags: number;
   sequence: number;
+  danger: boolean;
+  gpsFix: boolean;
+  camSnap: boolean;
 }
 
 /**
@@ -182,6 +185,9 @@ export function parseLoraPacket(input: Uint8Array | ArrayBuffer | string): LoraP
     battery,
     flags,
     sequence,
+    danger: (flags & 0x01) !== 0,
+    gpsFix: (flags & 0x02) !== 0,
+    camSnap: (flags & 0x04) !== 0,
   };
 }
 

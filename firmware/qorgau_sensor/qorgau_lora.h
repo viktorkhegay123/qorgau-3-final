@@ -110,11 +110,12 @@ public:
       return false;
     }
 
-    // Вход в режим Sleep для включения бита LoRa (LongRangeMode)
-    setOpMode(SX1278_MODE_SLEEP);
-    delay(10);
+    // Вход в режим Sleep в режиме FSK/OOK (bit 7 = 0)
+    writeRegister(SX1278_REG_OP_MODE, SX1278_MODE_SLEEP);
+    delay(15);
+    // Переключение в режим LoRa Sleep (bit 7 = 1)
     writeRegister(SX1278_REG_OP_MODE, SX1278_MODE_LONG_RANGE_MODE | SX1278_MODE_SLEEP);
-    delay(10);
+    delay(15);
 
     // Перевод в режим ожидания (Standby)
     setOpMode(SX1278_MODE_STDBY);
@@ -144,6 +145,9 @@ public:
 
     // Настройка выходной мощности (+17 дБм через PA_BOOST)
     writeRegister(SX1278_REG_PA_CONFIG, 0x80 | 0x0F); // PA_BOOST, MaxPower
+
+    // Маппинг DIO0 на TxDone/RxDone
+    writeRegister(SX1278_REG_DIO_MAPPING_1, 0x00);
 
     // Очистка всех флагов IRQ
     writeRegister(SX1278_REG_IRQ_FLAGS, 0xFF);
@@ -180,10 +184,10 @@ public:
     // Включение режима передачи (TX)
     setOpMode(SX1278_MODE_TX);
 
-    // Ожидание завершения передачи (TxDone)
+    // Ожидание завершения передачи (TxDone, таймаут 1000 мс для любых SF)
     uint32_t startMs = millis();
     bool txDone = false;
-    while (millis() - startMs < 300) {
+    while (millis() - startMs < 1000) {
       if ((readRegister(SX1278_REG_IRQ_FLAGS) & SX1278_IRQ_TX_DONE_MASK) != 0) {
         txDone = true;
         break;
@@ -259,7 +263,7 @@ public:
     return sendRaw(packet, sizeof(packet));
   }
 
-  void setFrequency(long freqHz) {
+  void setFrequency(uint32_t freqHz) {
     _frequencyHz = freqHz;
     uint64_t frf = ((uint64_t)freqHz << 19) / 32000000;
     writeRegister(SX1278_REG_FRF_MSB, (uint8_t)(frf >> 16));
@@ -269,7 +273,7 @@ public:
 
 private:
   int _sck, _miso, _mosi, _nss, _rst, _dio0;
-  long _frequencyHz;
+  uint32_t _frequencyHz;
   uint32_t _txSeq;
   bool _ready;
   uint32_t _lastTxMs;
@@ -300,15 +304,14 @@ private:
 
     // Если ровно 4 символа ASCII (напр. "Q001")
     if (strlen(idStr) == 4) {
-      for (int i = 0; i < 4; i++) dest[i] = (uint8_t)idStr[i];
+      for (int i = 0; i < 4; i++) dest[i] = (uint8_t)toupper((unsigned char)idStr[i]);
       return;
     }
 
-    // Иначе FNV-1a хэш в 32 бита
-    uint32_t h = 2166136261u;
+    // Иначе DJB31 хэш в 32 бита (полная совместимость с encodeNodeId в TS)
+    uint32_t h = 0;
     while (*idStr) {
-      h ^= (uint8_t)(*idStr++);
-      h *= 16777619u;
+      h = (uint32_t)((h * 31) + (uint8_t)toupper((unsigned char)*idStr++));
     }
     dest[0] = (uint8_t)((h >> 24) & 0xFF);
     dest[1] = (uint8_t)((h >> 16) & 0xFF);
@@ -321,18 +324,22 @@ private:
   }
 
   uint8_t readRegister(uint8_t address) {
+    SPI.beginTransaction(SPISettings(2000000, MSBFIRST, SPI_MODE0));
     digitalWrite(_nss, LOW);
     SPI.transfer(address & 0x7F); // Чтение: MSB = 0
     uint8_t value = SPI.transfer(0x00);
     digitalWrite(_nss, HIGH);
+    SPI.endTransaction();
     return value;
   }
 
   void writeRegister(uint8_t address, uint8_t value) {
+    SPI.beginTransaction(SPISettings(2000000, MSBFIRST, SPI_MODE0));
     digitalWrite(_nss, LOW);
     SPI.transfer(address | 0x80); // Запись: MSB = 1
     SPI.transfer(value);
     digitalWrite(_nss, HIGH);
+    SPI.endTransaction();
   }
 };
 

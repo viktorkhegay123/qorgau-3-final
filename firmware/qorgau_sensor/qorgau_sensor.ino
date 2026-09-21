@@ -41,26 +41,34 @@
  * Микрофон работает только с ESP32-S3.
  *
  * ── Микрофон: INMP441 или ICS-43434 (одинаковая распиновка) ─────────
- *      VDD  → 3V3            SCK (BCLK) → GPIO14
- *      GND  → GND            WS  (LRCL) → GPIO15
- *      L/R  → GND            SD  (DOUT) → GPIO16
+ *      VDD  → 3V3            SCK (BCLK) → GPIO42 (Quad) / GPIO14 (Trio)
+ *      GND  → GND            WS  (LRCL) → GPIO41 (Quad) / GPIO15 (Trio)
+ *      L/R  → GND            SD  (DOUT) → GPIO2  (Quad) / GPIO16 (Trio)
+ *   В Quad-режиме (по умолчанию) пины GPIO 14, 15, 16 освобождены под шину
+ *   камеры OV7670, а микрофон подключен к GPIO 42, 41, 2.
  *   Ножка L/R выбирает, в каком из двух слотов I2S микрофон отдаёт данные.
  *   В каком именно — зависит и от микрофона, и от версии драйвера, и в
  *   интернете на этот счёт спорят. Поэтому плата читает ОБА слота и сама
  *   берёт тот, где есть сигнал; L/R можно посадить хоть на GND, хоть на 3V3.
  *   Оба микрофона — цифровые I2S MEMS с одним и тем же интерфейсом, подходит
- *   любой. Если подключить оба сразу на одну шину (SCK, WS, SD общие) с
- *   разным L/R — плата возьмёт тот, что громче в момент старта.
- *   Если у вас распаяно иначе — поменяйте три строки PIN_* ниже.
+ *   любой.
  *
  * ── GPS: любой UART-модуль с NMEA (NEO-6M, NEO-M8N, ATGM336H…) ──────
- *      VCC  → 3V3 (или 5V, если на модуле есть стабилизатор — обычно есть)
- *      GND  → GND
- *      TX   → GPIO18   (модуль ГОВОРИТ → плата слушает: это RX платы)
- *      RX   → GPIO17   (можно не подключать: мы модулю ничего не шлём)
- *   Скорость 9600 — заводская у всех перечисленных. Первый захват спутников
- *   под открытым небом занимает 1–5 минут; в помещении GPS не работает.
- *   Без GPS плата работает как раньше — просто не сообщает координаты.
+ *      VCC  → 5V (или 3V3)   TX → GPIO18 (RX1 платы: модуль говорит → плата слушает)
+ *      GND  → GND            RX → GPIO17 (TX1 платы, опционально)
+ *   Координаты автоматически кэшируются в NVS памяти; при потере спутников
+ *   под кронами деревьев плата сообщает последнюю достоверную точку.
+ *
+ * ── LoRa DRF1278F 433 МГц (Semtech SX1278 SPI): ─────────────────────
+ *      VCC  → 3V3 (НЕ 5V!)   SCK  → GPIO12      NSS/CS → GPIO10
+ *      GND  → GND            MISO → GPIO13      RESET  → GPIO9
+ *      ANT  → Антенна 433    MOSI → GPIO11      DIO0   → GPIO8
+ *
+ * ── Камера OV7670 (DVP 8-бит + SCCB): ────────────────────────────────
+ *      3V3  → 3V3            SIOC → GPIO39      D7..D4 → GPIO 7, 6, 5, 4
+ *      GND  → GND            SIOD → GPIO40      D3..D2 → GPIO 15, 16
+ *      XCLK → GPIO1 (10MHz)  PCLK → GPIO14      D1..D0 → GPIO 44, 43
+ *      VSYNC→ GPIO47         HREF → GPIO21      RESET  → 3V3, PWDN → GND
  *
  * ── Как загрузить ──────────────────────────────────────────────────
  *   Инструменты → Плата → ESP32 Arduino → «ESP32S3 Dev Module»
@@ -133,7 +141,7 @@
 #define ENABLE_CAMERA     1
 #define PIN_CAM_SIOC      39        // SCL (SCCB)
 #define PIN_CAM_SIOD      40        // SDA (SCCB)
-#define PIN_CAM_XCLK      38        // Master Clock
+#define PIN_CAM_XCLK      1         // Master Clock (LEDC 10 МГц, свободен от Flash/PSRAM/LED)
 #define PIN_CAM_PCLK      14        // Pixel Clock
 #define PIN_CAM_VSYNC     47        // Vertical Sync
 #define PIN_CAM_HREF      21        // Horizontal Reference
@@ -162,8 +170,8 @@
 #define GPS_SILENT_MS 5000      // сколько молчания считать «модуль не отвечает»
 
 // Батарея. -1 — плата на USB и заряд не измеряет (в JSON поля "bat" не будет).
-// Для автономной точки: делитель 1:1 (два одинаковых резистора) с плюса
-// Li-ion на любой ADC-пин, например GPIO1, и PIN_BATTERY 1.
+// В Quad-профиле (все 4 модуля) все GPIO заняты, GPIO 1 отдан под XCLK камеры.
+// При Trio-профиле (без камеры) PIN_BATTERY можно подключить к GPIO 1.
 #define PIN_BATTERY      -1
 #define BATTERY_DIVIDER  2.0f   // во сколько раз делитель уменьшает напряжение
 #define BATTERY_EMPTY_MV 3300
@@ -235,6 +243,12 @@ static int      gpsSats = 0;
 static float    gpsHdop = 0.0f, gpsAlt = 0.0f;
 static uint32_t gpsLastByteMs = 0;    // 0 — модуль не сказал ещё ни байта
 static uint32_t gpsLastReportMs = 0;
+
+// Кэшированные координаты GPS (хранятся в NVS и сохраняются при потере спутников в чаще)
+static double   cachedLat = 0.0, cachedLng = 0.0;
+static float    cachedAlt = 0.0f;
+static bool     hasCachedGps = false;
+static double   savedLat = 0.0, savedLng = 0.0;
 
 // LoRa DRF1278F и Камера OV7670
 #if ENABLE_LORA
@@ -681,6 +695,34 @@ static void saveDeviceId(const char *id) {
   strlcpy(deviceId, id, sizeof(deviceId));
 }
 
+static void loadCachedGps() {
+  prefs.begin("qorgau", true);
+  if (prefs.isKey("gps_lat") && prefs.isKey("gps_lng")) {
+    double lat = prefs.getDouble("gps_lat", 0.0);
+    double lng = prefs.getDouble("gps_lng", 0.0);
+    float  alt = prefs.getFloat("gps_alt", 0.0f);
+    if (lat != 0.0 && lng != 0.0) {
+      cachedLat = lat;
+      cachedLng = lng;
+      cachedAlt = alt;
+      savedLat = lat;
+      savedLng = lng;
+      hasCachedGps = true;
+    }
+  }
+  prefs.end();
+}
+
+static void saveCachedGps(double lat, double lng, float alt) {
+  prefs.begin("qorgau", false);
+  prefs.putDouble("gps_lat", lat);
+  prefs.putDouble("gps_lng", lng);
+  prefs.putFloat("gps_alt", alt);
+  prefs.end();
+  savedLat = lat;
+  savedLng = lng;
+}
+
 /** Так плата представляется: при старте и по запросу сайта. */
 static void printHello() {
   char loraSt[32] = "off";
@@ -708,7 +750,10 @@ static void handleCommand(const char *line) {
   if (strstr(line, "\"get\"") && strstr(line, "\"snapshot\"")) {
 #if ENABLE_CAMERA
     if (camera.isReady()) {
-      camera.captureSnapshot("manual_command", CLS_NAME[lastTop], lastConf);
+      bool ok = camera.captureSnapshot("manual_command", CLS_NAME[lastTop], lastConf);
+      if (!ok) {
+        Serial.println("{\"cam\":{\"snap\":false,\"reason\":\"rate_limited_or_busy\"}}");
+      }
     } else {
       Serial.printf("{\"cam\":{\"snap\":false,\"status\":\"%s\"}}\n", camera.getStatus());
     }
@@ -1203,6 +1248,32 @@ static void updateLed() {
 #endif
 }
 
+/**
+ * Преобразование внутреннего индекса класса классификатора (CLS_*)
+ * в стандартный LoRa Event Code Qorgau (соответствует EVENT_CODE_TO_SOUND в packet.ts):
+ *   0: "other"
+ *   1: "gunshot"
+ *   2: "chainsaw"
+ *   3: "vehicle"
+ *   4: "dog"
+ *   5: "voice"
+ *   6: "animal"
+ *   7: "nature"
+ */
+static inline uint8_t clsToLoraEvent(int cls) {
+  switch (cls) {
+    case CLS_GUNSHOT:  return 1;
+    case CLS_CHAINSAW: return 2;
+    case CLS_VEHICLE:  return 3;
+    case CLS_DOG:      return 4;
+    case CLS_VOICE:    return 5;
+    case CLS_ANIMAL:   return 6;
+    case CLS_NATURE:   return 7;
+    case CLS_OTHER:
+    default:           return 0;
+  }
+}
+
 // ──────────────────────────── GPS ─────────────────────────────────
 // NMEA разбираем сами: нужны два предложения, библиотека ради них лишняя.
 //   $GxRMC,время,A|V,ddmm.mmmm,N|S,dddmm.mmmm,E|W,скорость,курс,дата,...
@@ -1248,18 +1319,39 @@ static void handleNmea(char *line) {
     bool valid = f[2][0] == 'A';
     gpsFix = valid;
     if (valid) {
-      gpsLat = nmeaToDegrees(f[3], f[4][0]);
-      gpsLng = nmeaToDegrees(f[5], f[6][0]);
+      double lat = nmeaToDegrees(f[3], f[4][0]);
+      double lng = nmeaToDegrees(f[5], f[6][0]);
+      if (lat != 0.0 && lng != 0.0) {
+        gpsLat = lat;
+        gpsLng = lng;
+        cachedLat = lat;
+        cachedLng = lng;
+        hasCachedGps = true;
+        if (fabs(savedLat - cachedLat) > 0.0001 || fabs(savedLng - cachedLng) > 0.0001) {
+          saveCachedGps(cachedLat, cachedLng, cachedAlt);
+        }
+      }
     }
   } else if (gga && n >= 10) {
     gpsSats = atoi(f[7]);
     gpsHdop = atof(f[8]);
     gpsAlt  = atof(f[9]);
+    if (hasCachedGps) cachedAlt = gpsAlt;
     // GGA приходит чаще RMC у некоторых модулей; координаты берём и отсюда.
     if (atoi(f[6]) > 0) {
       gpsFix = true;
-      gpsLat = nmeaToDegrees(f[2], f[3][0]);
-      gpsLng = nmeaToDegrees(f[4], f[5][0]);
+      double lat = nmeaToDegrees(f[2], f[3][0]);
+      double lng = nmeaToDegrees(f[4], f[5][0]);
+      if (lat != 0.0 && lng != 0.0) {
+        gpsLat = lat;
+        gpsLng = lng;
+        cachedLat = lat;
+        cachedLng = lng;
+        hasCachedGps = true;
+        if (fabs(savedLat - cachedLat) > 0.0001 || fabs(savedLng - cachedLng) > 0.0001) {
+          saveCachedGps(cachedLat, cachedLng, cachedAlt);
+        }
+      }
     }
   }
 }
@@ -1294,12 +1386,22 @@ static void reportGps() {
 
   bool silent = gpsLastByteMs == 0 || now - gpsLastByteMs > GPS_SILENT_MS;
   if (silent) {
-    Serial.println("{\"gps\":{\"fix\":false,\"seen\":false}}");
+    if (hasCachedGps) {
+      Serial.printf("{\"gps\":{\"fix\":false,\"seen\":false,\"cached\":true,\"lat\":%.6f,\"lng\":%.6f,\"alt\":%.0f}}\n",
+                    cachedLat, cachedLng, cachedAlt);
+    } else {
+      Serial.println("{\"gps\":{\"fix\":false,\"seen\":false}}");
+    }
   } else if (gpsFix) {
     Serial.printf("{\"gps\":{\"fix\":true,\"lat\":%.6f,\"lng\":%.6f,\"sats\":%d,\"hdop\":%.1f,\"alt\":%.0f}}\n",
                   gpsLat, gpsLng, gpsSats, gpsHdop, gpsAlt);
   } else {
-    Serial.printf("{\"gps\":{\"fix\":false,\"sats\":%d}}\n", gpsSats);
+    if (hasCachedGps) {
+      Serial.printf("{\"gps\":{\"fix\":false,\"sats\":%d,\"cached\":true,\"lat\":%.6f,\"lng\":%.6f,\"alt\":%.0f}}\n",
+                    gpsSats, cachedLat, cachedLng, cachedAlt);
+    } else {
+      Serial.printf("{\"gps\":{\"fix\":false,\"sats\":%d}}\n", gpsSats);
+    }
   }
 #endif
 }
@@ -1322,6 +1424,7 @@ void setup() {
 
   setupTables();
   loadDeviceId();
+  loadCachedGps();
 #if PIN_BATTERY >= 0
   analogReadResolution(12);
 #endif
@@ -1438,9 +1541,10 @@ void loop() {
 #if ENABLE_LORA
     if (lora.isReady()) {
       char hexBuf[32];
-      bool sent = lora.sendQorgauAlert(deviceId, lastTop, lastConf,
+      bool gpsAvailable = gpsFix || hasCachedGps;
+      bool sent = lora.sendQorgauAlert(deviceId, clsToLoraEvent(lastTop), lastConf,
                                        batteryPct >= 0 ? batteryPct : 100,
-                                       true, gpsFix,
+                                       true, gpsAvailable,
 #if ENABLE_CAMERA
                                        camera.isReady(),
 #else
@@ -1466,9 +1570,10 @@ void loop() {
   if (lora.isReady() && millis() - lastLoraHeartbeatMs >= LORA_HEARTBEAT_MS) {
     lastLoraHeartbeatMs = millis();
     char hexBuf[32];
-    bool sent = lora.sendQorgauAlert(deviceId, lastTop, lastConf,
+    bool gpsAvailable = gpsFix || hasCachedGps;
+    bool sent = lora.sendQorgauAlert(deviceId, clsToLoraEvent(lastTop), lastConf,
                                      batteryPct >= 0 ? batteryPct : 100,
-                                     lastDanger, gpsFix, false, hexBuf);
+                                     lastDanger, gpsAvailable, false, hexBuf);
     if (sent) {
       Serial.printf("{\"lora\":{\"tx\":true,\"heartbeat\":true,\"seq\":%lu,\"event\":\"%s\",\"conf\":%d,\"hex\":\"%s\"}}\n",
                     (unsigned long)lora.getTxCount(), CLS_NAME[lastTop], lastConf, hexBuf);

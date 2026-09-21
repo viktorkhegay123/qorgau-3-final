@@ -9,6 +9,7 @@ import {
   openPort,
   requestPort,
   watchPorts,
+  type BoardCam,
   type BoardFrame,
   type BoardGps,
   type BoardHello,
@@ -35,6 +36,14 @@ export interface Board {
   mic: string | null;
   lora?: string | null;
   cam?: string | null;
+  camSnap?: {
+    seq: number;
+    bytes: number;
+    reason: string;
+    top: string;
+    conf: number;
+    at: number;
+  } | null;
   state: BoardState;
   error: string | null;
   frames: number;
@@ -73,6 +82,8 @@ export interface BoardsResult {
   bind: (key: string, deviceId: string) => void;
   /** Writes the bound device's id into the board's flash. */
   writeId: (key: string) => Promise<void>;
+  /** Requests a snapshot from the board's OV7670 camera. */
+  requestSnapshot: (key: string) => Promise<void>;
 }
 
 const BINDINGS_KEY = "qorgau.bindings.v1";
@@ -182,7 +193,7 @@ function createSlotHandlers(
 
   const onGps = (gps: BoardGps) => {
     slot.board.gps = gps;
-    if (gps.fix && gps.lat !== null && gps.lng !== null && slot.board.deviceId) {
+    if ((gps.fix || gps.cached) && gps.lat !== null && gps.lng !== null && slot.board.deviceId) {
       opts.current.onFix(slot.board.deviceId, { lat: gps.lat, lng: gps.lng });
     }
     flush();
@@ -227,6 +238,24 @@ function createSlotHandlers(
     });
   };
 
+  const onCam = (cam: BoardCam) => {
+    if (cam.snap && cam.seq !== undefined) {
+      slot.board.cam = "ok";
+      slot.board.camSnap = {
+        seq: cam.seq,
+        bytes: cam.bytes ?? 0,
+        reason: cam.reason ?? "alert",
+        top: cam.top ?? "none",
+        conf: cam.conf ?? 0,
+        at: Date.now(),
+      };
+      flush();
+    } else if (cam.error || cam.status) {
+      slot.board.cam = cam.error ?? cam.status ?? "error";
+      flush();
+    }
+  };
+
   const onError = (message: string) => {
     slot.board.state = "error";
     slot.board.error = friendlyError(message);
@@ -238,7 +267,7 @@ function createSlotHandlers(
     flush();
   };
 
-  return { onFrame, onHello, onGps, onError, onClose };
+  return { onFrame, onHello, onGps, onCam, onError, onClose };
 }
 
 export function useBoards(options: BoardsOptions): BoardsResult {
@@ -454,8 +483,17 @@ export function useBoards(options: BoardsOptions): BoardsResult {
     [],
   );
 
+  const requestSnapshot = useCallback(
+    async (key: string) => {
+      const slot = slots.current.get(key);
+      if (!slot?.handle) return;
+      await slot.handle.send({ get: "snapshot" });
+    },
+    [],
+  );
+
   return useMemo(
-    () => ({ boards, supported, connect, disconnect, retry, bind, writeId }),
-    [boards, supported, connect, disconnect, retry, bind, writeId],
+    () => ({ boards, supported, connect, disconnect, retry, bind, writeId, requestSnapshot }),
+    [boards, supported, connect, disconnect, retry, bind, writeId, requestSnapshot],
   );
 }

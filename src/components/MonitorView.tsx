@@ -302,6 +302,7 @@ export function MonitorView() {
   );
 
   const writeId = useCallback((board: Board) => boards.writeId(board.key), [boards]);
+  const onSnapshot = useCallback((board: Board) => boards.requestSnapshot(board.key), [boards]);
 
   const setFollowGps = useCallback(
     (device: Device, follow: boolean) => {
@@ -439,6 +440,7 @@ export function MonitorView() {
           onMove={openMove}
           onDelete={deleteDevice}
           onWriteId={writeId}
+          onSnapshot={onSnapshot}
           onFollowGps={setFollowGps}
           onMoveToGps={moveToGps}
         />

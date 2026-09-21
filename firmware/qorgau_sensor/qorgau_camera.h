@@ -63,12 +63,12 @@ public:
     config.frame_size   = FRAMESIZE_QQVGA;  // 160x120 (быстрый захват без задержек)
     config.jpeg_quality = 12;
     config.fb_count     = 1;
-    config.fb_location  = CAMERA_FB_IN_PSRAM;
+    config.fb_location  = psramFound() ? CAMERA_FB_IN_PSRAM : CAMERA_FB_IN_DRAM;
     config.grab_mode    = CAMERA_GRAB_WHEN_EMPTY;
 
     esp_err_t err = esp_camera_init(&config);
-    if (err != ESP_OK) {
-      // Попробуем в DRAM если PSRAM не настроен
+    if (err != ESP_OK && config.fb_location == CAMERA_FB_IN_PSRAM) {
+      // Попробуем в DRAM если PSRAM не настроен или недоступен
       config.fb_location = CAMERA_FB_IN_DRAM;
       err = esp_camera_init(&config);
     }
@@ -103,7 +103,7 @@ public:
     if (!_ready) return false;
 
     // Антидребезг: не чаще раза в 2 секунды, чтобы не отвлекать DSP-ядро
-    if (millis() - _lastSnapMs < 2000) return false;
+    if (_lastSnapMs != 0 && millis() - _lastSnapMs < 2000) return false;
 
     camera_fb_t *fb = esp_camera_fb_get();
     if (!fb) {

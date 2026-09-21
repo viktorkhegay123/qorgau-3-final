@@ -15,6 +15,7 @@ import {
   topSoundClass,
   type Classification,
   type Device,
+  type SoundClass,
   type SoundEvent,
 } from "@/lib/types";
 
@@ -30,6 +31,7 @@ interface DevicePanelProps {
   onMove: (device: Device) => void;
   onDelete: (device: Device) => void;
   onWriteId: (board: Board) => Promise<void>;
+  onSnapshot?: (board: Board) => Promise<void>;
   onFollowGps: (device: Device, follow: boolean) => void;
   onMoveToGps: (device: Device) => void;
 }
@@ -137,12 +139,14 @@ export function DevicePanel({
   onMove,
   onDelete,
   onWriteId,
+  onSnapshot,
   onFollowGps,
   onMoveToGps,
 }: DevicePanelProps) {
   const [shown, setShown] = useState<Device | null>(device);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [writing, setWriting] = useState<"idle" | "busy" | "done" | "failed">("idle");
+  const [snapping, setSnapping] = useState(false);
 
   useEffect(() => {
     if (device) {
@@ -185,6 +189,16 @@ export function DevicePanel({
       setWriting("done");
     } catch {
       setWriting("failed");
+    }
+  };
+
+  const snapPhoto = async () => {
+    if (!board || !onSnapshot || snapping) return;
+    setSnapping(true);
+    try {
+      await onSnapshot(board);
+    } finally {
+      window.setTimeout(() => setSnapping(false), 1200);
     }
   };
 
@@ -316,6 +330,24 @@ export function DevicePanel({
                   Микрофон: {board.mic}
                 </p>
               )}
+              {board.camSnap && (
+                <div className="mt-2 rounded-xl bg-accent-soft px-3 py-2 text-[12px] leading-relaxed text-accent">
+                  📸 Фотокадр #{board.camSnap.seq} ({Math.round(board.camSnap.bytes / 1024)} КБ)
+                  {board.camSnap.top && board.camSnap.top !== "none"
+                    ? ` · ${SOUND_CLASS_LABELS[board.camSnap.top as SoundClass] ?? board.camSnap.top}`
+                    : ` · ${board.camSnap.reason}`}
+                </div>
+              )}
+              {board.cam === "ok" && onSnapshot && (
+                <button
+                  type="button"
+                  onClick={() => void snapPhoto()}
+                  disabled={snapping}
+                  className="mt-2.5 w-full rounded-xl border border-line bg-raised/60 px-3 py-2 text-[12px] font-medium text-ink transition-all duration-300 ease-apple hover:bg-raised active:scale-[0.98] disabled:opacity-60"
+                >
+                  {snapping ? "📸 Захват кадра с OV7670..." : "📸 Сделать тестовый снимок с OV7670"}
+                </button>
+              )}
               {boardNeedsId && (
                 <div className="mt-3">
                   <p className="text-[12px] leading-relaxed text-faint">
@@ -349,25 +381,40 @@ export function DevicePanel({
                 <p className="stat-label">GPS платы</p>
                 <span
                   className={`text-[11px] font-medium ${
-                    board.gps.fix ? "text-accent" : board.gps.seen ? "text-warn" : "text-alarm"
+                    board.gps.fix
+                      ? "text-accent"
+                      : board.gps.cached
+                        ? "text-accent"
+                        : board.gps.seen
+                          ? "text-warn"
+                          : "text-alarm"
                   }`}
                 >
                   {board.gps.fix
                     ? `${board.gps.sats} ${plural(board.gps.sats, "спутник", "спутника", "спутников")}`
-                    : board.gps.seen
-                      ? `ищет спутники${board.gps.sats > 0 ? ` · видно ${board.gps.sats}` : ""}`
-                      : "модуль молчит"}
+                    : board.gps.cached
+                      ? `из памяти NVS${board.gps.sats > 0 ? ` · спутников: ${board.gps.sats}` : " · поиск"}`
+                      : board.gps.seen
+                        ? `ищет спутники${board.gps.sats > 0 ? ` · видно ${board.gps.sats}` : ""}`
+                        : "модуль молчит"}
                 </span>
               </div>
 
-              {board.gps.fix && board.gps.lat !== null && board.gps.lng !== null ? (
-                <p className="mt-1.5 font-mono text-[13px] tabular-nums">
-                  {board.gps.lat.toFixed(5)}, {board.gps.lng.toFixed(5)}
-                  <span className="ml-2 text-[11px] text-faint">
-                    {board.gps.hdop !== null && `HDOP ${board.gps.hdop.toFixed(1)}`}
-                    {board.gps.alt !== null && ` · ${Math.round(board.gps.alt)} м`}
-                  </span>
-                </p>
+              {(board.gps.fix || board.gps.cached) && board.gps.lat !== null && board.gps.lng !== null ? (
+                <div>
+                  <p className="mt-1.5 font-mono text-[13px] tabular-nums">
+                    {board.gps.lat.toFixed(5)}, {board.gps.lng.toFixed(5)}
+                    <span className="ml-2 text-[11px] text-faint">
+                      {board.gps.hdop !== null && `HDOP ${board.gps.hdop.toFixed(1)}`}
+                      {board.gps.alt !== null && ` · ${Math.round(board.gps.alt)} м`}
+                    </span>
+                  </p>
+                  {board.gps.cached && !board.gps.fix && (
+                    <p className="mt-1 text-[11px] text-muted">
+                      📍 Сохранённая позиция из памяти NVS (модуль ищет спутники...)
+                    </p>
+                  )}
+                </div>
               ) : (
                 <p className="mt-1.5 text-[12px] leading-relaxed text-faint">
                   {board.gps.seen

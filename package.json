@@ -13,7 +13,7 @@
     "selftest": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/evaluate.mjs --selftest",
     "deploy": "node scripts/deploy.mjs",
     "fw-check": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/compare-firmware.mjs",
-    "test": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/test-devices-purge.mjs && node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/test-audio-visualizer.mjs"
+    "test": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/test-devices-purge.mjs && node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/test-audio-visualizer.mjs && node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/test-lora-packet.mjs"
   },
   "dependencies": {
     "@huggingface/transformers": "^4.3.0",

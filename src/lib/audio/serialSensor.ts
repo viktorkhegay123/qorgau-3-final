@@ -114,6 +114,8 @@ export interface BoardGps {
   /** False while the module has not reported a single byte: check TX→RX. */
   seen: boolean;
   fix: boolean;
+  /** True when coordinates are served from NVS cache (prior to live fix). */
+  cached?: boolean;
   lat: number | null;
   lng: number | null;
   /** Satellites in view; meaningful even before a fix. */
@@ -121,6 +123,20 @@ export interface BoardGps {
   hdop: number | null;
   /** Metres above sea level. */
   alt: number | null;
+}
+
+/** Camera snapshot or hardware status from firmware. */
+export interface BoardCam {
+  snap: boolean;
+  seq?: number;
+  bytes?: number;
+  w?: number;
+  h?: number;
+  reason?: string;
+  top?: string;
+  conf?: number;
+  status?: string;
+  error?: string;
 }
 
 export interface SerialHandle {
@@ -136,6 +152,7 @@ export interface SerialOptions {
   onFrame: (frame: BoardFrame) => void;
   onHello?: (hello: BoardHello) => void;
   onGps?: (gps: BoardGps) => void;
+  onCam?: (cam: BoardCam) => void;
   onError?: (message: string) => void;
   onClose?: () => void;
 }
@@ -286,6 +303,17 @@ function handleLine(line: string, options: SerialOptions): void {
     return;
   }
 
+  if (packet.hello === "qorgau") {
+    options.onHello?.({
+      boardId: idOf(packet),
+      firmware: typeof packet.fw === "string" ? packet.fw : null,
+      mic: typeof packet.mic === "string" ? packet.mic : null,
+      lora: typeof packet.lora === "string" ? packet.lora : null,
+      cam: typeof packet.cam === "string" ? packet.cam : null,
+    });
+    return;
+  }
+
   // If JSON payload wraps a LoRa packet (e.g. { "lora": "00000001015f64..." } or { "lora": { "hex": "..." } })
   if (typeof packet.lora === "string") {
     const lora = parseLoraPacket(packet.lora);
@@ -305,17 +333,6 @@ function handleLine(line: string, options: SerialOptions): void {
     }
   }
 
-  if (packet.hello === "qorgau") {
-    options.onHello?.({
-      boardId: idOf(packet),
-      firmware: typeof packet.fw === "string" ? packet.fw : null,
-      mic: typeof packet.mic === "string" ? packet.mic : null,
-      lora: typeof packet.lora === "string" ? packet.lora : null,
-      cam: typeof packet.cam === "string" ? packet.cam : null,
-    });
-    return;
-  }
-
   if (typeof packet.error === "string") {
     const errText = packet.error;
     const boardId = idOf(packet);
@@ -332,17 +349,37 @@ function handleLine(line: string, options: SerialOptions): void {
     const g = packet.gps as Record<string, unknown>;
     const lat = Number(g.lat);
     const lng = Number(g.lng);
-    const fix = g.fix === true && Number.isFinite(lat) && Number.isFinite(lng);
+    const hasCoords = Number.isFinite(lat) && Number.isFinite(lng);
+    const fix = g.fix === true && hasCoords;
+    const cached = g.cached === true && hasCoords;
     const hdop = Number(g.hdop);
     const alt = Number(g.alt);
     options.onGps?.({
       seen: g.seen !== false,
       fix,
-      lat: fix ? lat : null,
-      lng: fix ? lng : null,
+      cached: cached || undefined,
+      lat: (fix || cached) ? lat : null,
+      lng: (fix || cached) ? lng : null,
       sats: Number.isFinite(Number(g.sats)) ? Number(g.sats) : 0,
       hdop: Number.isFinite(hdop) ? hdop : null,
       alt: Number.isFinite(alt) ? alt : null,
+    });
+    return;
+  }
+
+  if (packet.cam && typeof packet.cam === "object") {
+    const c = packet.cam as Record<string, unknown>;
+    options.onCam?.({
+      snap: c.snap === true,
+      seq: Number.isFinite(Number(c.seq)) ? Number(c.seq) : undefined,
+      bytes: Number.isFinite(Number(c.bytes)) ? Number(c.bytes) : undefined,
+      w: Number.isFinite(Number(c.w)) ? Number(c.w) : undefined,
+      h: Number.isFinite(Number(c.h)) ? Number(c.h) : undefined,
+      reason: typeof c.reason === "string" ? c.reason : undefined,
+      top: typeof c.top === "string" ? c.top : undefined,
+      conf: Number.isFinite(Number(c.conf)) ? Number(c.conf) : undefined,
+      status: typeof c.status === "string" ? c.status : undefined,
+      error: typeof c.error === "string" ? c.error : undefined,
     });
     return;
   }

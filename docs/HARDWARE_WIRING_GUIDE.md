@@ -42,7 +42,7 @@ ESP32-S3 имеет мощную матрицу GPIO, однако при одн
 
 ### ⛔ Запрещённые и аппаратно зарезервированные выводы:
 1. **GPIO 26 – 32**: Встроенная SPI Flash-память. Использование приводит к аварийной остановке ядра (Panic Boot Loop).
-2. **GPIO 33 – 37**: Встроенная высокоскоростная Octal/Quad PSRAM память. Использование повреждает кучу ОЗУ.
+2. **GPIO 33 – 38**: Встроенная высокоскоростная Octal Flash/PSRAM память (включая шину данных SPIIO4..7, SPICS0 и строб данных SPIDQS). На платах с OPI PSRAM (N8R8, N16R8, N8R2) использование GPIO 38 приводит к повреждению оперативной памяти и зависанию процессора. Кроме того, на многих платах DevKitC к GPIO 38 подключен встроенный RGB-светодиод.
 3. **GPIO 19, 20**: Аппаратные линии Native USB D- и D+. Необходимы для прямого подключения к браузеру через Web Serial API и прошивки CDC.
 4. **GPIO 0, 3, 45, 46**: Конфигурационные выводы загрузки (Strapping Pins):
    - **GPIO 0**: Кнопка BOOT. Не должна быть притянута к GND при старте.
@@ -55,7 +55,7 @@ ESP32-S3 имеет мощную матрицу GPIO, однако при одн
 - **GPS Neo-6M**: выделен на аппаратный UART1 (**GPIO 18 - RX, GPIO 17 - TX**).
 - **Камера OV7670**: задействует аппаратный контроллер `LCD_CAM`:
   - SCCB (I2C): **GPIO 39 (SCL), GPIO 40 (SDA)**.
-  - Синхронизация и такты: **GPIO 38 (XCLK), GPIO 14 (PCLK), GPIO 47 (VSYNC), GPIO 21 (HREF)**.
+  - Синхронизация и такты: **GPIO 1 (XCLK), GPIO 14 (PCLK), GPIO 47 (VSYNC), GPIO 21 (HREF)**. Вывод XCLK перенесен на GPIO 1, что полностью исключает конфликт с Octal PSRAM на GPIO 38!
   - 8-битная параллельная шина данных: **D7..D0 (GPIO 7, 6, 5, 4, 15, 16, 44, 43)**.
   - RESET подтянут к 3.3V, PWDN посажен на GND (экономит 2 ценных GPIO).
 
@@ -88,7 +88,7 @@ ESP32-S3 имеет мощную матрицу GPIO, однако при одн
 | | `GND` | **`GND`** | Земля | 0V | Общий провод |
 | | `SIOC` | **`GPIO 39`** | Правый ряд (J3, пин 9) | SCCB Clock (I2C) | Тактирование шины конфигурации (SCL) |
 | | `SIOD` | **`GPIO 40`** | Правый ряд (J3, пин 8) | SCCB Data (I2C) | Линия данных конфигурации (SDA) |
-| | `XCLK` / MCLK | **`GPIO 38`** | Правый ряд (J3, пин 10) | LEDC PWM 10 МГц | Входная опорная частота камеры |
+| | `XCLK` / MCLK | **`GPIO 1`** | Правый ряд (J3, пин 4) | LEDC PWM 10 МГц | Входная опорная частота камеры (безопасна от Flash/PSRAM) |
 | | `PCLK` | **`GPIO 14`** | Левый ряд (J1, пин 22) | Pixel Clock In | Синхронизация пикселей |
 | | `VSYNC` | **`GPIO 47`** | Правый ряд (J3, пин 13) | Vertical Sync In | Кадровая синхронизация |
 | | `HREF` | **`GPIO 21`** | Правый ряд (J3, пин 14) | Horizontal Sync In | Строчная синхронизация |
@@ -103,7 +103,7 @@ ESP32-S3 имеет мощную матрицу GPIO, однако при одн
 | | `RESET` | **`3V3`** | Питание | 3.3V постоянный | Сброс не активен (Active LOW) |
 | | `PWDN` | **`GND`** | Земля | 0V постоянный | Модуль всегда включен (Active HIGH) |
 | **RGB LED** | `WS2812` | **`GPIO 48`** | Встроенный | RMT / NeoPixel | Зеленый/Красный/Желтый/Синий |
-| **Батарея (опция)**| `ADC1_CH0` | **`GPIO 1`** | Правый ряд (J3, пин 4) | Аналоговый 0..3.3V | Делитель 1:1 (напр. два резистора 100 кОм) |
+| **Батарея (в Trio)**| `ADC1_CH0` | **`GPIO 1`** | Правый ряд (J3, пин 4) | Аналоговый 0..3.3V | В профиле Trio (без камеры). В Quad питание от USB 5V |
 
 ---
 
@@ -175,7 +175,7 @@ ESP32-S3 имеет мощную матрицу GPIO, однако при одн
         │ VSYNC ────────────────────┼─────────┤ GPIO 47                 │
         │ HREF  ────────────────────┼─────────┤ GPIO 21                 │
         │ PCLK  ────────────────────┼─────────┤ GPIO 14                 │
-        │ XCLK (MCLK) ──────────────┼─────────┤ GPIO 38 (LEDC 10 МГц)   │
+        │ XCLK (MCLK) ──────────────┼─────────┤ GPIO 1  (LEDC 10 МГц)   │
         │ D7 (MSB) ─────────────────┼─────────┤ GPIO 7                  │
         │ D6 ───────────────────────┼─────────┤ GPIO 6                  │
         │ D5 ───────────────────────┼─────────┤ GPIO 5                  │
@@ -237,13 +237,13 @@ ESP32-S3 имеет мощную матрицу GPIO, однако при одн
                  │ 3V3          │        │ GND          │ ◄── GND Общая земля
                  │ 3V3          │        │ GPIO 43      │ ◄── OV7670 D0
                  │ EN (Reset)   │        │ GPIO 44      │ ◄── OV7670 D1
-   OV7670 D4 ──► │ GPIO 4       │        │ GPIO 1       │ ◄── Батарея (ADC1_CH0)
+   OV7670 D4 ──► │ GPIO 4       │        │ GPIO 1       │ ◄── OV7670 XCLK (10 МГц)
    OV7670 D5 ──► │ GPIO 5       │        │ GPIO 2       │ ◄── INMP441 SD (DOUT)
    OV7670 D6 ──► │ GPIO 6       │        │ GPIO 42      │ ◄── INMP441 SCK (BCLK)
    OV7670 D7 ──► │ GPIO 7       │        │ GPIO 41      │ ◄── INMP441 WS (LRCL)
    OV7670 D3 ──► │ GPIO 15      │        │ GPIO 40      │ ◄── OV7670 SIOD (SDA)
    OV7670 D2 ──► │ GPIO 16      │        │ GPIO 39      │ ◄── OV7670 SIOC (SCL)
-      GPS TX ──► │ GPIO 17      │        │ GPIO 38      │ ◄── OV7670 XCLK
+      GPS TX ──► │ GPIO 17      │        │ GPIO 38      │     (Свободен / PSRAM)
       GPS RX ──► │ GPIO 18      │        │ GPIO 0       │     (BOOT кнопка)
    LoRa DIO0 ──► │ GPIO 8       │        │ GPIO 45      │     (НЕ трогать!)
                  │ GPIO 19 (D-) │        │ GPIO 47      │ ◄── OV7670 VSYNC
@@ -328,6 +328,12 @@ ESP32-S3 имеет мощную матрицу GPIO, однако при одн
 {"cam":{"snap":true,"seq":1,"bytes":38400,"w":160,"h":120,"reason":"acoustic_alert","top":"gunshot","conf":94}}
 ```
 
+Для ручной проверки камеры отправьте в порт команду:
+```json
+{"get":"snapshot"}
+```
+Плата ответит подтверждением снимка, либо нажмите кнопку **«📸 Сделать тестовый снимок с OV7670»** прямо в карточке устройства на сайте!
+
 ### Подключение к веб-платформе QORGAU:
 1. Закройте Монитор порта в Arduino IDE (порт может держать только одно приложение).
 2. Откройте сайт [https://qorgau-neon.vercel.app](https://qorgau-neon.vercel.app) в браузере Chrome или Edge.
@@ -335,7 +341,294 @@ ESP32-S3 имеет мощную матрицу GPIO, однако при одн
 4. В карточке устройства появятся активные бейджи:
    - 🎤 **Микрофон: ok**
    - 📡 **LoRa 433: SX1278 готов**
-   - 📷 **Камера: OV7670 готова**
-   - 🛰️ **GPS: спутники и координаты в реальном времени**
+   - 📷 **Камера: OV7670 готова** (с кнопкой быстрого снимка)
+   - 🛰️ **GPS: спутники и координаты в реальном времени (с автокэшем в NVS)**
 
 Система полностью готова к полевому дежурству! 🌲🛡️
+
+---
+
+# 🌐 Part II: English Hardware Wiring & Pinout Guide
+## Master Hardware Wiring & Pinout Guide: DRF1278F LoRa (433 MHz), OV7670 Camera, GPS Neo-6M & INMP441
+
+This section provides complete English engineering documentation for assembling, wiring, level-shifting, and configuring the **QORGAU** autonomous wildlife and acoustic IoT sensor station based on **ESP32-S3**.
+
+---
+
+### Table of Contents (English)
+1. [Components & Specifications](#1-components--specifications-en)
+2. [ESP32-S3 GPIO Matrix & Conflict Avoidance](#2-esp32-s3-gpio-matrix--conflict-avoidance-en)
+3. [Master Connection Pinout Table](#3-master-connection-pinout-table-en)
+4. [Per-Module Detailed Schematics](#4-per-module-detailed-schematics-en)
+   - [4.1. LoRa DRF1278F 433 MHz (Semtech SX1278 SPI)](#41-lora-drf1278f-433-mhz-semtech-sx1278-spi-en)
+   - [4.2. GPS Module Neo-6M (GY-NEO6MV2 / GY-GPS6MV2)](#42-gps-module-neo-6m-gy-neo6mv2--gy-gps6mv2-en)
+   - [4.3. OV7670 Video Camera Module (DVP 8-bit + SCCB)](#43-ov7670-video-camera-module-dvp-8-bit--sccb-en)
+   - [4.4. Digital I2S Microphone INMP441 / ICS-43434](#44-digital-i2s-microphone-inmp441--ics-43434-en)
+   - [4.5. Onboard RGB LED WS2812](#45-onboard-rgb-led-ws2812-en)
+5. [Physical ESP32-S3 DevKit Pinout Diagram](#5-physical-esp32-s3-devkit-pinout-diagram-en)
+6. [Power Budget, Decoupling & RF Safety](#6-power-budget-decoupling--rf-safety-en)
+7. [Step-by-Step Breadboard Assembly](#7-step-by-step-breadboard-assembly-en)
+8. [Firmware Setup & Verification](#8-firmware-setup--verification-en)
+
+---
+
+### 1. Components & Specifications (EN)
+
+| Module | Chipset / Bus | Role in QORGAU Station |
+|---|---|---|
+| **MCU Board** | **ESP32-S3-DevKitC-1** (WROOM-1 / N8R2 / N16R8) | Dual-core Xtensa LX7 (240 MHz), vector DSP instructions, I2S DMA, LCD_CAM DMA |
+| **LoRa Transceiver** | **DRF1278F** (Semtech SX1278, SPI) | Long-range emergency alert packets (433.175 MHz ISM, SF7, BW 125 kHz, +17 dBm) |
+| **GPS Receiver** | **Neo-6M** (GY-NEO6MV2 / GY-GPS6MV2, UART) | Geolocation telemetry (latitude, longitude, altitude, HDOP, satellites) with NVS cache fallback |
+| **Camera Sensor** | **OV7670** (OmniVision, DVP 8-bit + SCCB) | Visual snapshots upon acoustic threat triggers (gunshot, chainsaw, dog bark, motor) |
+| **I2S Microphone** | **INMP441** or **ICS-43434** (I2S digital) | 16 kHz / 24-bit acoustic stream acquisition with real-time FFT feature extraction |
+
+---
+
+### 2. ESP32-S3 GPIO Matrix & Conflict Avoidance (EN)
+
+When combining 4 high-speed hardware peripherals on a single ESP32-S3 microcontroller, strict adherence to silicon constraints is required:
+
+#### ⛔ Forbidden and Internally Reserved Pins:
+1. **GPIO 26 – 32**: Internal Quad-SPI Flash memory. Any external connection causes instant kernel panic bootloops.
+2. **GPIO 33 – 38**: Octal SPI Flash & PSRAM bus (data lines SPIIO4..7, chip select SPICS0, and data strobe SPIDQS). On boards equipped with OPI PSRAM (N8R8, N16R8, N8R2), toggling GPIO 38 corrupts RAM and crashes the processor. Furthermore, GPIO 38 is connected to the onboard WS2812 RGB LED on several DevKit revisions.
+3. **GPIO 19, 20**: Native USB D- and D+ lines. Reserved for Web Serial API and firmware uploading over USB CDC.
+4. **GPIO 0, 3, 45, 46**: Strapping pins:
+   - **GPIO 0**: BOOT button. Must remain HIGH during reset.
+   - **GPIO 45**: VDD_SPI flash voltage selector. **NEVER** pull high to 3.3V on boot (will switch flash to 1.8V and brick the board).
+   - **GPIO 46**: ROM boot message level.
+
+#### 🎯 Conflict-Free Bus Partitioning:
+- **I2S Microphone**: Routed to the right header (**GPIO 42, 41, 2**). This frees up the left header pins (GPIO 14, 15, 16) for the camera parallel data bus!
+- **LoRa DRF1278F**: Assigned to consecutive SPI pins (**GPIO 8, 9, 10, 11, 12, 13**).
+- **GPS Neo-6M**: Connected to hardware UART1 (**GPIO 18 - RX, GPIO 17 - TX**).
+- **OV7670 Camera**: Uses the high-speed hardware `LCD_CAM` controller:
+  - SCCB (I2C): **GPIO 39 (SCL), GPIO 40 (SDA)**.
+  - Sync and Clock: **GPIO 1 (XCLK), GPIO 14 (PCLK), GPIO 47 (VSYNC), GPIO 21 (HREF)**. Moving XCLK to GPIO 1 completely avoids the Octal PSRAM collision on GPIO 38!
+  - 8-bit Data Bus: **D7..D0 (GPIO 7, 6, 5, 4, 15, 16, 44, 43)**.
+  - RESET tied to 3.3V, PWDN tied to GND (saving 2 valuable GPIOs).
+
+---
+
+### 3. Master Connection Pinout Table (EN)
+
+| Peripheral | Module Pin | ESP32-S3 Pin | Header Position | Signal Type / Level | Function Description |
+|---|---|:---:|---|:---:|---|
+| **INMP441** | `VDD` | **`3V3`** | Power | 3.3V DC | Microphone power |
+| | `GND` | **`GND`** | Ground | 0V | Common ground |
+| | `L/R` | **`GND`** | Ground | 0V | Left I2S channel |
+| | `SCK` (BCLK) | **`GPIO 42`** | Right Header (J3, pin 6) | Digital I2S Clock | Bit Clock (16 kHz audio) |
+| | `WS` (LRCL) | **`GPIO 41`** | Right Header (J3, pin 7) | Digital I2S Word | Word Select / Frame Sync |
+| | `SD` (DOUT) | **`GPIO 2`** | Right Header (J3, pin 5) | Digital I2S Data | Digitized audio stream |
+| **LoRa DRF1278F** | `VCC` | **`3V3`** | Power | 3.3V DC (**NOT 5V!**) | Transceiver power (max 3.7V) |
+| | `GND` | **`GND`** | Ground | 0V | Common ground |
+| | `SCK` | **`GPIO 12`** | Left Header (J1, pin 20) | SPI Clock | SPI Bus Clock (2 MHz) |
+| | `MISO` | **`GPIO 13`** | Left Header (J1, pin 21) | SPI Data Out | SX1278 to ESP32 data |
+| | `MOSI` | **`GPIO 11`** | Left Header (J1, pin 19) | SPI Data In | ESP32 to SX1278 data |
+| | `NSS` (CS) | **`GPIO 10`** | Left Header (J1, pin 18) | SPI Chip Select | Active LOW Slave Select |
+| | `RESET` | **`GPIO 9`** | Left Header (J1, pin 17) | GPIO Output | Hardware radio reset |
+| | `DIO0` | **`GPIO 8`** | Left Header (J1, pin 12) | GPIO Input / IRQ | TxDone / RxDone interrupt |
+| | `ANT` | **433 MHz Antenna** | SMA / Helical | 50 Ohm RF | **Do not power on without antenna!** |
+| **GPS Neo-6M** | `VCC` | **`5V` (or 3V3)** | Power | 5V DC (Onboard LDO) | GPS module power |
+| | `GND` | **`GND`** | Ground | 0V | Common ground |
+| | `TX` | **`GPIO 18`** | Left Header (J1, pin 11) | UART1 RX | Module talks → ESP32 listens |
+| | `RX` | **`GPIO 17`** | Left Header (J1, pin 10) | UART1 TX | Commands to GPS (optional) |
+| **OV7670 Camera** | `3V3` | **`3V3`** | Power | 3.3V DC | Sensor analog/digital supply |
+| | `GND` | **`GND`** | Ground | 0V | Common ground |
+| | `SIOC` | **`GPIO 39`** | Right Header (J3, pin 9) | SCCB Clock (I2C) | Config bus clock (SCL) |
+| | `SIOD` | **`GPIO 40`** | Right Header (J3, pin 8) | SCCB Data (I2C) | Config bus data (SDA) |
+| | `XCLK` / MCLK | **`GPIO 1`** | Right Header (J3, pin 4) | LEDC PWM 10 MHz | Master clock (Safe from Flash/PSRAM) |
+| | `PCLK` | **`GPIO 14`** | Left Header (J1, pin 22) | Pixel Clock In | Pixel synchronisation clock |
+| | `VSYNC` | **`GPIO 47`** | Right Header (J3, pin 13) | Vertical Sync In | Frame boundary sync |
+| | `HREF` | **`GPIO 21`** | Right Header (J3, pin 14) | Horizontal Sync In | Row active reference |
+| | `D7` (MSB) | **`GPIO 7`** | Left Header (J1, pin 7) | DVP Data 7 | Bit 7 |
+| | `D6` | **`GPIO 6`** | Left Header (J1, pin 6) | DVP Data 6 | Bit 6 |
+| | `D5` | **`GPIO 5`** | Left Header (J1, pin 5) | DVP Data 5 | Bit 5 |
+| | `D4` | **`GPIO 4`** | Left Header (J1, pin 4) | DVP Data 4 | Bit 4 |
+| | `D3` | **`GPIO 15`** | Left Header (J1, pin 8) | DVP Data 3 | Bit 3 |
+| | `D2` | **`GPIO 16`** | Left Header (J1, pin 9) | DVP Data 2 | Bit 2 |
+| | `D1` | **`GPIO 44`** | Right Header (J3, pin 3) | DVP Data 1 | Bit 1 |
+| | `D0` (LSB) | **`GPIO 43`** | Right Header (J3, pin 2) | DVP Data 0 | Bit 0 |
+| | `RESET` | **`3V3`** | Power | 3.3V Constant | Active LOW reset inactive |
+| | `PWDN` | **`GND`** | Ground | 0V Constant | Active HIGH powerdown disabled |
+| **RGB LED** | `WS2812` | **`GPIO 48`** | Onboard | RMT / NeoPixel | Green / Red / Yellow / Blue |
+| **Battery (in Trio)** | `ADC1_CH0` | **`GPIO 1`** | Right Header (J3, pin 4) | Analog 0..3.3V | Available in Trio profile (no camera) |
+
+---
+
+### 4. Per-Module Detailed Schematics (EN)
+
+#### 4.1. LoRa DRF1278F 433 MHz (Semtech SX1278 SPI) (EN)
+- **Carrier Frequency**: 433.175 MHz ISM band.
+- **Power**: 3.3V only (absolute max 3.7V).
+- **SPI Mode**: Mode 0 (CPOL=0, CPHA=0).
+
+```
+           DRF1278F / SX1278                    ESP32-S3 DevKitC-1
+        ┌──────────────────────┐             ┌─────────────────────┐
+        │  1. ANT ──[ANTENNA]  │             │                     │
+        │  2. GND ─────────────┼─────────────┼─► GND               │
+        │  3. 3.3V ────────────┼─────────────┼─► 3V3 (3.3 Volts)   │
+        │  4. RESET ───────────┼─────────────┼─► GPIO 9            │
+        │  5. DIO0 ────────────┼─────────────┼─► GPIO 8  (IRQ)     │
+        │ 12. SCK ─────────────┼─────────────┼─► GPIO 12 (SPI SCK) │
+        │ 13. MISO ────────────┼─────────────┼─► GPIO 13 (SPI MISO)│
+        │ 14. MOSI ────────────┼─────────────┼─► GPIO 11 (SPI MOSI)│
+        │ 15. NSS (CS) ────────┼─────────────┼─► GPIO 10 (SPI CS)  │
+        └──────────────────────┘             └─────────────────────┘
+```
+
+> ⚠️ **RF SAFETY WARNING:**
+> **Never apply power or trigger transmission without a 433 MHz antenna connected.**
+> Transmitting at +17 dBm without an antenna causes immediate thermal breakdown of the RF power amplifier!
+
+#### 4.2. GPS Module Neo-6M (GY-NEO6MV2 / GY-GPS6MV2) (EN)
+- **Power**: Connect to `5V` (module contains an onboard 3.3V LDO).
+- **UART**: 9600 baud, NMEA 0183 ($GPRMC, $GPGGA).
+- **NVS Caching**: Last valid fix is saved to ESP32-S3 flash; if satellites are obscured under dense tree foliage, the firmware reports the cached coordinates with `"cached":true`.
+
+```
+           GPS Neo-6M                       ESP32-S3 DevKitC-1
+        ┌──────────────┐                 ┌─────────────────────┐
+        │ VCC          ├─────────────────┤ 5V (or 3V3)         │
+        │ GND          ├─────────────────┤ GND                 │
+        │ TX (Transmit)├─────────────────┤ GPIO 18 (Board RX1) │
+        │ RX (Receive) ├─────────────────┤ GPIO 17 (Board TX1) │
+        └──────────────┘                 └─────────────────────┘
+```
+
+#### 4.3. OV7670 Video Camera Module (DVP 8-bit + SCCB) (EN)
+- **Clock**: ESP32-S3 generates 10 MHz LEDC PWM clock on **GPIO 1**.
+- **SCCB (I2C)**: Install 4.7kΩ pullup resistors between 3.3V and `SIOC`/`SIOD`.
+- **Control Pins**: Connect `RESET` to `3V3` and `PWDN` to `GND`.
+
+```
+             OV7670 (18 pin DVP)                 ESP32-S3 DevKitC-1
+        ┌───────────────────────────┐         ┌─────────────────────────┐
+        │ 3V3  ─────────────────────┼─────────┤ 3V3                     │
+        │ GND  ─────────────────────┼─────────┤ GND                     │
+        │ SIOC (SCL) ──[4.7k to 3V3]┼─────────┤ GPIO 39                 │
+        │ SIOD (SDA) ──[4.7k to 3V3]┼─────────┤ GPIO 40                 │
+        │ VSYNC ────────────────────┼─────────┤ GPIO 47                 │
+        │ HREF  ────────────────────┼─────────┤ GPIO 21                 │
+        │ PCLK  ────────────────────┼─────────┤ GPIO 14                 │
+        │ XCLK (MCLK) ──────────────┼─────────┤ GPIO 1  (LEDC 10 MHz)   │
+        │ D7 (MSB) ─────────────────┼─────────┤ GPIO 7                  │
+        │ D6 ───────────────────────┼─────────┤ GPIO 6                  │
+        │ D5 ───────────────────────┼─────────┤ GPIO 5                  │
+        │ D4 ───────────────────────┼─────────┤ GPIO 4                  │
+        │ D3 ───────────────────────┼─────────┤ GPIO 15                 │
+        │ D2 ───────────────────────┼─────────┤ GPIO 16                 │
+        │ D1 ───────────────────────┼─────────┤ GPIO 44                 │
+        │ D0 (LSB) ─────────────────┼─────────┤ GPIO 43                 │
+        │ RESET ────────────────────┼─────────┤ 3V3 (Constant)          │
+        │ PWDN  ────────────────────┼─────────┤ GND (Constant)          │
+        └───────────────────────────┘         └─────────────────────────┘
+```
+
+#### 4.4. Digital I2S Microphone INMP441 / ICS-43434 (EN)
+- **Interface**: I2S 16 kHz, 24-bit.
+- `L/R` tied to `GND` (Left channel). The firmware automatically reads both slots and locks onto active audio.
+
+```
+           INMP441 / ICS-43434                  ESP32-S3 DevKitC-1
+        ┌─────────────────────────┐          ┌─────────────────────────┐
+        │ VDD                     ├──────────┤ 3V3                     │
+        │ GND                     ├──────────┤ GND                     │
+        │ L/R                     ├──────────┤ GND (Left slot)         │
+        │ SD  (Serial Data Out)   ├──────────┤ GPIO 2  (I2S Data In)   │
+        │ WS  (Word Select/LRCLK) ├──────────┤ GPIO 41 (I2S WS/Frame)  │
+        │ SCK (Bit Clock/BCLK)    ├──────────┤ GPIO 42 (I2S Clock)     │
+        └─────────────────────────┘          └─────────────────────────┘
+```
+
+---
+
+### 5. Physical ESP32-S3 DevKit Pinout Diagram (EN)
+
+Header mapping for standard **ESP32-S3-DevKitC-1 (2x22 pins)**:
+
+```
+                            ┌────────────────┐
+                            │    [USB-C]     │ (Native USB CDC)
+                            └────────────────┘
+                  LEFT HEADER (J1)        RIGHT HEADER (J3)
+                 ┌──────────────┐        ┌──────────────┐
+                 │ 3V3          │        │ GND          │ ◄── Common GND
+                 │ 3V3          │        │ GPIO 43      │ ◄── OV7670 D0
+                 │ EN (Reset)   │        │ GPIO 44      │ ◄── OV7670 D1
+   OV7670 D4 ──► │ GPIO 4       │        │ GPIO 1       │ ◄── OV7670 XCLK (10 MHz)
+   OV7670 D5 ──► │ GPIO 5       │        │ GPIO 2       │ ◄── INMP441 SD (DOUT)
+   OV7670 D6 ──► │ GPIO 6       │        │ GPIO 42      │ ◄── INMP441 SCK (BCLK)
+   OV7670 D7 ──► │ GPIO 7       │        │ GPIO 41      │ ◄── INMP441 WS (LRCL)
+   OV7670 D3 ──► │ GPIO 15      │        │ GPIO 40      │ ◄── OV7670 SIOD (SDA)
+   OV7670 D2 ──► │ GPIO 16      │        │ GPIO 39      │ ◄── OV7670 SIOC (SCL)
+      GPS TX ──► │ GPIO 17      │        │ GPIO 38      │     (FREE / PSRAM safe)
+      GPS RX ──► │ GPIO 18      │        │ GPIO 0       │     (BOOT button)
+   LoRa DIO0 ──► │ GPIO 8       │        │ GPIO 45      │     (DO NOT TOUCH!)
+                 │ GPIO 19 (D-) │        │ GPIO 47      │ ◄── OV7670 VSYNC
+                 │ GPIO 20 (D+) │        │ GPIO 21      │ ◄── OV7670 HREF
+                 │ GPIO 3       │        │ NC           │
+                 │ GPIO 46      │        │ NC           │
+    LoRa RST ──► │ GPIO 9       │        │ NC           │
+    LoRa NSS ──► │ GPIO 10      │        │ NC           │
+   LoRa MOSI ──► │ GPIO 11      │        │ NC           │
+    LoRa SCK ──► │ GPIO 12      │        │ NC           │
+   LoRa MISO ──► │ GPIO 13      │        │ GND          │ ◄── GND
+   OV7670 PCLK ─►│ GPIO 14      │        │ NC           │
+   GPS 5V Pwr ─► │ 5V           │        │ NC           │
+   Common GND ─► │ GND          │        │ GND          │ ◄── GND
+                 └──────────────┘        └──────────────┘
+```
+
+---
+
+### 6. Power Budget, Decoupling & RF Safety (EN)
+
+- **Peak Power Consumption**: ~370 mA peak (160 mA ESP32-S3 + 95 mA LoRa TX + 65 mA Camera + 50 mA GPS). Provide a 5V supply capable of at least **500 mA**.
+- **Decoupling Capacitors**: Place a **100 µF – 220 µF** electrolytic/tantalum capacitor and a parallel **0.1 µF (100 nF)** ceramic capacitor close to the `3V3` and `GND` rails of the DRF1278F and OV7670 modules. This prevents voltage dips when the SX1278 transmitter switches on.
+- **RF Safety**: Ensure the 433 MHz antenna is screwed in securely prior to powering up the board.
+
+---
+
+### 7. Step-by-Step Breadboard Assembly (EN)
+
+1. **Step 1 (MCU)**: Mount the ESP32-S3-DevKitC-1 across the central breadboard divider.
+2. **Step 2 (Power)**: Connect common GND rails and 3.3V power rails.
+3. **Step 3 (Microphone)**:
+   - `VDD` → `3V3`, `GND` & `L/R` → `GND`.
+   - `SCK` → **GPIO 42**, `WS` → **GPIO 41**, `SD` → **GPIO 2**.
+4. **Step 4 (GPS)**:
+   - `VCC` → `5V`, `GND` → `GND`.
+   - `TX` → **GPIO 18**, `RX` → **GPIO 17**.
+5. **Step 5 (LoRa Transceiver)**:
+   - Attach 433 MHz antenna!
+   - `VCC` → **`3V3`** (**NEVER 5V!**), `GND` → `GND`.
+   - `SCK` → **GPIO 12**, `MISO` → **GPIO 13**, `MOSI` → **GPIO 11**, `NSS` → **GPIO 10**, `RESET` → **GPIO 9**, `DIO0` → **GPIO 8**.
+6. **Step 6 (OV7670 Camera)**:
+   - Connect `3V3` and `GND`. Tie `RESET` to `3V3`, `PWDN` to `GND`.
+   - Add two 4.7kΩ pullups from `SIOC` (GPIO 39) and `SIOD` (GPIO 40) to `3.3V`.
+   - Connect `XCLK` to **GPIO 1**, `PCLK` to **GPIO 14**, `VSYNC` to **GPIO 47**, `HREF` to **GPIO 21**.
+   - Wire `D7..D0` to **GPIO 7, 6, 5, 4, 15, 16, 44, 43**.
+
+---
+
+### 8. Firmware Setup & Verification (EN)
+
+1. Open `firmware/qorgau_sensor/qorgau_sensor.ino` in Arduino IDE.
+2. Select Board: **ESP32-S3 Dev Module**.
+3. Enable **USB CDC On Boot: Enabled**.
+4. Set **PSRAM: OPI PSRAM** (for N8R2 / N16R8) or **Disabled** (if no external RAM).
+5. Upload and open Serial Monitor at **115200 baud**.
+6. Verify the boot banner:
+   ```json
+   {"hello":"qorgau","fw":"1.6","id":"QRG-001","mic":"ok","lora":"ok","cam":"ok"}
+   {"lora":{"ready":true,"freq":433.175,"mode":"SX1278"}}
+   {"cam":{"ready":true,"model":"OV7670"}}
+   ```
+7. Close Serial Monitor and open [https://qorgau-neon.vercel.app](https://qorgau-neon.vercel.app) in Chrome/Edge, then click **«Подключить плату ESP32»**. The station will register with active peripheral badges for Microphone, LoRa 433, Camera, and GPS (with NVS coordinate caching)!
+8. To trigger a manual test snapshot from the camera, send via Serial Monitor:
+   ```json
+   {"get":"snapshot"}
+   ```
+   Or click the **«📸 Сделать тестовый снимок с OV7670»** button directly inside the device card on the web platform!
+
