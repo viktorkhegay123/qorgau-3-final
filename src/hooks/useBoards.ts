@@ -33,6 +33,8 @@ export interface Board {
   firmware: string | null;
   /** "ok" or the firmware's self-test complaint. */
   mic: string | null;
+  lora?: string | null;
+  cam?: string | null;
   state: BoardState;
   error: string | null;
   frames: number;
@@ -172,6 +174,8 @@ function createSlotHandlers(
   const onHello = (hello: BoardHello) => {
     slot.board.firmware = hello.firmware;
     slot.board.mic = hello.mic;
+    if (hello.lora !== undefined) slot.board.lora = hello.lora;
+    if (hello.cam !== undefined) slot.board.cam = hello.cam;
     identify(hello.boardId);
     flush();
   };

@@ -94,14 +94,59 @@
 #include <math.h>
 #include <string.h>
 #include <Preferences.h>
+#include "qorgau_lora.h"
+#include "qorgau_camera.h"
 
 // ─────────────────────────── Настройки ───────────────────────────
 
-#define FW_VERSION  "1.5"
+#define FW_VERSION  "1.6"
 #define DEFAULT_ID  "QRG-001"   // ID до того, как сайт запишет свой
-#define PIN_BCLK    14          // SCK на модуле микрофона
-#define PIN_LRCL    15          // WS
-#define PIN_DOUT    16          // SD
+
+// ── Выбор профиля распиновки ─────────────────────────────────────
+// 1 = Полный профиль (Quad): I2S-микрофон (GPIO42, 41, 2) + LoRa DRF1278F (SPI) + GPS Neo-6M (UART1) + Камера OV7670 (DVP).
+//     Освобождает пины GPIO 14, 15, 16 для параллельной шины данных камеры!
+// 0 = Классический профиль (Trio): I2S-микрофон на GPIO 14, 15, 16 + GPS на 18, 17 + LoRa на SPI.
+#define PIN_PROFILE_QUAD 1
+
+#if PIN_PROFILE_QUAD
+  #define PIN_BCLK    42          // SCK на модуле микрофона
+  #define PIN_LRCL    41          // WS
+  #define PIN_DOUT    2           // SD
+#else
+  #define PIN_BCLK    14          // SCK на модуле микрофона
+  #define PIN_LRCL    15          // WS
+  #define PIN_DOUT    16          // SD
+#endif
+
+// ── LoRa DRF1278F 433MHz (SX1278 SPI) ─────────────────────────────
+#define ENABLE_LORA       1
+#define PIN_LORA_SCK      12
+#define PIN_LORA_MISO     13
+#define PIN_LORA_MOSI     11
+#define PIN_LORA_NSS      10        // CS
+#define PIN_LORA_RST      9
+#define PIN_LORA_DIO0     8         // IRQ
+#define LORA_FREQ_HZ      433175000L // 433.175 МГц ISM
+#define LORA_HEARTBEAT_MS 60000     // Heartbeat раз в 60 с
+
+// ── Камера OV7670 (DVP 8-бит + SCCB) ──────────────────────────────
+#define ENABLE_CAMERA     1
+#define PIN_CAM_SIOC      39        // SCL (SCCB)
+#define PIN_CAM_SIOD      40        // SDA (SCCB)
+#define PIN_CAM_XCLK      38        // Master Clock
+#define PIN_CAM_PCLK      14        // Pixel Clock
+#define PIN_CAM_VSYNC     47        // Vertical Sync
+#define PIN_CAM_HREF      21        // Horizontal Reference
+#define PIN_CAM_D7        7
+#define PIN_CAM_D6        6
+#define PIN_CAM_D5        5
+#define PIN_CAM_D4        4
+#define PIN_CAM_D3        15
+#define PIN_CAM_D2        16
+#define PIN_CAM_D1        44
+#define PIN_CAM_D0        43
+#define PIN_CAM_RESET     -1        // Аппаратно подтянут к 3.3V
+#define PIN_CAM_PWDN      -1        // Аппаратно посажен на GND
 
 // Встроенный RGB-светодиод (WS2812). На ESP32-S3-DevKitC-1 это GPIO48, на
 // части плат — GPIO38. -1 — не использовать. Зелёный — безопасно, красный —
@@ -190,6 +235,16 @@ static int      gpsSats = 0;
 static float    gpsHdop = 0.0f, gpsAlt = 0.0f;
 static uint32_t gpsLastByteMs = 0;    // 0 — модуль не сказал ещё ни байта
 static uint32_t gpsLastReportMs = 0;
+
+// LoRa DRF1278F и Камера OV7670
+#if ENABLE_LORA
+static QorgauLora lora;
+static uint32_t   lastLoraHeartbeatMs = 0;
+#endif
+
+#if ENABLE_CAMERA
+static QorgauCamera camera;
+#endif
 
 // ───────────────────────── Утилиты ────────────────────────────────
 
@@ -628,17 +683,38 @@ static void saveDeviceId(const char *id) {
 
 /** Так плата представляется: при старте и по запросу сайта. */
 static void printHello() {
-  Serial.printf("{\"hello\":\"qorgau\",\"fw\":\"%s\",\"id\":\"%s\",\"mic\":\"%s\"}\n",
-                FW_VERSION, deviceId, micStatus);
+  char loraSt[32] = "off";
+  char camSt[32] = "off";
+#if ENABLE_LORA
+  strlcpy(loraSt, lora.isReady() ? "ok" : "err", sizeof(loraSt));
+#endif
+#if ENABLE_CAMERA
+  strlcpy(camSt, camera.getStatus(), sizeof(camSt));
+#endif
+  Serial.printf("{\"hello\":\"qorgau\",\"fw\":\"%s\",\"id\":\"%s\",\"mic\":\"%s\",\"lora\":\"%s\",\"cam\":\"%s\"}\n",
+                FW_VERSION, deviceId, micStatus, loraSt, camSt);
 }
 
 /**
- * Разбирает одну строку от сайта. JSON-библиотека не нужна: команд две,
- * и обе узнаются по подстроке.
+ * Разбирает одну строку от сайта. JSON-библиотека не нужна: команд три,
+ * и все узнаются по подстроке.
  */
 static void handleCommand(const char *line) {
   if (strstr(line, "\"get\"") && strstr(line, "\"hello\"")) {
     printHello();
+    return;
+  }
+
+  if (strstr(line, "\"get\"") && strstr(line, "\"snapshot\"")) {
+#if ENABLE_CAMERA
+    if (camera.isReady()) {
+      camera.captureSnapshot("manual_command", CLS_NAME[lastTop], lastConf);
+    } else {
+      Serial.printf("{\"cam\":{\"snap\":false,\"status\":\"%s\"}}\n", camera.getStatus());
+    }
+#else
+    Serial.println("{\"cam\":{\"snap\":false,\"status\":\"disabled\"}}");
+#endif
     return;
   }
 
@@ -1268,6 +1344,27 @@ void setup() {
   }
 
   micSelfTest();
+
+#if ENABLE_LORA
+  if (!lora.begin(PIN_LORA_SCK, PIN_LORA_MISO, PIN_LORA_MOSI, PIN_LORA_NSS, PIN_LORA_RST, PIN_LORA_DIO0, LORA_FREQ_HZ)) {
+    Serial.println("{\"lora\":{\"ready\":false,\"error\":\"SX1278 не отвечает — проверьте распиновку SPI DRF1278F\"}}");
+  } else {
+    Serial.println("{\"lora\":{\"ready\":true,\"freq\":433.175,\"mode\":\"SX1278\"}}");
+  }
+#endif
+
+#if ENABLE_CAMERA
+  if (!camera.begin(PIN_CAM_SIOC, PIN_CAM_SIOD, PIN_CAM_XCLK, PIN_CAM_PCLK,
+                    PIN_CAM_VSYNC, PIN_CAM_HREF,
+                    PIN_CAM_D0, PIN_CAM_D1, PIN_CAM_D2, PIN_CAM_D3,
+                    PIN_CAM_D4, PIN_CAM_D5, PIN_CAM_D6, PIN_CAM_D7,
+                    PIN_CAM_RESET, PIN_CAM_PWDN)) {
+    Serial.printf("{\"cam\":{\"ready\":false,\"status\":\"%s\"}}\n", camera.getStatus());
+  } else {
+    Serial.println("{\"cam\":{\"ready\":true,\"model\":\"OV7670\"}}");
+  }
+#endif
+
   printHello();
   led(0, 0, LED_BRIGHT / 3);
 }
@@ -1329,6 +1426,56 @@ void loop() {
   windowSummarise();
   classifyWindow();
   updateLed();
+
+  // ── Оповещение по LoRa и снимок с камеры при подтверждённой тревоге ──
+  static bool prevDangerState = false;
+  static uint32_t lastAlertTxMs = 0;
+  bool justBecameDanger = lastDanger && !prevDangerState;
+  prevDangerState = lastDanger;
+
+  if (lastDanger && (justBecameDanger || (millis() - lastAlertTxMs >= 5000))) {
+    lastAlertTxMs = millis();
+#if ENABLE_LORA
+    if (lora.isReady()) {
+      char hexBuf[32];
+      bool sent = lora.sendQorgauAlert(deviceId, lastTop, lastConf,
+                                       batteryPct >= 0 ? batteryPct : 100,
+                                       true, gpsFix,
+#if ENABLE_CAMERA
+                                       camera.isReady(),
+#else
+                                       false,
+#endif
+                                       hexBuf);
+      if (sent) {
+        Serial.printf("{\"lora\":{\"tx\":true,\"seq\":%lu,\"event\":\"%s\",\"conf\":%d,\"danger\":true,\"hex\":\"%s\"}}\n",
+                      (unsigned long)lora.getTxCount(), CLS_NAME[lastTop], lastConf, hexBuf);
+      }
+    }
+#endif
+
+#if ENABLE_CAMERA
+    if (camera.isReady()) {
+      camera.captureSnapshot("acoustic_alert", CLS_NAME[lastTop], lastConf);
+    }
+#endif
+  }
+
+#if ENABLE_LORA
+  // Периодический контрольный сигнал (Heartbeat) в эфир LoRa
+  if (lora.isReady() && millis() - lastLoraHeartbeatMs >= LORA_HEARTBEAT_MS) {
+    lastLoraHeartbeatMs = millis();
+    char hexBuf[32];
+    bool sent = lora.sendQorgauAlert(deviceId, lastTop, lastConf,
+                                     batteryPct >= 0 ? batteryPct : 100,
+                                     lastDanger, gpsFix, false, hexBuf);
+    if (sent) {
+      Serial.printf("{\"lora\":{\"tx\":true,\"heartbeat\":true,\"seq\":%lu,\"event\":\"%s\",\"conf\":%d,\"hex\":\"%s\"}}\n",
+                    (unsigned long)lora.getTxCount(), CLS_NAME[lastTop], lastConf, hexBuf);
+    }
+  }
+#endif
+
   if (!printFrame) return;
 
   // ── одна строка JSON ──

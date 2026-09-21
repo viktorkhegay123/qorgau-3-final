@@ -290,6 +290,27 @@ export function DevicePanel({
                   </>
                 )}
               </p>
+              <div className="mt-2.5 flex flex-wrap items-center gap-1.5 text-[11px]">
+                <span className={`inline-flex items-center gap-1 rounded-md px-2 py-0.5 font-medium ${
+                  board.mic === "ok" ? "bg-accent-soft text-accent" : "bg-alarm-soft text-alarm"
+                }`}>
+                  🎤 Микрофон: {board.mic ?? "—"}
+                </span>
+                {board.lora && (
+                  <span className={`inline-flex items-center gap-1 rounded-md px-2 py-0.5 font-medium ${
+                    board.lora === "ok" ? "bg-accent-soft text-accent" : "bg-raised text-muted"
+                  }`}>
+                    📡 LoRa 433: {board.lora === "ok" ? "SX1278 готов" : board.lora}
+                  </span>
+                )}
+                {board.cam && (
+                  <span className={`inline-flex items-center gap-1 rounded-md px-2 py-0.5 font-medium ${
+                    board.cam === "ok" ? "bg-accent-soft text-accent" : "bg-raised text-muted"
+                  }`}>
+                    📷 Камера: {board.cam === "ok" ? "OV7670 готова" : board.cam}
+                  </span>
+                )}
+              </div>
               {board.mic && board.mic !== "ok" && (
                 <p className="mt-2 rounded-xl bg-alarm-soft px-3 py-2 text-[12px] leading-relaxed text-alarm">
                   Микрофон: {board.mic}

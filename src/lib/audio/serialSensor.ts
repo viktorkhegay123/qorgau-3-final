@@ -105,6 +105,8 @@ export interface BoardHello {
   firmware: string | null;
   /** "ok" or the self-test complaint; null when the firmware predates it. */
   mic: string | null;
+  lora?: string | null;
+  cam?: string | null;
 }
 
 /** Where the board is, as far as its GPS module can tell. */
@@ -284,12 +286,22 @@ function handleLine(line: string, options: SerialOptions): void {
     return;
   }
 
-  // If JSON payload wraps a LoRa packet (e.g. { "lora": "00000001015f64..." })
+  // If JSON payload wraps a LoRa packet (e.g. { "lora": "00000001015f64..." } or { "lora": { "hex": "..." } })
   if (typeof packet.lora === "string") {
     const lora = parseLoraPacket(packet.lora);
     if (lora) {
       options.onFrame(loraPacketToBoardFrame(lora));
       return;
+    }
+  } else if (packet.lora && typeof packet.lora === "object") {
+    const lObj = packet.lora as Record<string, unknown>;
+    const rawHex = typeof lObj.hex === "string" ? lObj.hex : typeof lObj.raw === "string" ? lObj.raw : null;
+    if (rawHex) {
+      const lora = parseLoraPacket(rawHex);
+      if (lora) {
+        options.onFrame(loraPacketToBoardFrame(lora));
+        return;
+      }
     }
   }
 
@@ -298,6 +310,8 @@ function handleLine(line: string, options: SerialOptions): void {
       boardId: idOf(packet),
       firmware: typeof packet.fw === "string" ? packet.fw : null,
       mic: typeof packet.mic === "string" ? packet.mic : null,
+      lora: typeof packet.lora === "string" ? packet.lora : null,
+      cam: typeof packet.cam === "string" ? packet.cam : null,
     });
     return;
   }
