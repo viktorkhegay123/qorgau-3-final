@@ -1,5 +1,6 @@
 import { parseFeatures, type Features } from "./features";
 import { parseLoraPacket, loraPacketToBoardFrame } from "@/lib/lora/packet";
+import { tr } from "@/lib/i18n";
 import { SOUND_CLASSES, type SoundClass } from "@/lib/types";
 
 /**
@@ -43,7 +44,7 @@ export function isSerialSupported(): boolean {
 /** Prompts the user for a port. Must be called from a click. */
 export async function requestPort(): Promise<SerialPortLike> {
   const api = serial();
-  if (!api) throw new Error("Этот браузер не поддерживает Web Serial. Нужен Chrome или Edge.");
+  if (!api) throw new Error(tr("Этот браузер не поддерживает Web Serial. Нужен Chrome или Edge."));
   return api.requestPort();
 }
 
@@ -201,7 +202,7 @@ export async function openPort(port: SerialPortLike, options: SerialOptions): Pr
   };
 
   const send = async (command: Record<string, unknown>) => {
-    if (stopped || !port.writable) throw new Error("Порт закрыт");
+    if (stopped || !port.writable) throw new Error(tr("Порт закрыт"));
     const writer = port.writable.getWriter();
     try {
       await writer.write(new TextEncoder().encode(`${JSON.stringify(command)}\n`));
@@ -215,7 +216,7 @@ export async function openPort(port: SerialPortLike, options: SerialOptions): Pr
     let buffer = "";
 
     try {
-      if (!port.readable) throw new Error("Порт открылся, но не отдаёт данные");
+      if (!port.readable) throw new Error(tr("Порт открылся, но не отдаёт данные"));
       reader = port.readable.getReader();
 
       while (!stopped) {
@@ -336,7 +337,7 @@ function handleLine(line: string, options: SerialOptions): void {
   if (typeof packet.error === "string") {
     const errText = packet.error;
     const boardId = idOf(packet);
-    if (errText.includes("микрофон") || errText.includes("I2S") || errText.includes("порт")) {
+    if (errText.includes("микрофон") || errText.includes("I2S") || errText.includes("порт")) { // i18n-ignore
       options.onHello?.({
         boardId,
         firmware: null,
@@ -408,7 +409,7 @@ function handleLine(line: string, options: SerialOptions): void {
 /** A human-readable name for a port, from its USB ids. */
 export function describePort(port: SerialPortLike): string {
   const info = port.getInfo();
-  if (info.usbVendorId === undefined) return "последовательный порт";
+  if (info.usbVendorId === undefined) return tr("последовательный порт");
   const vendor = KNOWN_VENDORS[info.usbVendorId] ?? `VID ${info.usbVendorId.toString(16)}`;
   return `${vendor} · USB`;
 }

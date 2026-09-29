@@ -90,6 +90,11 @@ export function nextDeviceId(existing: DeviceRecord[]): string {
   return candidate;
 }
 
+/** The name a board-made device gets by default, in either UI language. */
+function isAutoName(name: string, id: string): boolean {
+  return name === `Датчик ${id}` || name === `Sensor ${id}`;
+}
+
 export function isLegacyFakeDevice(record: {
   id?: string;
   name?: string;
@@ -171,7 +176,7 @@ export function isLegacyFakeDevice(record: {
   // or legacy fake name, or legacy coords, or origin === "board"
   if (LEGACY_FAKE_IDS.has(id) && id !== "QRG-001") {
     if (
-      rawName === `Датчик ${id}` ||
+      isAutoName(rawName, id) ||
       rawName === id ||
       !rawName ||
       record.origin === "board" ||
@@ -206,7 +211,7 @@ export function isLegacyFakeDevice(record: {
     typeof record.lng === "number" &&
     Math.abs(record.lat - PARK_CENTER.lat) < 0.001 &&
     Math.abs(record.lng - PARK_CENTER.lng) < 0.001 &&
-    (rawName === `Датчик ${id}` || rawName === id || !rawName)
+    (isAutoName(rawName, id) || rawName === id || !rawName)
   ) {
     return true;
   }

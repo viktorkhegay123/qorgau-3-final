@@ -1,5 +1,7 @@
 import type { StyleSpecification } from "maplibre-gl";
 
+import { tr } from "@/lib/i18n";
+
 /**
  * Basemaps that need no API key.
  *
@@ -151,10 +153,18 @@ export const MAP_STYLES = { dark, light, satellite, terrain } satisfies Record<
 export type MapStyleName = keyof typeof MAP_STYLES;
 
 export const MAP_STYLE_LABELS: Record<MapStyleName, string> = {
-  dark: "Тёмная",
-  light: "Светлая",
-  satellite: "Спутник",
-  terrain: "Рельеф",
+  get dark() {
+    return tr("Тёмная");
+  },
+  get light() {
+    return tr("Светлая");
+  },
+  get satellite() {
+    return tr("Спутник");
+  },
+  get terrain() {
+    return tr("Рельеф");
+  },
 };
 
 /** Chosen with NEXT_PUBLIC_MAP_STYLE; dark when unset or unrecognised. */

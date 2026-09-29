@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState, useId } from "react";
+import { useLang } from "@/context/LanguageContext";
 import { subscribeAnalyser } from "@/lib/audio/sensor";
 import {
   SOUND_CLASS_LABELS,
@@ -138,6 +139,7 @@ export function AudioVisualizer({
   const [liveRmsDb, setLiveRmsDb] = useState<number | null>(null);
   const [analyserActive, setAnalyserActive] = useState<boolean>(false);
   const headingId = useId();
+  const { t } = useLang();
 
   const containerRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -678,10 +680,10 @@ export function AudioVisualizer({
   const sourceLabel = isEsp
     ? "ESP32 · USB"
     : analyserActive
-      ? "В эфире · Web Audio"
+      ? t("В эфире · Web Audio")
       : live && Date.now() - live.at < 3000
-        ? "Датчик"
-        : "Ожидание звука";
+        ? t("Датчик")
+        : t("Ожидание звука");
 
   const displayDb =
     liveRmsDb !== null && liveRmsDb > -90
@@ -698,7 +700,7 @@ export function AudioVisualizer({
       className={`relative overflow-hidden rounded-2xl border border-edge/60 bg-surface/90 shadow-card ${className}`}
     >
       <span id={headingId} className="sr-only">
-        {title ?? "Реальный аудио-график и осциллограф"}
+        {title ?? t("Реальный аудио-график и осциллограф")}
       </span>
 
       {/* Header bar with controls */}
@@ -715,7 +717,7 @@ export function AudioVisualizer({
               }`}
             />
             <span className="text-[12px] font-medium text-ink">
-              {title ?? "Аудио-осциллограф"}
+              {title ?? t("Аудио-осциллограф")}
             </span>
             <span className="rounded bg-subtle px-1.5 py-0.5 text-[10px] font-mono text-faint">
               {sourceLabel}
@@ -727,10 +729,10 @@ export function AudioVisualizer({
             <div className="flex rounded-lg bg-raised p-0.5 text-[11px]">
               {(
                 [
-                  { id: "combo", label: "Комбо" },
-                  { id: "waveform", label: "Волна" },
-                  { id: "spectrum", label: "Спектр" },
-                  { id: "waterfall", label: "Водопад" },
+                  { id: "combo", label: t("Комбо") },
+                  { id: "waveform", label: t("Волна") },
+                  { id: "spectrum", label: t("Спектр") },
+                  { id: "waterfall", label: t("Водопад") },
                 ] as const
               ).map((tab) => (
                 <button
@@ -752,7 +754,7 @@ export function AudioVisualizer({
             <button
               type="button"
               onClick={toggleGain}
-              title="Усиление сигнала (Gain boost)"
+              title={t("Усиление сигнала (Gain boost)")}
               className={`rounded-lg px-2 py-1 text-[11px] font-mono font-medium transition-all ${
                 gain > 1
                   ? "bg-accent text-white shadow-sm"
@@ -766,7 +768,7 @@ export function AudioVisualizer({
             <button
               type="button"
               onClick={toggleFreeze}
-              title={frozen ? "Возобновить" : "Заморозить кадр"}
+              title={frozen ? t("Возобновить") : t("Заморозить кадр")}
               className={`rounded-lg px-2 py-1 text-[11px] font-medium transition-all ${
                 frozen
                   ? "bg-warn text-white shadow-sm"
@@ -781,8 +783,8 @@ export function AudioVisualizer({
               <button
                 type="button"
                 onClick={onExpand}
-                aria-label="Развернуть график на весь экран"
-                title="Развернуть в детальный монитор"
+                aria-label={t("Развернуть график на весь экран")}
+                title={t("Развернуть в детальный монитор")}
                 className="flex h-6 w-6 items-center justify-center rounded-lg bg-raised text-muted transition-all hover:bg-subtle hover:text-ink active:scale-90"
               >
                 <svg width="12" height="12" viewBox="0 0 16 16" fill="currentColor">
@@ -802,7 +804,7 @@ export function AudioVisualizer({
         <canvas
           ref={canvasRef}
           className="absolute inset-0 block h-full w-full"
-          aria-label="Аудио осциллограмма и частотная диаграмма"
+          aria-label={t("Аудио осциллограмма и частотная диаграмма")}
         />
 
         {/* Live telemetry overlay badges */}
@@ -812,7 +814,7 @@ export function AudioVisualizer({
           <span className="tabular-nums">{fps} FPS</span>
           {frozen && (
             <span className="rounded bg-warn/20 px-1 py-0.2 text-[9px] font-bold text-warn">
-              ЗАМОРОЖЕНО
+              {t("ЗАМОРОЖЕНО")}
             </span>
           )}
         </div>

@@ -2,6 +2,9 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 
+import { useLang } from "@/context/LanguageContext";
+import { localeOf, tr } from "@/lib/i18n";
+
 import {
   getTelegramConfig,
   MIN_ALERT_COOLDOWN_MS,
@@ -40,6 +43,7 @@ export interface CameraPanelProps {
 type State = "off" | "loading" | "watching" | "error";
 
 export function CameraPanel({ onPerson }: CameraPanelProps) {
+  const { t } = useLang();
   const [state, setState] = useState<State>("off");
   const [error, setError] = useState<string | null>(null);
   const [boxes, setBoxes] = useState<PersonBox[]>([]);
@@ -97,7 +101,7 @@ export function CameraPanel({ onPerson }: CameraPanelProps) {
       lastAlertTime.current = now;
 
       setTgStatus("sending");
-      setTgMessage("Отправка фото в Telegram…");
+      setTgMessage(tr("Отправка фото в Telegram…"));
 
       const res = await sendPersonAlert({
         video: vid,
@@ -107,17 +111,17 @@ export function CameraPanel({ onPerson }: CameraPanelProps) {
       });
 
       if (res.ok) {
-        const timeStr = new Date().toLocaleTimeString("ru-RU", {
+        const timeStr = new Date().toLocaleTimeString(localeOf(), {
           hour: "2-digit",
           minute: "2-digit",
           second: "2-digit",
         });
         setTgStatus("sent");
         setLastSentTime(timeStr);
-        setTgMessage(`Фото доставлено в Telegram (${timeStr})`);
+        setTgMessage(tr("Фото доставлено в Telegram ({time})", { time: timeStr }));
       } else {
         setTgStatus("error");
-        setTgMessage(res.error || "Ошибка отправки фото");
+        setTgMessage(res.error || tr("Ошибка отправки фото"));
       }
     },
     [tgConfig],
@@ -129,17 +133,17 @@ export function CameraPanel({ onPerson }: CameraPanelProps) {
     if (!vid) return;
 
     setTgStatus("sending");
-    setTgMessage("Формирование и отправка тестового снимка…");
+    setTgMessage(tr("Формирование и отправка тестового снимка…"));
 
     const blob = await captureVideoSnapshot(vid, boxes);
     if (!blob) {
       setTgStatus("error");
-      setTgMessage("Не удалось захватить кадр с камеры");
+      setTgMessage(tr("Не удалось захватить кадр с камеры"));
       return;
     }
 
     const now = new Date();
-    const timeStr = now.toLocaleTimeString("ru-RU", {
+    const timeStr = now.toLocaleTimeString(localeOf(), {
       hour: "2-digit",
       minute: "2-digit",
       second: "2-digit",
@@ -147,19 +151,19 @@ export function CameraPanel({ onPerson }: CameraPanelProps) {
 
     const res = await sendTelegramPhoto(
       blob,
-      `📸 <b>Ручной снимок с камеры наблюдения</b>\n` +
-        `🕒 Время: ${now.toLocaleDateString("ru-RU")} в ${timeStr}\n` +
-        `🌲 <i>Система Qorgau</i>`,
+      `📸 <b>${tr("Ручной снимок с камеры наблюдения")}</b>\n` +
+        `🕒 ${tr("Время: {date} в {time}", { date: now.toLocaleDateString(localeOf()), time: timeStr })}\n` +
+        `🌲 <i>${tr("Система Qorgau")}</i>`,
       tgConfig,
     );
 
     if (res.ok) {
       setTgStatus("sent");
       setLastSentTime(timeStr);
-      setTgMessage(`Снимок успешно отправлен в Telegram (${timeStr})`);
+      setTgMessage(tr("Снимок успешно отправлен в Telegram ({time})", { time: timeStr }));
     } else {
       setTgStatus("error");
-      setTgMessage(res.error || "Ошибка отправки в Telegram");
+      setTgMessage(res.error || tr("Ошибка отправки в Telegram"));
     }
   }, [boxes, tgConfig]);
 
@@ -223,9 +227,9 @@ export function CameraPanel({ onPerson }: CameraPanelProps) {
       const message = cause instanceof Error ? cause.message : String(cause);
       setError(
         /Permission|NotAllowed/i.test(message)
-          ? "Браузер не дал доступ к камере. Разрешите его в адресной строке и нажмите ещё раз."
+          ? tr("Браузер не дал доступ к камере. Разрешите его в адресной строке и нажмите ещё раз.")
           : /не загрузил/i.test(message)
-            ? "Модель не скачалась — камере нужен интернет при первом включении."
+            ? tr("Модель не скачалась — камере нужен интернет при первом включении.")
             : message,
       );
       setState("error");
@@ -254,16 +258,16 @@ export function CameraPanel({ onPerson }: CameraPanelProps) {
       chatId: updated.chatId,
     });
     setShowTgSettings(false);
-    setTgMessage("Настройки Telegram сохранены");
+    setTgMessage(tr("Настройки Telegram сохранены"));
   };
 
   return (
     <div className="mt-4 border-t border-white/[0.06] pt-3">
       <div className="mb-1.5 flex items-baseline justify-between">
-        <p className="stat-label">Камера наблюдения</p>
+        <p className="stat-label">{t("Камера наблюдения")}</p>
         {watching && (
           <span className={`text-[11px] ${seen ? "text-alarm font-medium" : "text-faint"}`}>
-            {seen ? "🚨 человек в кадре" : "никого"}
+            {seen ? t("🚨 человек в кадре") : t("никого")}
           </span>
         )}
       </div>
@@ -294,7 +298,7 @@ export function CameraPanel({ onPerson }: CameraPanelProps) {
               className="pointer-events-none absolute rounded-md border-2 border-alarm shadow-[0_0_8px_rgba(239,68,68,0.5)]"
             >
               <span className="absolute -top-[18px] left-0 rounded bg-alarm px-1.5 text-[10px] font-semibold text-canvas">
-                человек {Math.round(box.score * 100)}%
+                {t("человек")} {Math.round(box.score * 100)}%
               </span>
             </span>
           ))}
@@ -302,8 +306,8 @@ export function CameraPanel({ onPerson }: CameraPanelProps) {
         {!watching && (
           <p className="px-3 py-6 text-center text-[12px] leading-relaxed text-faint">
             {state === "loading"
-              ? "Включаю камеру и качаю модель…"
-              : "Камера отслеживает появление человека. При детекции фотоснимок с рамкой мгновенно отправляется в Telegram-хранилище."}
+              ? t("Включаю камеру и качаю модель…")
+              : t("Камера отслеживает появление человека. При детекции фотоснимок с рамкой мгновенно отправляется в Telegram-хранилище.")}
           </p>
         )}
       </div>
@@ -316,7 +320,7 @@ export function CameraPanel({ onPerson }: CameraPanelProps) {
           watching ? "bg-alarm-soft text-alarm" : "bg-raised text-ink hover:bg-raised/70"
         }`}
       >
-        {watching ? "Выключить камеру" : state === "loading" ? "Загружаю…" : "Включить камеру"}
+        {watching ? t("Выключить камеру") : state === "loading" ? t("Загружаю…") : t("Включить камеру")}
       </button>
 
       {/* Блок интеграции с Telegram */}
@@ -325,7 +329,7 @@ export function CameraPanel({ onPerson }: CameraPanelProps) {
           <div className="flex items-center gap-2">
             <span className="text-sm">✈️</span>
             <div>
-              <span className="font-medium text-ink">Telegram-хранилище</span>
+              <span className="font-medium text-ink">{t("Telegram-хранилище")}</span>
               <span className="ml-1.5 text-[10px] text-faint">@qorgaunowbot</span>
             </div>
           </div>
@@ -367,19 +371,19 @@ export function CameraPanel({ onPerson }: CameraPanelProps) {
             disabled={tgStatus === "sending" || !tgConfig.enabled}
             className="mt-2 w-full rounded-lg border border-white/[0.08] bg-raised/70 px-2.5 py-1.5 text-[11px] font-medium text-ink transition-colors hover:bg-raised disabled:opacity-40"
           >
-            {tgStatus === "sending" ? "Отправляю в Telegram…" : "Отправить текущий снимок в бот"}
+            {tgStatus === "sending" ? t("Отправляю в Telegram…") : t("Отправить текущий снимок в бот")}
           </button>
         )}
 
         {/* Настройки токена и Chat ID */}
         <div className="mt-2 pt-2 border-t border-white/[0.05] flex items-center justify-between text-[10px] text-faint">
-          <span>Чат ID: <code className="text-ink">{tgConfig.chatId || "не задан"}</code></span>
+          <span>{t("Чат ID")}: <code className="text-ink">{tgConfig.chatId || t("не задан")}</code></span>
           <button
             type="button"
             onClick={() => setShowTgSettings(!showTgSettings)}
             className="text-accent underline hover:opacity-80"
           >
-            {showTgSettings ? "Скрыть настройки" : "Настроить"}
+            {showTgSettings ? t("Скрыть настройки") : t("Настроить")}
           </button>
         </div>
 
@@ -396,7 +400,7 @@ export function CameraPanel({ onPerson }: CameraPanelProps) {
               />
             </div>
             <div>
-              <label className="block text-faint text-[10px] mb-0.5">Chat ID (или ID канала):</label>
+              <label className="block text-faint text-[10px] mb-0.5">{t("Chat ID (или ID канала):")}</label>
               <input
                 type="text"
                 value={customChatId}
@@ -410,7 +414,7 @@ export function CameraPanel({ onPerson }: CameraPanelProps) {
               onClick={handleSaveSettings}
               className="w-full rounded bg-accent px-2 py-1 text-[11px] font-medium text-canvas hover:opacity-90 transition-opacity"
             >
-              Сохранить параметры
+              {t("Сохранить параметры")}
             </button>
           </div>
         )}

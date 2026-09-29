@@ -6,6 +6,7 @@
  * без обращения к серверу.
  */
 
+import { tr } from "@/lib/i18n";
 import type { Classification, SoundClass } from "@/lib/types";
 
 export interface AiPrediction {
@@ -350,12 +351,20 @@ export async function classifyAudioWithAi(
     const isDanger = topClass === "gunshot" || topClass === "chainsaw";
 
     const reasons: string[] = [
-      `Нейросеть AST: обнаружен паттерн «${topMatchedLabel}» (${Math.round(highestSingleScore * 100)}%)`,
-      `Класс AudioSet: ${topClass.toUpperCase()}`,
+      tr("Нейросеть AST: обнаружен паттерн «{label}» ({pct}%)", {
+        label: topMatchedLabel,
+        pct: Math.round(highestSingleScore * 100),
+      }),
+      tr("Класс AudioSet: {name}", { name: topClass.toUpperCase() }),
     ];
 
     if (results.length > 1 && results[1].score > 0.15) {
-      reasons.push(`Вторичный признак: «${results[1].label}» (${Math.round(results[1].score * 100)}%)`);
+      reasons.push(
+        tr("Вторичный признак: «{label}» ({pct}%)", {
+          label: results[1].label,
+          pct: Math.round(results[1].score * 100),
+        }),
+      );
     }
 
     return {

@@ -2,6 +2,7 @@
 
 import { useEffect, useState, useCallback, useRef } from "react";
 import { AudioVisualizer, type VisualizerMode } from "@/components/AudioVisualizer";
+import { useLang } from "@/context/LanguageContext";
 import { bandLabel } from "@/lib/audio/features";
 import {
   SOUND_CLASS_LABELS,
@@ -22,9 +23,11 @@ interface AudioDiagramModalProps {
 export function AudioDiagramModal({
   live,
   classification,
-  deviceName = "Текущий датчик",
+  deviceName: deviceNameProp,
   onClose,
 }: AudioDiagramModalProps) {
+  const { t } = useLang();
+  const deviceName = deviceNameProp ?? t("Текущий датчик");
   const [modalMode] = useState<VisualizerMode>("combo");
   const modalRef = useRef<HTMLDivElement | null>(null);
 
@@ -69,7 +72,7 @@ export function AudioDiagramModal({
     <div
       role="dialog"
       aria-modal="true"
-      aria-label="Детальный аудио-анализатор и осциллограф"
+      aria-label={t("Детальный аудио-анализатор и осциллограф")}
       className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 md:p-6"
     >
       {/* Frosted dark backdrop */}
@@ -94,10 +97,10 @@ export function AudioDiagramModal({
             />
             <div>
               <h2 className="text-[16px] sm:text-[17px] font-semibold text-ink">
-                Акустическая лаборатория и осциллограф
+                {t("Акустическая лаборатория и осциллограф")}
               </h2>
               <p className="text-[11px] sm:text-[12px] text-muted">
-                {deviceName} · Анализ звуковых волн и спектра в реальном времени (60 FPS)
+                {deviceName} · {t("Анализ звуковых волн и спектра в реальном времени (60 FPS)")}
               </p>
             </div>
           </div>
@@ -106,20 +109,20 @@ export function AudioDiagramModal({
             <button
               type="button"
               onClick={downloadSnapshot}
-              title="Сохранить снимок графика в PNG"
+              title={t("Сохранить снимок графика в PNG")}
               className="flex items-center gap-1.5 rounded-xl bg-raised px-3 py-1.5 text-[12px] font-medium text-ink transition-all hover:bg-raised/70 active:scale-95"
             >
               <svg width="13" height="13" viewBox="0 0 16 16" fill="currentColor">
                 <path d="M.5 9.9a.5.5 0 0 1 .5.5v2.5a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-2.5a.5.5 0 0 1 1 0v2.5a2 2 0 0 1-2 2H2a2 2 0 0 1-2-2v-2.5a.5.5 0 0 1 .5-.5z" />
                 <path d="M7.646 11.854a.5.5 0 0 0 .708 0l3-3a.5.5 0 0 0-.708-.708L8.5 10.293V1.5a.5.5 0 0 0-1 0v8.793L5.354 8.146a.5.5 0 1 0-.708.708l3 3z" />
               </svg>
-              <span className="hidden sm:inline">Снимок PNG</span>
+              <span className="hidden sm:inline">{t("Снимок PNG")}</span>
             </button>
 
             <button
               type="button"
               onClick={onClose}
-              aria-label="Закрыть окно"
+              aria-label={t("Закрыть окно")}
               className="flex h-8 w-8 items-center justify-center rounded-full bg-subtle text-muted transition-all hover:bg-raised hover:text-ink active:scale-90"
             >
               <svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true">
@@ -146,13 +149,13 @@ export function AudioDiagramModal({
         <div className="grid grid-cols-2 gap-2.5 border-t border-edge bg-subtle/50 p-4 sm:gap-3 sm:px-6 md:grid-cols-4">
           {/* Tile 1: RMS Level */}
           <div className="rounded-xl bg-raised/50 p-3">
-            <span className="stat-label block text-[11px]">Уровень звука</span>
+            <span className="stat-label block text-[11px]">{t("Уровень звука")}</span>
             <div className="mt-1 flex items-baseline gap-2">
               <span className="text-[16px] sm:text-[17px] font-semibold tabular-nums text-ink">
                 {rms > -95 ? `${rms.toFixed(1)} dBFS` : "—"}
               </span>
               <span className="text-[10px] sm:text-[11px] text-muted">
-                {rms > -30 ? "Громко" : rms > -60 ? "Норма" : "Тишина"}
+                {rms > -30 ? t("Громко") : rms > -60 ? t("Норма") : t("Тишина")}
               </span>
             </div>
             <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-surface">
@@ -167,18 +170,18 @@ export function AudioDiagramModal({
 
           {/* Tile 2: Dominant Frequency */}
           <div className="rounded-xl bg-raised/50 p-3">
-            <span className="stat-label block text-[11px]">Пиковая частота</span>
+            <span className="stat-label block text-[11px]">{t("Пиковая частота")}</span>
             <span className="mt-1 block text-[15px] sm:text-[17px] font-semibold tabular-nums text-ink">
               {dominantFreq}
             </span>
             <span className="mt-0.5 block text-[10px] sm:text-[11px] text-muted">
-              {maxBandIdx < 4 ? "Низкие басы" : maxBandIdx < 10 ? "Средние частоты" : "Высокие частоты"}
+              {maxBandIdx < 4 ? t("Низкие басы") : maxBandIdx < 10 ? t("Средние частоты") : t("Высокие частоты")}
             </span>
           </div>
 
           {/* Tile 3: Top Classification */}
           <div className="rounded-xl bg-raised/50 p-3">
-            <span className="stat-label block text-[11px]">Распознавание</span>
+            <span className="stat-label block text-[11px]">{t("Распознавание")}</span>
             <div className="mt-1 flex items-baseline gap-2">
               <span className={`text-[15px] sm:text-[17px] font-semibold ${isDanger ? "text-alarm" : "text-ink"}`}>
                 {top ? SOUND_CLASS_LABELS[top.name] : "—"}
@@ -188,18 +191,18 @@ export function AudioDiagramModal({
               </span>
             </div>
             <span className="mt-0.5 block text-[10px] sm:text-[11px] font-medium text-faint">
-              {top ? SAFETY_LABELS[SOUND_SAFETY[top.name]] : "Слушает"}
+              {top ? SAFETY_LABELS[SOUND_SAFETY[top.name]] : t("Слушает")}
             </span>
           </div>
 
           {/* Tile 4: Source & Sampling */}
           <div className="rounded-xl bg-raised/50 p-3">
-            <span className="stat-label block text-[11px]">Аудио-тракт</span>
+            <span className="stat-label block text-[11px]">{t("Аудио-тракт")}</span>
             <span className="mt-1 block text-[15px] sm:text-[17px] font-semibold text-ink">
               {live?.source === "esp32" ? "ESP32-S3" : "Web Audio"}
             </span>
             <span className="mt-0.5 block font-mono text-[10px] sm:text-[11px] text-muted">
-              {live?.source === "esp32" ? "16 кГц · INMP441" : "48 кГц · Микрофон"}
+              {live?.source === "esp32" ? t("16 кГц · INMP441") : t("48 кГц · Микрофон")}
             </span>
           </div>
         </div>
@@ -207,7 +210,7 @@ export function AudioDiagramModal({
         {/* Reasons & Sound Profile Breakdown */}
         {live?.reasons && live.reasons.length > 0 && (
           <div className="border-t border-edge/60 px-4 sm:px-6 py-3 text-[12px] text-muted">
-            <span className="font-medium text-ink">Признаки классификатора: </span>
+            <span className="font-medium text-ink">{t("Признаки классификатора:")} </span>
             <span>{live.reasons.join(", ")}</span>
           </div>
         )}

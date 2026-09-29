@@ -10,7 +10,7 @@
  * ТОТ ЖЕ код, что и браузер. Копия классификатора для тестов рано или поздно
  * разошлась бы с оригиналом, и проверка начала бы врать.
  */
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import ts from "typescript";
@@ -30,12 +30,16 @@ export async function resolve(specifier, context, nextResolve) {
   return nextResolve(specifier, context);
 }
 
-/** Дописывает .ts (или .tsx), если файла без расширения нет. */
+/** Дописывает .ts (или .tsx) либо /index.ts, если файла без расширения нет. */
 function withExtension(url) {
   const file = fileURLToPath(url);
-  if (existsSync(file)) return url;
+  if (existsSync(file) && statSync(file).isFile()) return url;
   for (const ext of [".ts", ".tsx", ".mjs", ".js"]) {
     if (existsSync(file + ext)) return url + ext;
+  }
+  // "@/lib/i18n" → папка src/lib/i18n с index.ts
+  for (const ext of [".ts", ".tsx"]) {
+    if (existsSync(path.join(file, "index" + ext))) return url + "/index" + ext;
   }
   return url;
 }

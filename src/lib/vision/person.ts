@@ -71,7 +71,7 @@ export function loadPersonDetector(): Promise<CocoModel> {
     await loadFirstThatWorks(TFJS);
     await loadFirstThatWorks(MODEL);
     const coco = (globalThis as unknown as { cocoSsd?: CocoGlobal }).cocoSsd;
-    if (!coco) throw new Error("модель не загрузилась: проверьте интернет");
+    if (!coco) throw new Error("модель не загрузилась: проверьте интернет"); // i18n-ignore
     // lite_mobilenet_v2 — самая лёгкая из трёх: восемь мегабайт против
     // двадцати семи, и на ноутбуке даёт несколько кадров в секунду.
     return coco.load({ base: "lite_mobilenet_v2" });
@@ -90,7 +90,7 @@ async function loadFirstThatWorks(sources: string[]): Promise<void> {
       last = cause;
     }
   }
-  throw last instanceof Error ? last : new Error("не загрузился ни один адрес модели");
+  throw last instanceof Error ? last : new Error("не загрузился ни один адрес модели"); // i18n-ignore
 }
 
 function loadScript(src: string): Promise<void> {

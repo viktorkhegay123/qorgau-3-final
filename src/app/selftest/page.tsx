@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 
 import { Header } from "@/components/Header";
+import { useDocumentTitle, useLang } from "@/context/LanguageContext";
 import { classify, explain } from "@/lib/audio/classify";
 import { FeatureExtractor } from "@/lib/audio/features";
 import { TEST_CASES, TEST_FRAME, TEST_RATE } from "@/lib/audio/testSignals";
@@ -47,12 +48,11 @@ function analyse(signal: Float32Array): WindowFeatures {
 
 interface Result {
   name: string;
-  expectLabel: string;
-  gotLabel: string;
+  expect: SoundClass;
+  got: SoundClass;
   danger: boolean;
   confidence: number;
   pass: boolean;
-  why: string[];
   window: WindowFeatures;
 }
 
@@ -62,18 +62,19 @@ function run(): Result[] {
     const top = topSoundClass(classify(window))!;
     return {
       name,
-      expectLabel: SOUND_CLASS_LABELS[expect],
-      gotLabel: SOUND_CLASS_LABELS[top.name],
+      expect,
+      got: top.name,
       danger: SOUND_SAFETY[top.name] === "danger",
       confidence: top.value,
       pass: top.name === expect,
-      why: explain(window, top.name),
       window,
     };
   });
 }
 
 export default function SelfTestPage() {
+  const { t } = useLang();
+  useDocumentTitle("Проверка классификатора — Qorgau");
   // Считаем после монтирования, а не при рендере. Сигналы синтезируются со
   // случайным шумом, поэтому статический HTML, собранный при сборке, и первый
   // рендер в браузере дают разные числа — React справедливо ругается на
@@ -89,17 +90,15 @@ export default function SelfTestPage() {
       <Header />
 
       <main className="mx-auto max-w-[860px] px-5 pb-20 pt-10 sm:px-8">
-        <h1 className="text-[32px] font-semibold tracking-tightest">Проверка классификатора</h1>
+        <h1 className="text-[32px] font-semibold tracking-tightest">{t("Проверка классификатора")}</h1>
         <p className="mt-3 max-w-[62ch] text-[15px] leading-relaxed text-muted">
-          Восемь звуков синтезируются прямо в браузере, и правильный ответ для каждого известен
-          заранее. Классификатор их не видел — он получает те же признаки, что приходят с платы.
-          Обновите страницу: сигналы генерируются заново со случайным шумом.
+          {t("Восемь звуков синтезируются прямо в браузере, и правильный ответ для каждого известен заранее. Классификатор их не видел — он получает те же признаки, что приходят с платы. Обновите страницу: сигналы генерируются заново со случайным шумом.")}
         </p>
         <p className="mt-3 max-w-[62ch] text-[15px] leading-relaxed text-muted">
-          Это быстрая проверка «ничего не сломалось». Настоящее качество меряется на полевых
-          записях: <code className="font-mono text-[13px]">npm run corpus</code> и{" "}
-          <code className="font-mono text-[13px]">npm run eval</code> — там же видно, сколько
-          ложных тревог и пропусков.
+          {t("Это быстрая проверка «ничего не сломалось». Настоящее качество меряется на полевых записях:")}{" "}
+          <code className="font-mono text-[13px]">npm run corpus</code> {t("и")}{" "}
+          <code className="font-mono text-[13px]">npm run eval</code>{" "}
+          {t("— там же видно, сколько ложных тревог и пропусков.")}
         </p>
 
         <div
@@ -117,25 +116,25 @@ export default function SelfTestPage() {
             }`}
           />
           {results === null
-            ? "считаю…"
-            : `${passed} из ${results.length} распознано верно`}
+            ? t("считаю…")
+            : t("{passed} из {total} распознано верно", { passed, total: results.length })}
         </div>
 
         <ul className="mt-8 space-y-3">
           {(results ?? []).map((r) => (
             <li key={r.name} className="rounded-2xl bg-surface p-5 shadow-card">
               <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
-                <span className="text-[17px] font-medium">{r.name}</span>
+                <span className="text-[17px] font-medium">{t(r.name)}</span>
                 <span
                   className={`text-[13px] font-medium ${r.pass ? "text-accent" : "text-alarm"}`}
                 >
-                  {r.pass ? "верно" : `ошибка — ожидалось «${r.expectLabel}»`}
+                  {r.pass ? t("верно") : t("ошибка — ожидалось «{label}»", { label: SOUND_CLASS_LABELS[r.expect] })}
                 </span>
               </div>
 
               <div className="mt-3 flex items-baseline gap-3">
                 <span className="text-[24px] font-semibold tabular-nums">{r.confidence}%</span>
-                <span className="text-[15px] text-muted">{r.gotLabel}</span>
+                <span className="text-[15px] text-muted">{SOUND_CLASS_LABELS[r.got]}</span>
                 <span
                   className={`rounded-full px-2 py-[3px] text-[11px] font-semibold uppercase tracking-[0.06em] ${
                     r.danger ? "bg-alarm-soft text-alarm" : "bg-accent-soft text-accent"
@@ -145,17 +144,17 @@ export default function SelfTestPage() {
                 </span>
               </div>
 
-              {r.why.length > 0 && (
+              {explain(r.window, r.got).length > 0 && (
                 <p className="mt-2 text-[13px] leading-relaxed text-muted">
-                  Почему: {r.why.join(", ")}
+                  {t("Почему")}: {explain(r.window, r.got).join(", ")}
                 </p>
               )}
 
               <p className="mt-3 font-mono text-[11px] leading-relaxed text-faint">
-                уровень {r.window.rms.toFixed(0)} дБ · подъём {r.window.attack.toFixed(2)} ·
-                тон {r.window.harmonic.toFixed(2)} · шумность {r.window.flatness.toFixed(2)} ·
-                непрерывность {r.window.duty.toFixed(2)} · резких начал{" "}
-                {r.window.onsets.toFixed(2)} · ровность {r.window.steady.toFixed(2)}
+                {t("уровень")} {r.window.rms.toFixed(0)} {t("дБ")} · {t("подъём")} {r.window.attack.toFixed(2)} ·{" "}
+                {t("тон")} {r.window.harmonic.toFixed(2)} · {t("шумность")} {r.window.flatness.toFixed(2)} ·{" "}
+                {t("непрерывность")} {r.window.duty.toFixed(2)} · {t("резких начал")}{" "}
+                {r.window.onsets.toFixed(2)} · {t("ровность")} {r.window.steady.toFixed(2)}
               </p>
             </li>
           ))}

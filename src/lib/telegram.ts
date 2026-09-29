@@ -1,3 +1,4 @@
+import { localeOf, tr } from "@/lib/i18n";
 import type { PersonBox } from "@/lib/vision/person";
 
 export const DEFAULT_TELEGRAM_BOT_TOKEN =
@@ -81,7 +82,7 @@ export async function captureVideoSnapshot(
     ctx.strokeRect(box.x, box.y, box.width, box.height);
 
     // Плашка с процентом уверенности
-    const scoreText = `Человек ${Math.round(box.score * 100)}%`;
+    const scoreText = `${tr("Человек")} ${Math.round(box.score * 100)}%`;
     ctx.font = "bold 14px sans-serif";
     const textWidth = ctx.measureText(scoreText).width;
     const tagHeight = 22;
@@ -96,8 +97,8 @@ export async function captureVideoSnapshot(
 
   // 3. Водяной знак системы мониторинга (CCTV watermark)
   const now = new Date();
-  const dateStr = now.toLocaleDateString("ru-RU");
-  const timeStr = now.toLocaleTimeString("ru-RU");
+  const dateStr = now.toLocaleDateString(localeOf());
+  const timeStr = now.toLocaleTimeString(localeOf());
   const watermark = `🌲 QORGAU CCTV | ${dateStr} ${timeStr}`;
 
   ctx.font = "12px monospace";
@@ -129,10 +130,10 @@ export async function sendTelegramPhoto(
   const config = { ...getTelegramConfig(), ...configOverride };
 
   if (!config.enabled) {
-    return { ok: false, error: "Отправка в Telegram отключена в настройках" };
+    return { ok: false, error: tr("Отправка в Telegram отключена в настройках") };
   }
   if (!config.botToken || !config.chatId) {
-    return { ok: false, error: "Не указан токен бота или Chat ID" };
+    return { ok: false, error: tr("Не указан токен бота или Chat ID") };
   }
 
   try {
@@ -157,7 +158,7 @@ export async function sendTelegramPhoto(
     if (data.ok && data.result) {
       return { ok: true, messageId: data.result.message_id };
     }
-    return { ok: false, error: data.description || "Неизвестная ошибка Telegram API" };
+    return { ok: false, error: data.description || tr("Неизвестная ошибка Telegram API") };
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
     return { ok: false, error: message };
@@ -174,24 +175,24 @@ export async function sendPersonAlert(params: {
   sourceName?: string;
   configOverride?: Partial<TelegramConfig>;
 }): Promise<SendPhotoResult> {
-  const { video, boxes, score, sourceName = "Пост наблюдения (камера)", configOverride } = params;
+  const { video, boxes, score, sourceName = tr("Пост наблюдения (камера)"), configOverride } = params;
 
   const photoBlob = await captureVideoSnapshot(video, boxes);
   if (!photoBlob) {
-    return { ok: false, error: "Не удалось получить кадр с камеры" };
+    return { ok: false, error: tr("Не удалось получить кадр с камеры") };
   }
 
   const now = new Date();
-  const time = now.toLocaleTimeString("ru-RU", { hour: "2-digit", minute: "2-digit", second: "2-digit" });
-  const date = now.toLocaleDateString("ru-RU");
+  const time = now.toLocaleTimeString(localeOf(), { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+  const date = now.toLocaleDateString(localeOf());
 
   const caption = [
-    `🚨 <b>ВНИМАНИЕ: В КАДРЕ ОБНАРУЖЕН ЧЕЛОВЕК!</b>`,
+    `🚨 <b>${tr("ВНИМАНИЕ: В КАДРЕ ОБНАРУЖЕН ЧЕЛОВЕК!")}</b>`,
     ``,
-    `📍 <b>Источник:</b> ${sourceName}`,
-    `🎯 <b>Уверенность:</b> ${Math.round(score * 100)}%`,
-    `🕒 <b>Время:</b> ${date} в ${time}`,
-    `🌲 <i>Система мониторинга Qorgau</i>`,
+    `📍 <b>${tr("Источник:")}</b> ${sourceName}`,
+    `🎯 <b>${tr("Уверенность:")}</b> ${Math.round(score * 100)}%`,
+    `🕒 <b>${tr("Время:")}</b> ${tr("{date} в {time}", { date, time })}`,
+    `🌲 <i>${tr("Система мониторинга Qorgau")}</i>`,
   ].join("\n");
 
   return sendTelegramPhoto(photoBlob, caption, configOverride);

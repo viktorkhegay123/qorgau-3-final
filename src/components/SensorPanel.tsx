@@ -4,6 +4,8 @@ import { useCallback, useEffect, useRef, useState } from "react";
 
 import type { Board, BoardsResult } from "@/hooks/useBoards";
 import { AudioVisualizer } from "@/components/AudioVisualizer";
+import { useLang } from "@/context/LanguageContext";
+import { tr } from "@/lib/i18n";
 import { AudioDiagramModal } from "@/components/AudioDiagramModal";
 import { CameraPanel } from "@/components/CameraPanel";
 import {
@@ -72,7 +74,7 @@ const selectClass =
 function gpsNote(board: Board): string {
   if (!board.gps) return "";
   if (board.gps.fix) return ` · GPS ${board.gps.sats} ${plural(board.gps.sats, "спутник", "спутника", "спутников")}`;
-  return board.gps.seen ? " · GPS ищет спутники" : " · GPS молчит";
+  return board.gps.seen ? ` · ${tr("GPS ищет спутники")}` : ` · ${tr("GPS молчит")}`;
 }
 
 /** A board and what its device is hearing, on one row. */
@@ -91,6 +93,7 @@ function BoardRow({
   onRetry: () => void;
   onOpen: () => void;
 }) {
+  const { t } = useLang();
   const device = devices.find((d) => d.id === board.deviceId) ?? null;
   const top = topSoundClass(device?.classification ?? null);
   const quiet = board.state === "listening" && board.lastAt > 0 && Date.now() - board.lastAt > 3000;
@@ -119,14 +122,14 @@ function BoardRow({
             </span>
             <span className="block truncate text-[11px] text-faint">
               {board.state === "error"
-                ? "ошибка"
+                ? t("ошибка")
                 : board.state === "connecting"
-                  ? "открываю порт…"
+                  ? t("открываю порт…")
                   : board.boardId === null
-                    ? "жду первый кадр…"
+                    ? t("жду первый кадр…")
                     : quiet
-                      ? "кадры не идут"
-                      : `${board.frames} кадров${board.battery !== null ? ` · ${board.battery}%` : ""}${gpsNote(board)}`}
+                      ? t("кадры не идут")
+                      : `${t("{n} кадров", { n: board.frames })}${board.battery !== null ? ` · ${board.battery}%` : ""}${gpsNote(board)}`}
             </span>
             {/*
               Плата проверяет микрофон при старте и говорит прямым текстом,
@@ -137,7 +140,7 @@ function BoardRow({
             */}
             {board.mic !== null && !board.mic.startsWith("ok") && (
               <span className="mt-0.5 block text-[11px] leading-snug text-alarm">
-                микрофон: {board.mic}
+                {t("микрофон")}: {board.mic}
               </span>
             )}
           </span>
@@ -165,8 +168,8 @@ function BoardRow({
           <button
             type="button"
             onClick={onDisconnect}
-            aria-label="Отключить плату"
-            title="Отключить"
+            aria-label={t("Отключить плату")}
+            title={t("Отключить")}
             className="flex h-6 w-6 items-center justify-center rounded-full bg-subtle text-muted transition-all duration-300 ease-apple hover:bg-raised hover:text-ink active:scale-90"
           >
             <svg width="8" height="8" viewBox="0 0 10 10" aria-hidden="true">
@@ -184,7 +187,7 @@ function BoardRow({
             onClick={onRetry}
             className="shrink-0 rounded-md bg-alarm px-2.5 py-1 text-[11px] font-medium text-white shadow-sm transition-all duration-200 hover:bg-alarm/90 active:scale-95"
           >
-            Повторить
+            {t("Повторить")}
           </button>
         </div>
       )}
@@ -197,7 +200,7 @@ function BoardRow({
             onChange={(event) => onBind(event.target.value)}
             className={`${selectClass} py-1.5 text-[12px]`}
           >
-            {board.deviceId === null && <option value="">выберите устройство</option>}
+            {board.deviceId === null && <option value="">{t("выберите устройство")}</option>}
             {devices.map((d) => (
               <option key={d.id} value={d.id}>
                 {d.name} · {d.id}
@@ -235,6 +238,7 @@ export function SensorPanel({
   const [playing, setPlaying] = useState<string | null>(null);
   const [connecting, setConnecting] = useState(false);
   const [modalOpen, setModalOpen] = useState(false);
+  const { t } = useLang();
 
   useEffect(() => {
     // Start collapsed on small mobile screens so the map and basemap switcher are visible
@@ -260,7 +264,7 @@ export function SensorPanel({
       setAiLoading(true);
       loadAiClassifier((info) => {
         if (info && typeof info.progress === "number") {
-          setAiProgressText(`Загрузка нейросети ИИ: ${Math.round(info.progress)}%`);
+          setAiProgressText(tr("Загрузка нейросети ИИ: {n}%", { n: Math.round(info.progress) }));
         }
       })
         .then(() => {
@@ -365,12 +369,12 @@ export function SensorPanel({
       return;
     }
     if (devices.length === 0) {
-      setError("Сначала добавьте устройство на карте, нажав кнопку «+» или «Добавить устройство».");
+      setError(tr("Сначала добавьте устройство на карте, нажав кнопку «+» или «Добавить устройство»."));
       return;
     }
     const targetId = sensorDeviceId || devices[0]?.id;
     if (!targetId) {
-      setError("Выберите устройство для передачи звука микрофона.");
+      setError(tr("Выберите устройство для передачи звука микрофона."));
       return;
     }
     try {
@@ -386,8 +390,8 @@ export function SensorPanel({
     } catch (err) {
       setError(
         err instanceof Error && err.name === "NotAllowedError"
-          ? "Доступ к микрофону запрещён. Разрешите его в адресной строке браузера."
-          : `Микрофон не открылся: ${err instanceof Error ? err.message : String(err)}`,
+          ? tr("Доступ к микрофону запрещён. Разрешите его в адресной строке браузера.")
+          : tr("Микрофон не открылся: {msg}", { msg: err instanceof Error ? err.message : String(err) }),
       );
     }
   }, [sensorDeviceId, devices, stopMic, publish, handleAudioPcm, micOn, sensitivity]);
@@ -400,7 +404,7 @@ export function SensorPanel({
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
       if (!/No port selected|NotFoundError/i.test(message)) {
-        setError(`Не удалось открыть порт: ${message}`);
+        setError(tr("Не удалось открыть порт: {msg}", { msg: message }));
       }
     } finally {
       setConnecting(false);
@@ -412,12 +416,12 @@ export function SensorPanel({
       setError(null);
       sampleRef.current?.stop();
       if (devices.length === 0) {
-        setError("Сначала добавьте устройство на карте, нажав кнопку «+» или «Добавить устройство».");
+        setError(tr("Сначала добавьте устройство на карте, нажав кнопку «+» или «Добавить устройство»."));
         return;
       }
       const targetId = sensorDeviceId || devices[0]?.id;
       if (!targetId) {
-        setError("Выберите устройство для воспроизведения аудио.");
+        setError(tr("Выберите устройство для воспроизведения аудио."));
         return;
       }
       setPlaying(sample.file);
@@ -434,7 +438,7 @@ export function SensorPanel({
         sampleRef.current = handle;
         await handle.done;
       } catch (err) {
-        setError(`Не удалось проиграть файл: ${err instanceof Error ? err.message : String(err)}`);
+        setError(tr("Не удалось проиграть файл: {msg}", { msg: err instanceof Error ? err.message : String(err) }));
       } finally {
         sampleRef.current = null;
         setPlaying((current) => (current === sample.file ? null : current));
@@ -451,12 +455,12 @@ export function SensorPanel({
 
   const summary =
     listeningBoards > 0
-      ? `${listeningBoards} ${plural(listeningBoards, "плата", "платы", "плат")}${micOn ? " + микрофон" : ""}`
+      ? `${listeningBoards} ${plural(listeningBoards, "плата", "платы", "плат")}${micOn ? ` + ${t("микрофон")}` : ""}`
       : micOn
-        ? "микрофон ноутбука"
+        ? t("микрофон ноутбука")
         : playing
-          ? "проигрывание файла"
-          : "не слушает";
+          ? t("проигрывание файла")
+          : t("не слушает");
 
   return (
     // Top-left: the basemap pill owns the top-right, and the map attribution
@@ -473,7 +477,7 @@ export function SensorPanel({
               listening ? "animate-pulse bg-accent" : "bg-faint"
             }`}
           />
-          <span className="text-[15px] font-medium">Датчики</span>
+          <span className="text-[15px] font-medium">{t("Датчики")}</span>
           <span className="min-w-0 truncate text-[12px] text-muted">{summary}</span>
         </span>
         <svg
@@ -493,9 +497,9 @@ export function SensorPanel({
         <div className="border-t border-edge px-4 pb-4 pt-3">
           {/* ── Boards over USB ─────────────────────────────────────── */}
           <div className="mb-1.5 flex items-baseline justify-between">
-            <p className="stat-label">Платы по USB</p>
+            <p className="stat-label">{t("Платы по USB")}</p>
             {boards.supported && boards.boards.length > 0 && (
-              <span className="text-[11px] text-faint">подключаются сами</span>
+              <span className="text-[11px] text-faint">{t("подключаются сами")}</span>
             )}
           </div>
 
@@ -521,33 +525,33 @@ export function SensorPanel({
             disabled={!boards.supported || connecting}
             title={
               boards.supported
-                ? "Выбрать COM-порт платы ESP32-S3"
-                : "Web Serial есть только в Chrome и Edge"
+                ? t("Выбрать COM-порт платы ESP32-S3")
+                : t("Web Serial есть только в Chrome и Edge")
             }
             className={`${buttonClass} w-full bg-raised text-ink hover:bg-raised/70`}
           >
             {connecting
-              ? "Выбор порта…"
+              ? t("Выбор порта…")
               : boards.boards.length > 0
-                ? "Подключить ещё плату"
-                : "Подключить плату ESP32"}
+                ? t("Подключить ещё плату")
+                : t("Подключить плату ESP32")}
           </button>
           <p className="mt-1.5 text-[11px] leading-relaxed text-faint">
             {boards.supported
-              ? "Выбрать порт нужно один раз. Дальше плата подключается сама, как только её воткнули, и находит своё устройство по ID."
-              : "Web Serial есть только в Chrome и Edge."}
+              ? t("Выбрать порт нужно один раз. Дальше плата подключается сама, как только её воткнули, и находит своё устройство по ID.")
+              : t("Web Serial есть только в Chrome и Edge.")}
           </p>
 
           {/* ── The laptop's own sound ─────────────────────────────── */}
           <div className="mt-4 border-t border-edge pt-3">
-            <label className="stat-label mb-1.5 block">Микрофон и файлы → устройство</label>
+            <label className="stat-label mb-1.5 block">{t("Микрофон и файлы → устройство")}</label>
             <select
               value={sensorDeviceId}
               onChange={(event) => onSensorDeviceChange(event.target.value)}
               disabled={devices.length === 0}
               className={`${selectClass} mb-2`}
             >
-              {devices.length === 0 && <option value="">сначала добавьте устройство на карте</option>}
+              {devices.length === 0 && <option value="">{t("сначала добавьте устройство на карте")}</option>}
               {devices.map((device) => (
                 <option key={device.id} value={device.id}>
                   {device.name}
@@ -561,18 +565,18 @@ export function SensorPanel({
                 <span className="text-[12px] font-medium text-ink flex items-center gap-1.5">
                   {aiMode ? (
                     <>
-                      <span className="text-accent">🧠</span> Нейросеть AST
+                      <span className="text-accent">🧠</span> {t("Нейросеть AST")}
                     </>
                   ) : (
                     <>
-                      <span className="text-accent">⚡</span> DSP Движок (ESP32)
+                      <span className="text-accent">⚡</span> {t("DSP Движок (ESP32)")}
                     </>
                   )}
                 </span>
                 {aiMode && aiLoading && (
                   <span className="flex items-center gap-1.5 text-[11px] text-accent">
                     <span className="inline-block h-2.5 w-2.5 animate-spin rounded-full border-2 border-accent border-t-transparent" />
-                    {aiProgressText ?? "Загрузка…"}
+                    {aiProgressText ?? t("Загрузка…")}
                   </span>
                 )}
               </div>
@@ -584,9 +588,9 @@ export function SensorPanel({
                     ? "bg-accent text-white shadow-sm"
                     : "bg-subtle text-muted hover:text-ink"
                 }`}
-                title={aiMode ? "Переключить на быстрый процессор DSP" : "Включить экспериментальную нейросеть AST"}
+                title={aiMode ? t("Переключить на быстрый процессор DSP") : t("Включить экспериментальную нейросеть AST")}
               >
-                {aiMode ? "ИИ (Тяжёлый)" : "⚡ Быстрый DSP"}
+                {aiMode ? t("ИИ (Тяжёлый)") : t("⚡ Быстрый DSP")}
               </button>
             </div>
 
@@ -594,10 +598,10 @@ export function SensorPanel({
             <div className="mb-2 rounded-xl bg-raised p-2 border border-edge/60">
               <div className="flex items-center justify-between mb-1.5 px-0.5">
                 <span className="text-[11px] font-medium text-muted flex items-center gap-1">
-                  <span>🎯</span> Чувствительность
+                  <span>🎯</span> {t("Чувствительность")}
                 </span>
                 <span className="text-[10px] text-muted">
-                  {SENSITIVITY_CONFIGS[sensitivity].shortLabel}
+                  {t(SENSITIVITY_CONFIGS[sensitivity].shortLabel)}
                 </span>
               </div>
               <div className="grid grid-cols-3 gap-1 bg-subtle p-0.5 rounded-lg">
@@ -614,15 +618,15 @@ export function SensorPanel({
                           ? "bg-raised text-ink shadow-xs font-semibold"
                           : "text-muted hover:text-ink hover:bg-raised/40"
                       }`}
-                      title={cfg.description}
+                      title={t(cfg.description)}
                     >
-                      {mode === "room" ? "🛡️ Помещение" : mode === "balanced" ? "⚖️ Баланс" : "🌲 Лес"}
+                      {mode === "room" ? t("🛡️ Помещение") : mode === "balanced" ? t("⚖️ Баланс") : t("🌲 Лес")}
                     </button>
                   );
                 })}
               </div>
               <p className="mt-1 px-0.5 text-[10px] leading-tight text-muted/80">
-                {SENSITIVITY_CONFIGS[sensitivity].description}
+                {t(SENSITIVITY_CONFIGS[sensitivity].description)}
               </p>
             </div>
 
@@ -630,12 +634,12 @@ export function SensorPanel({
               type="button"
               onClick={() => void toggleMic()}
               disabled={connecting || devices.length === 0}
-              title={devices.length === 0 ? "Сначала добавьте устройство на карте" : undefined}
+              title={devices.length === 0 ? t("Сначала добавьте устройство на карте") : undefined}
               className={`${buttonClass} w-full ${
                 micOn ? "bg-accent text-white" : "bg-raised text-ink hover:bg-raised/70"
               }`}
             >
-              {micOn ? "Выключить микрофон" : "Микрофон ноутбука"}
+              {micOn ? t("Выключить микрофон") : t("Микрофон ноутбука")}
             </button>
           </div>
 
@@ -672,13 +676,13 @@ export function SensorPanel({
 
             {live?.reasons.length ? (
               <p className="mt-1 text-[12px] leading-relaxed text-muted">
-                Почему: {live.reasons.join(", ")}
+                {t("Почему")}: {live.reasons.join(", ")}
               </p>
             ) : (
               <p className="mt-1 text-[12px] text-faint">
                 {target
-                  ? "Подключите плату, включите микрофон или проиграйте файл — сайт разберёт звук."
-                  : "Добавьте устройство, чтобы было к чему привязать звук."}
+                  ? t("Подключите плату, включите микрофон или проиграйте файл — сайт разберёт звук.")
+                  : t("Добавьте устройство, чтобы было к чему привязать звук.")}
               </p>
             )}
 
@@ -687,7 +691,7 @@ export function SensorPanel({
               <AudioVisualizer
                 live={live}
                 classification={classification}
-                title={target?.name ?? "Аудио-осциллограф"}
+                title={target?.name ?? t("Аудио-осциллограф")}
                 height={125}
                 showControls={true}
                 defaultMode="combo"
@@ -704,9 +708,7 @@ export function SensorPanel({
             */}
             {live && live.rms <= SILENT_INPUT_DB && (
               <p className="mt-2 rounded-lg bg-alarm-soft px-3 py-2 text-[12px] leading-relaxed text-alarm">
-                Звук не приходит: уровень на нуле. Проверьте, что выбран нужный микрофон и он не
-                выключен в системе, дайте сайту доступ к микрофону и попробуйте ещё раз. С платой —
-                что она шлёт кадры и что Монитор порта закрыт.
+                {t("Звук не приходит: уровень на нуле. Проверьте, что выбран нужный микрофон и он не выключен в системе, дайте сайту доступ к микрофону и попробуйте ещё раз. С платой — что она шлёт кадры и что Монитор порта закрыт.")}
               </p>
             )}
           </div>
@@ -739,11 +741,11 @@ export function SensorPanel({
 
           {/* Sample files */}
           <div className="mt-3">
-            <p className="stat-label mb-1.5">Тестовые звуки</p>
+            <p className="stat-label mb-1.5">{t("Тестовые звуки")}</p>
             {samples.length === 0 ? (
               <p className="text-[12px] leading-relaxed text-faint">
-                Положите .wav или .mp3 в <code className="font-mono">public/audio/</code> — они
-                появятся здесь сами.
+                {t("Положите .wav или .mp3 в")} <code className="font-mono">public/audio/</code>{" "}
+                {t("— они появятся здесь сами.")}
               </p>
             ) : (
               <div className="flex flex-wrap gap-1.5">
@@ -753,14 +755,14 @@ export function SensorPanel({
                     type="button"
                     onClick={() => void playFile(sample)}
                     disabled={playing !== null || devices.length === 0}
-                    title={devices.length === 0 ? "Сначала добавьте устройство на карте" : undefined}
+                    title={devices.length === 0 ? t("Сначала добавьте устройство на карте") : undefined}
                     className={`rounded-full px-3 py-1.5 text-[12px] font-medium transition-all duration-300 ease-apple active:scale-95 disabled:opacity-40 ${
                       playing === sample.file
                         ? "bg-accent text-canvas"
                         : "bg-raised text-ink hover:bg-raised/70"
                     }`}
                   >
-                    {sample.title ?? sample.expectedLabel ?? sample.name}
+                    {t(sample.title ?? sample.expectedLabel ?? sample.name)}
                   </button>
                 ))}
               </div>
@@ -776,7 +778,7 @@ export function SensorPanel({
         <AudioDiagramModal
           live={live}
           classification={classification}
-          deviceName={target?.name ?? "Датчик звука"}
+          deviceName={target?.name ?? t("Датчик звука")}
           onClose={() => setModalOpen(false)}
         />
       )}

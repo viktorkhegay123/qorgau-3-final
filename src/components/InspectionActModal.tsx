@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef } from "react";
+import { useLang } from "@/context/LanguageContext";
 import { generateActNumber, LEGAL_QUALIFICATIONS } from "@/lib/export/inspectionAct";
 import { SOUND_CLASS_LABELS, SOURCE_LABELS, type SoundEvent } from "@/lib/types";
 
@@ -11,6 +12,7 @@ export interface InspectionActModalProps {
 
 export function InspectionActModal({ event, onClose }: InspectionActModalProps) {
   const modalRef = useRef<HTMLDivElement | null>(null);
+  const { t, locale } = useLang();
 
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -24,12 +26,12 @@ export function InspectionActModal({ event, onClose }: InspectionActModalProps) 
 
   const actNum = generateActNumber(event);
   const dateObj = new Date(event.at);
-  const dateStr = dateObj.toLocaleDateString("ru-RU", {
+  const dateStr = dateObj.toLocaleDateString(locale, {
     day: "numeric",
     month: "long",
     year: "numeric",
   });
-  const timeStr = dateObj.toLocaleTimeString("ru-RU", {
+  const timeStr = dateObj.toLocaleTimeString(locale, {
     hour: "2-digit",
     minute: "2-digit",
     second: "2-digit",
@@ -55,7 +57,7 @@ export function InspectionActModal({ event, onClose }: InspectionActModalProps) 
           <div className="flex items-center gap-2">
             <span className="flex h-2.5 w-2.5 rounded-full bg-danger animate-pulse" />
             <span className="text-sm font-semibold text-neutral-800">
-              Официальный акт фиксации правонарушения
+              {t("Официальный акт фиксации правонарушения")}
             </span>
           </div>
 
@@ -70,13 +72,13 @@ export function InspectionActModal({ event, onClose }: InspectionActModalProps) 
                 <path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2" />
                 <rect x="6" y="14" width="12" height="8" />
               </svg>
-              Распечатать акт (PDF)
+              {t("Распечатать акт (PDF)")}
             </button>
             <button
               type="button"
               onClick={onClose}
               className="rounded-lg p-1.5 text-neutral-500 hover:bg-neutral-200 transition"
-              aria-label="Закрыть"
+              aria-label={t("Закрыть")}
             >
               <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
                 <line x1="18" y1="6" x2="6" y2="18" />
@@ -91,18 +93,18 @@ export function InspectionActModal({ event, onClose }: InspectionActModalProps) 
           {/* Header of the official form */}
           <div className="text-center border-b-2 border-neutral-900 pb-5 mb-6">
             <div className="text-[11px] uppercase tracking-widest text-neutral-600 font-sans font-bold">
-              Министерство экологии и природных ресурсов Республики Казахстан
+              {t("Министерство экологии и природных ресурсов Республики Казахстан")}
             </div>
             <div className="text-[12px] uppercase tracking-wider text-neutral-800 font-sans font-bold mt-0.5">
-              Комитет лесного хозяйства и животного мира · РГКП «ПО «Охотзоопром»
+              {t("Комитет лесного хозяйства и животного мира · РГКП «ПО «Охотзоопром»")}
             </div>
             <div className="text-[10px] text-neutral-500 font-sans mt-0.5">
-              Иле-Алатауский государственный национальный природный парк
+              {t("Иле-Алатауский государственный национальный природный парк")}
             </div>
 
             <div className="mt-5 inline-block">
               <h1 className="text-lg font-bold uppercase tracking-tight text-neutral-950 font-sans">
-                Акт фиксации признаков экологического правонарушения
+                {t("Акт фиксации признаков экологического правонарушения")}
               </h1>
               <div className="text-sm font-semibold font-mono text-neutral-700 mt-1">
                 № {actNum}
@@ -110,17 +112,17 @@ export function InspectionActModal({ event, onClose }: InspectionActModalProps) 
             </div>
 
             <div className="flex justify-between items-center text-xs font-sans text-neutral-600 mt-4 px-2">
-              <div>Место: г. Алматы / Иле-Алатауский ГНПП</div>
-              <div>Дата фиксации: {dateStr}, {timeStr}</div>
+              <div>{t("Место: г. Алматы / Иле-Алатауский ГНПП")}</div>
+              <div>{t("Дата фиксации:")} {dateStr}, {timeStr}</div>
             </div>
           </div>
 
           {/* Body content */}
           <div className="space-y-5 text-[13px] text-neutral-900">
             <p className="text-justify indent-6">
-              Настоящий акт составлен на основании автоматической телеметрической фиксации аппаратно-программным
-              комплексом мониторинга дикой природы <b>«QORGAU»</b> (акустическая станция с сенсором высокой чувствительности
-              MEMS INMP441 и визуальный пост оптического слежения).
+              {t("Настоящий акт составлен на основании автоматической телеметрической фиксации аппаратно-программным комплексом мониторинга дикой природы")}{" "}
+              <b>«QORGAU»</b>{" "}
+              {t("(акустическая станция с сенсором высокой чувствительности MEMS INMP441 и визуальный пост оптического слежения).")}
             </p>
 
             {/* General parameters table */}
@@ -128,28 +130,28 @@ export function InspectionActModal({ event, onClose }: InspectionActModalProps) 
               <table className="w-full text-left border-collapse">
                 <tbody>
                   <tr className="border-b border-neutral-200 bg-neutral-50">
-                    <td className="w-1/3 py-2 px-3 font-semibold text-neutral-600">Зафиксированное событие:</td>
+                    <td className="w-1/3 py-2 px-3 font-semibold text-neutral-600">{t("Зафиксированное событие:")}</td>
                     <td className="py-2 px-3 font-bold text-red-700 text-sm">{soundLabel} ({event.value}%)</td>
                   </tr>
                   <tr className="border-b border-neutral-200">
-                    <td className="py-2 px-3 font-semibold text-neutral-600">Оборудование / Источник:</td>
+                    <td className="py-2 px-3 font-semibold text-neutral-600">{t("Оборудование / Источник:")}</td>
                     <td className="py-2 px-3">{event.deviceName || event.deviceId} ({sourceLabel})</td>
                   </tr>
                   <tr className="border-b border-neutral-200 bg-neutral-50">
-                    <td className="py-2 px-3 font-semibold text-neutral-600">Координаты фиксации:</td>
+                    <td className="py-2 px-3 font-semibold text-neutral-600">{t("Координаты фиксации:")}</td>
                     <td className="py-2 px-3 font-mono font-medium">
                       {event.lat !== undefined && event.lng !== undefined
                         ? `${event.lat.toFixed(6)}° N, ${event.lng.toFixed(6)}° E`
-                        : "43.0561° N, 76.9848° E (Иле-Алатауский ГНПП)"}
+                        : t("43.0561° N, 76.9848° E (Иле-Алатауский ГНПП)")}
                     </td>
                   </tr>
                   <tr className="border-b border-neutral-200">
-                    <td className="py-2 px-3 font-semibold text-neutral-600">Точное время инцидента:</td>
-                    <td className="py-2 px-3">{dateStr} в {timeStr} (время г. Астана / Алматы)</td>
+                    <td className="py-2 px-3 font-semibold text-neutral-600">{t("Точное время инцидента:")}</td>
+                    <td className="py-2 px-3">{t("{date} в {time}", { date: dateStr, time: timeStr })} {t("(время г. Астана / Алматы)")}</td>
                   </tr>
                   <tr className="bg-neutral-50">
-                    <td className="py-2 px-3 font-semibold text-neutral-600">Акустический / оптический профиль:</td>
-                    <td className="py-2 px-3 italic">{event.reasons.join("; ") || "Спектральный отпечаток подтвержден классификатором"}</td>
+                    <td className="py-2 px-3 font-semibold text-neutral-600">{t("Акустический / оптический профиль:")}</td>
+                    <td className="py-2 px-3 italic">{event.reasons.join("; ") || t("Спектральный отпечаток подтвержден классификатором")}</td>
                   </tr>
                 </tbody>
               </table>
@@ -159,17 +161,17 @@ export function InspectionActModal({ event, onClose }: InspectionActModalProps) 
             {event.photoUrl && (
               <div className="mt-4 border border-neutral-300 rounded p-3 bg-neutral-50">
                 <div className="font-sans text-xs font-bold uppercase text-neutral-700 mb-2">
-                  Приложение 1. Фотоматериал с автоматической фотоловушки / камеры поста
+                  {t("Приложение 1. Фотоматериал с автоматической фотоловушки / камеры поста")}
                 </div>
                 <div className="flex justify-center">
                   <img
                     src={event.photoUrl}
-                    alt="Фотоснимок нарушения"
+                    alt={t("Фотоснимок нарушения")}
                     className="max-h-60 rounded border border-neutral-400 object-contain shadow-sm"
                   />
                 </div>
                 <div className="text-[10px] text-neutral-500 font-mono text-center mt-1.5">
-                  Кадр синхронизирован с меткой времени детекции нейросетью. Наложен водяной знак CCTV QORGAU.
+                  {t("Кадр синхронизирован с меткой времени детекции нейросетью. Наложен водяной знак CCTV QORGAU.")}
                 </div>
               </div>
             )}
@@ -177,7 +179,7 @@ export function InspectionActModal({ event, onClose }: InspectionActModalProps) 
             {/* Legal Qualification Section */}
             <div className="mt-5 border-l-4 border-red-700 bg-red-50/70 p-4 rounded-r font-sans text-xs">
               <div className="font-bold text-red-900 text-sm mb-1">
-                Правовая квалификация деяния (Законодательство Республики Казахстан):
+                {t("Правовая квалификация деяния (Законодательство Республики Казахстан):")}
               </div>
               <div className="font-semibold text-red-800 mb-1.5">
                 {legal.article} — «{legal.title}»
@@ -186,19 +188,21 @@ export function InspectionActModal({ event, onClose }: InspectionActModalProps) 
                 {legal.sanction}
               </p>
               <div className="mt-2 text-[11px] text-neutral-600 border-t border-red-200/80 pt-1.5">
-                Дополнительные применимые нормы: <b>Статья 339 УК РК</b> (ответственность за уничтожение или угрозу редким краснокнижным видам — снежный барс / Uncia uncia, архар, тяньшанский медведь), <b>Статья 380 КоАП РК</b> (нарушение режима охраны ООПТ).
+                {t("Дополнительные применимые нормы:")} <b>{t("Статья 339 УК РК")}</b>{" "}
+                {t("(ответственность за уничтожение или угрозу редким краснокнижным видам — снежный барс / Uncia uncia, архар, тяньшанский медведь),")}{" "}
+                <b>{t("Статья 380 КоАП РК")}</b> {t("(нарушение режима охраны ООПТ).")}
               </div>
             </div>
 
             {/* Operational Directives */}
             <div className="space-y-1.5">
               <div className="font-sans font-bold text-xs uppercase text-neutral-800">
-                Постановление и оперативные указания:
+                {t("Постановление и оперативные указания:")}
               </div>
               <ol className="list-decimal list-inside text-justify space-y-1 text-xs">
-                <li>Передать координаты сектора инцидента дежурному экипажу егерского патруля РГКП «ПО «Охотзоопром» для немедленного перехвата.</li>
-                <li>Приобщить настоящий акт и цифровую телеметрию к материалам протокола задержания и направить в природоохранную полицию.</li>
-                <li>Произвести осмотр прилегающей территории на предмет обнаружения гильз, капканов, следов шин или незаконно срубленной древесины.</li>
+                <li>{t("Передать координаты сектора инцидента дежурному экипажу егерского патруля РГКП «ПО «Охотзоопром» для немедленного перехвата.")}</li>
+                <li>{t("Приобщить настоящий акт и цифровую телеметрию к материалам протокола задержания и направить в природоохранную полицию.")}</li>
+                <li>{t("Произвести осмотр прилегающей территории на предмет обнаружения гильз, капканов, следов шин или незаконно срубленной древесины.")}</li>
               </ol>
             </div>
 
@@ -206,24 +210,24 @@ export function InspectionActModal({ event, onClose }: InspectionActModalProps) 
             <div className="mt-10 pt-6 border-t border-neutral-300 font-sans text-xs">
               <div className="grid grid-cols-2 gap-8">
                 <div>
-                  <div className="text-neutral-600 mb-6">Дежурный оператор системы «QORGAU»:</div>
+                  <div className="text-neutral-600 mb-6">{t("Дежурный оператор системы «QORGAU»:")}</div>
                   <div className="border-b border-neutral-400 pb-1 flex justify-between text-neutral-500">
-                    <span>(подпись)</span>
-                    <span className="font-medium text-neutral-800">/ оператор смены /</span>
+                    <span>{t("(подпись)")}</span>
+                    <span className="font-medium text-neutral-800">{t("/ оператор смены /")}</span>
                   </div>
                 </div>
                 <div>
-                  <div className="text-neutral-600 mb-6">Государственный инспектор «Охотзоопром»:</div>
+                  <div className="text-neutral-600 mb-6">{t("Государственный инспектор «Охотзоопром»:")}</div>
                   <div className="border-b border-neutral-400 pb-1 flex justify-between text-neutral-500">
-                    <span>(подпись)</span>
+                    <span>{t("(подпись)")}</span>
                     <span className="font-medium text-neutral-800">/ __________________ /</span>
                   </div>
                 </div>
               </div>
 
               <div className="mt-6 flex justify-between items-center text-[10px] text-neutral-400 font-mono">
-                <span>Электронный идентификатор: {actNum}</span>
-                <span>Сформировано АПК QORGAU · FLL BIOGLOW 2026-2027</span>
+                <span>{t("Электронный идентификатор:")} {actNum}</span>
+                <span>{t("Сформировано АПК QORGAU · FLL BIOGLOW 2026-2027")}</span>
               </div>
             </div>
           </div>

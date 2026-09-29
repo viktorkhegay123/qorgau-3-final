@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { useLang } from "@/context/LanguageContext";
 import { useTheme } from "@/context/ThemeContext";
 
 export type ConnectionState = "live" | "idle";
@@ -15,9 +16,6 @@ interface HeaderProps {
   connection?: ConnectionState;
   /** Shown after the label, e.g. "2 платы". */
   detail?: string;
-  /** Optional language toggle for the about page */
-  lang?: "ru" | "en";
-  onLangChange?: (lang: "ru" | "en") => void;
   incidentCount?: number;
   onOpenIncidents?: () => void;
   isSirenMuted?: boolean;
@@ -28,8 +26,6 @@ interface HeaderProps {
 export function Header({
   connection,
   detail,
-  lang,
-  onLangChange,
   incidentCount,
   onOpenIncidents,
   isSirenMuted,
@@ -37,6 +33,7 @@ export function Header({
   isSirenAlerting,
 }: HeaderProps) {
   const { theme, toggleTheme } = useTheme();
+  const { lang, setLang, t } = useLang();
   const state = connection ? CONNECTION[connection] : null;
 
   return (
@@ -64,30 +61,26 @@ export function Header({
         </Link>
 
         <div className="flex items-center gap-3 text-[13px] text-muted sm:gap-5">
-          {lang && onLangChange && (
-            <div className="hidden sm:flex rounded-full bg-subtle p-[2px]">
+          <div
+            role="group"
+            aria-label={t("Язык")}
+            className="flex rounded-full bg-subtle p-[2px]"
+          >
+            {(["en", "ru"] as const).map((code) => (
               <button
+                key={code}
                 type="button"
-                onClick={() => onLangChange("ru")}
-                aria-pressed={lang === "ru"}
-                className={`rounded-full px-2.5 py-1 text-[12px] font-medium transition-all duration-300 ease-apple ${
-                  lang === "ru" ? "bg-raised text-ink shadow-sm" : "text-muted hover:text-ink"
+                onClick={() => setLang(code)}
+                aria-pressed={lang === code}
+                title={code === "en" ? "English" : "Русский"} // i18n-ignore
+                className={`rounded-full px-2.5 py-1 text-[12px] font-medium uppercase transition-all duration-300 ease-apple ${
+                  lang === code ? "bg-raised text-ink shadow-sm" : "text-muted hover:text-ink"
                 }`}
               >
-                Русский
+                {code}
               </button>
-              <button
-                type="button"
-                onClick={() => onLangChange("en")}
-                aria-pressed={lang === "en"}
-                className={`rounded-full px-2.5 py-1 text-[12px] font-medium transition-all duration-300 ease-apple ${
-                  lang === "en" ? "bg-raised text-ink shadow-sm" : "text-muted hover:text-ink"
-                }`}
-              >
-                English
-              </button>
-            </div>
-          )}
+            ))}
+          </div>
 
           {state ? (
             <>
@@ -95,14 +88,14 @@ export function Header({
                 href="/about"
                 className="transition-colors duration-300 ease-apple hover:text-ink"
               >
-                О проекте
+                {t("О проекте")}
               </Link>
               <span
                 className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[12px] font-medium transition-colors duration-300 ease-apple ${state.pill}`}
               >
                 <span className={`h-1.5 w-1.5 rounded-full ${state.dot}`} />
-                <span className="hidden sm:inline">{state.label}</span>
-                <span className="sm:hidden">{connection === "live" ? "В эфире" : "Офлайн"}</span>
+                <span className="hidden sm:inline">{t(state.label)}</span>
+                <span className="sm:hidden">{connection === "live" ? t("В эфире") : t("Офлайн")}</span>
                 {detail && <span className="hidden sm:inline">· {detail}</span>}
               </span>
             </>
@@ -111,7 +104,7 @@ export function Header({
               href="/"
               className="transition-colors duration-300 ease-apple hover:text-ink"
             >
-              {lang === "en" ? "Map" : "Карта"}
+              {t("Карта")}
             </Link>
           )}
 
@@ -119,8 +112,8 @@ export function Header({
           <button
             type="button"
             onClick={toggleTheme}
-            aria-label={theme === "dark" ? "Переключить на светлую тему" : "Переключить на тёмную тему"}
-            title={theme === "dark" ? "Светлая тема" : "Тёмная тема"}
+            aria-label={theme === "dark" ? t("Переключить на светлую тему") : t("Переключить на тёмную тему")}
+            title={theme === "dark" ? t("Светлая тема") : t("Тёмная тема")}
             className="flex h-8 w-8 items-center justify-center rounded-full bg-subtle text-muted transition-all duration-300 ease-apple hover:bg-raised hover:text-ink active:scale-90"
           >
             {theme === "dark" ? (

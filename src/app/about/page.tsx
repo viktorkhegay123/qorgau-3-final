@@ -1,10 +1,8 @@
 "use client";
 
-import { useEffect, useState } from "react";
 import Link from "next/link";
 import { Header } from "@/components/Header";
-
-const LANG_STORAGE_KEY = "qorgau.lang.v1";
+import { useDocumentTitle, useLang } from "@/context/LanguageContext";
 
 const CONTENT = {
   ru: {
@@ -48,33 +46,14 @@ const CONTENT = {
 };
 
 export default function AboutPage() {
-  const [lang, setLang] = useState<"ru" | "en">("ru");
-
-  useEffect(() => {
-    try {
-      const saved = localStorage.getItem(LANG_STORAGE_KEY) as "ru" | "en" | null;
-      if (saved === "ru" || saved === "en") {
-        setLang(saved);
-      }
-    } catch {}
-  }, []);
-
-  useEffect(() => {
-    document.title = lang === "ru" ? "О проекте — Qorgau" : "About — Qorgau";
-  }, [lang]);
-
-  const changeLang = (next: "ru" | "en") => {
-    setLang(next);
-    try {
-      localStorage.setItem(LANG_STORAGE_KEY, next);
-    } catch {}
-  };
+  const { lang, setLang } = useLang();
+  useDocumentTitle("О проекте — Qorgau");
 
   const t = CONTENT[lang];
 
   return (
     <div className="min-h-[100dvh] bg-canvas text-ink">
-      <Header lang={lang} onLangChange={changeLang} />
+      <Header />
 
       <main className="mx-auto max-w-[720px] px-6 pb-40 pt-16 sm:px-8 sm:pt-24">
         {/* Language switch control in content */}
@@ -84,7 +63,7 @@ export default function AboutPage() {
           <div className="flex items-center gap-2 rounded-full bg-subtle p-1">
             <button
               type="button"
-              onClick={() => changeLang("ru")}
+              onClick={() => setLang("ru")}
               aria-pressed={lang === "ru"}
               className={`rounded-full px-3 py-1 text-[13px] font-medium transition-all duration-300 ease-apple ${
                 lang === "ru" ? "bg-raised text-ink shadow-sm" : "text-muted hover:text-ink"
@@ -94,7 +73,7 @@ export default function AboutPage() {
             </button>
             <button
               type="button"
-              onClick={() => changeLang("en")}
+              onClick={() => setLang("en")}
               aria-pressed={lang === "en"}
               className={`rounded-full px-3 py-1 text-[13px] font-medium transition-all duration-300 ease-apple ${
                 lang === "en" ? "bg-raised text-ink shadow-sm" : "text-muted hover:text-ink"

@@ -11,6 +11,7 @@ import Map, {
   type MapRef,
 } from "react-map-gl/maplibre";
 import "maplibre-gl/dist/maplibre-gl.css";
+import { useLang } from "@/context/LanguageContext";
 import { useTheme } from "@/context/ThemeContext";
 import { DeviceMarker } from "@/components/DeviceMarker";
 import {
@@ -49,6 +50,7 @@ interface DeviceMapProps {
 export function DeviceMap({ devices, selectedId, onSelect, mapRef, pick = null }: DeviceMapProps) {
   const fitted = useRef(false);
   const { theme } = useTheme();
+  const { t } = useLang();
   const [userSelectedStyle, setUserSelectedStyle] = useState<MapStyleName | null>(null);
 
   // When theme changes, keep basemap aligned with the theme unless the user explicitly chose satellite or terrain
@@ -232,8 +234,11 @@ export function DeviceMap({ devices, selectedId, onSelect, mapRef, pick = null }
               </span>
               <div className="pointer-events-none absolute bottom-full mb-2 hidden group-hover:flex whitespace-nowrap rounded-lg bg-black/85 px-2.5 py-1 text-[11px] font-medium text-white shadow-lifted backdrop-blur-sm z-50">
                 {triangulation.isMultiSensor
-                  ? `Акустическая триангуляция (${triangulation.alertCount} датчика, ~${triangulation.targetRadiusMeters} м)`
-                  : `Сектор источника звука (~${triangulation.targetRadiusMeters} м)`}
+                  ? t("Акустическая триангуляция ({count} датчика, ~{radius} м)", {
+                      count: triangulation.alertCount,
+                      radius: triangulation.targetRadiusMeters,
+                    })
+                  : t("Сектор источника звука (~{radius} м)", { radius: triangulation.targetRadiusMeters })}
               </div>
             </div>
           </Marker>
@@ -253,7 +258,7 @@ export function DeviceMap({ devices, selectedId, onSelect, mapRef, pick = null }
       {/* Basemap picker — permanently anchored in the top-right corner to never collide with SensorPanel on the left */}
       <div
         role="group"
-        aria-label="Переключение стиля карты"
+        aria-label={t("Переключение стиля карты")}
         className="glass absolute z-30 flex rounded-full p-[3px] shadow-card transition-all duration-300 ease-apple right-4 top-4 md:right-6 md:top-4"
       >
         {(Object.keys(MAP_STYLES) as MapStyleName[]).map((name) => (

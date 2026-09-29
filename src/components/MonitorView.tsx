@@ -12,6 +12,7 @@ import { SegmentedControl } from "@/components/SegmentedControl";
 import { SensorPanel } from "@/components/SensorPanel";
 import { StatsBar } from "@/components/StatsBar";
 import { IncidentHistoryModal } from "@/components/IncidentHistoryModal";
+import { useDocumentTitle, useLang } from "@/context/LanguageContext";
 import { InspectionActModal } from "@/components/InspectionActModal";
 import { useAlertSiren } from "@/hooks/useAlertSiren";
 import { useBoards, type Board } from "@/hooks/useBoards";
@@ -21,6 +22,7 @@ import { useNow } from "@/hooks/useNow";
 import { useReadings } from "@/hooks/useReadings";
 import { PARK_CENTER, isLegacyFakeDevice, isValidId, normaliseId } from "@/lib/devices/store";
 import { distanceMeters } from "@/lib/geo";
+import { tr } from "@/lib/i18n";
 import { plural } from "@/lib/time";
 import type { Device, DeviceFilter, SoundEvent } from "@/lib/types";
 
@@ -54,6 +56,8 @@ const NOTICE_MS = 7000;
 const GPS_MOVE_METERS = 8;
 
 export function MonitorView() {
+  const { t } = useLang();
+  useDocumentTitle("Qorgau — акустический мониторинг");
   // Everything lives in this page: the roster in localStorage, the readings in
   // memory, the classifier in the bundle. The site is static files, so it
   // opens from a URL with nothing installed — and nothing is faked to get there.
@@ -118,14 +122,14 @@ export function MonitorView() {
       }
       const record = store.add({
         id,
-        name: `Датчик ${id}`,
+        name: tr("Датчик {id}", { id }),
         lat: PARK_CENTER.lat,
         lng: PARK_CENTER.lng,
         origin: "board",
       });
       setNotice({
-        title: `Новая плата: ${record.id}`,
-        text: "Она добавлена в систему. Как только её GPS поймает спутники, она сама встанет на место; без GPS откройте её и нажмите «Переставить».",
+        title: tr("Новая плата: {id}", { id: record.id }),
+        text: tr("Она добавлена в систему. Как только её GPS поймает спутники, она сама встанет на место; без GPS откройте её и нажмите «Переставить»."),
       });
       return record.id;
     },
@@ -173,9 +177,9 @@ export function MonitorView() {
   const connection: ConnectionState = listeningBoards > 0 || micOn ? "live" : "idle";
   const connectionDetail =
     listeningBoards > 0
-      ? `${listeningBoards} ${plural(listeningBoards, "плата", "платы", "плат")}${micOn ? " + микрофон" : ""}`
+      ? `${listeningBoards} ${plural(listeningBoards, "плата", "платы", "плат")}${micOn ? ` + ${t("микрофон")}` : ""}`
       : micOn
-        ? "микрофон"
+        ? t("микрофон")
         : undefined;
 
   const visible = useMemo(
@@ -274,11 +278,14 @@ export function MonitorView() {
       if (form.mode === "add") {
         try {
           const record = store.add(values);
-          setNotice({ title: `${record.name} добавлено`, text: `ID ${record.id}. Подключите плату — она найдёт устройство по этому ID.` });
+          setNotice({
+            title: tr("{name} добавлено", { name: record.name }),
+            text: tr("ID {id}. Подключите плату — она найдёт устройство по этому ID.", { id: record.id }),
+          });
           setSelectedId(record.id);
           flyTo(record, 13.5);
         } catch (error) {
-          setNotice({ title: "Не добавлено", text: error instanceof Error ? error.message : String(error) });
+          setNotice({ title: tr("Не добавлено"), text: error instanceof Error ? error.message : String(error) });
           return;
         }
       } else {
@@ -296,7 +303,10 @@ export function MonitorView() {
       store.remove(device.id);
       forget(device.id);
       setSelectedId(null);
-      setNotice({ title: `${device.name} удалено`, text: "Точка и её история убраны с этого ноутбука." });
+      setNotice({
+        title: tr("{name} удалено", { name: device.name }),
+        text: tr("Точка и её история убраны с этого ноутбука."),
+      });
     },
     [store, forget],
   );
@@ -407,7 +417,7 @@ export function MonitorView() {
                 strokeLinecap="round"
               />
             </svg>
-            Устройства
+            {t("Устройства")}
           </button>
 
           {/* The sensor panel gets out of the way while a point is being picked. */}

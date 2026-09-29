@@ -19,6 +19,7 @@ import {
 } from "@/lib/audio/serialSensor";
 import { isLegacyFakeDevice, isValidId, normaliseId } from "@/lib/devices/store";
 import type { PublishFeatures } from "@/hooks/useReadings";
+import { tr } from "@/lib/i18n";
 
 export type BoardState = "connecting" | "listening" | "error";
 
@@ -114,12 +115,12 @@ function saveBindings(bindings: Record<string, string>): void {
 /** Errors Chrome throws for a port another program holds or when board resets. */
 function friendlyError(message: string): string {
   if (/already open|in use|Failed to open|access denied/i.test(message)) {
-    return "Порт занят другой программой. Закройте Монитор порта в Arduino IDE и нажмите «Повторить».";
+    return tr("Порт занят другой программой. Закройте Монитор порта в Arduino IDE и нажмите «Повторить».");
   }
   if (/device has been lost|device was disconnected|NetworkError|device disconnected/i.test(message)) {
-    return "Плата перезагрузилась (после загрузки прошивки) или провод был переподключён. Нажмите кнопку «Повторить».";
+    return tr("Плата перезагрузилась (после загрузки прошивки) или провод был переподключён. Нажмите кнопку «Повторить».");
   }
-  if (/No port selected|NotFoundError/i.test(message)) return "Порт не выбран.";
+  if (/No port selected|NotFoundError/i.test(message)) return tr("Порт не выбран.");
   return message;
 }
 

@@ -1,4 +1,5 @@
 import { magnitudeSpectrum } from "./fft";
+import { tr } from "@/lib/i18n";
 
 /**
  * The contract between every sound source and the classifier. The ESP32
@@ -83,8 +84,8 @@ export const BAND_EDGES: number[] = (() => {
 export function bandLabel(index: number): string {
   const lo = Math.round(BAND_EDGES[index]);
   const hi = Math.round(BAND_EDGES[index + 1]);
-  const fmt = (hz: number) => (hz >= 1000 ? `${(hz / 1000).toFixed(1)}к` : `${hz}`);
-  return `${fmt(lo)}–${fmt(hi)} Гц`;
+  const fmt = (hz: number) => (hz >= 1000 ? `${(hz / 1000).toFixed(1)}${tr("к")}` : `${hz}`);
+  return `${fmt(lo)}–${fmt(hi)} ${tr("Гц")}`;
 }
 
 const SILENCE_DB = -100;

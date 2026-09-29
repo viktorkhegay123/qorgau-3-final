@@ -1,6 +1,7 @@
 "use client";
 
 import { StatTile } from "@/components/BatteryIcon";
+import { useLang } from "@/context/LanguageContext";
 
 interface StatsBarProps {
   total: number;
@@ -15,16 +16,17 @@ interface StatsBarProps {
  * Online and alert counts pick up colour only when they mean something.
  */
 export function StatsBar({ total, online, alerts, onAdd }: StatsBarProps) {
+  const { t } = useLang();
   return (
     <div className="relative grid grid-cols-3 gap-2 rounded-2xl bg-surface p-4 shadow-card">
-      <StatTile value={total} label="Устройств" />
-      <StatTile value={online} label="В сети" tone={online > 0 ? "accent" : "ink"} />
-      <StatTile value={alerts} label="Тревог" tone={alerts > 0 ? "alarm" : "ink"} />
+      <StatTile value={total} label={t("Устройств")} />
+      <StatTile value={online} label={t("В сети")} tone={online > 0 ? "accent" : "ink"} />
+      <StatTile value={alerts} label={t("Тревог")} tone={alerts > 0 ? "alarm" : "ink"} />
       <button
         type="button"
         onClick={onAdd}
-        aria-label="Добавить устройство"
-        title="Добавить устройство"
+        aria-label={t("Добавить устройство")}
+        title={t("Добавить устройство")}
         className="absolute right-3 top-3 flex h-8 w-8 items-center justify-center rounded-full bg-accent text-white shadow-card transition-all duration-300 ease-apple hover:bg-accent-dim active:scale-90"
       >
         <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true">

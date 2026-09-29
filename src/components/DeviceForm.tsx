@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 
 import type { LatLng } from "@/components/DeviceMap";
+import { useLang } from "@/context/LanguageContext";
 import { isValidId, isValidLat, isValidLng, normaliseId } from "@/lib/devices/store";
 
 export interface DeviceFormValues {
@@ -58,6 +59,7 @@ export function DeviceForm({
   onSubmit,
   onCancel,
 }: DeviceFormProps) {
+  const { t } = useLang();
   const [id, setId] = useState(initial.id);
   const [name, setName] = useState(initial.name);
   const [lat, setLat] = useState(initial.lat.toFixed(5));
@@ -81,7 +83,7 @@ export function DeviceForm({
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [picking, onStopPick, onCancel]);
 
-  const taken = useMemo(() => new Set(takenIds.map((t) => t.toUpperCase())), [takenIds]);
+  const taken = useMemo(() => new Set(takenIds.map((taken) => taken.toUpperCase())), [takenIds]);
 
   const cleanId = normaliseId(id);
   const latNum = Number(lat.replace(",", "."));
@@ -91,17 +93,17 @@ export function DeviceForm({
     mode === "edit"
       ? null
       : !isValidId(cleanId)
-        ? "Латинские буквы, цифры и дефис, до 24 знаков"
+        ? t("Латинские буквы, цифры и дефис, до 24 знаков")
         : taken.has(cleanId)
-          ? "Такой ID уже есть"
+          ? t("Такой ID уже есть")
           : null;
-  const latError = lat.trim() && isValidLat(latNum) ? null : "От −90 до 90";
-  const lngError = lng.trim() && isValidLng(lngNum) ? null : "От −180 до 180";
+  const latError = lat.trim() && isValidLat(latNum) ? null : t("От −90 до 90");
+  const lngError = lng.trim() && isValidLng(lngNum) ? null : t("От −180 до 180");
   const valid = !idError && !latError && !lngError;
 
   const locate = () => {
     if (!navigator.geolocation) {
-      setNotice("Браузер не отдаёт местоположение.");
+      setNotice(t("Браузер не отдаёт местоположение."));
       return;
     }
     setLocating(true);
@@ -116,8 +118,8 @@ export function DeviceForm({
         setLocating(false);
         setNotice(
           error.code === error.PERMISSION_DENIED
-            ? "Доступ к местоположению запрещён. Укажите точку на карте."
-            : "Местоположение не определилось. Укажите точку на карте.",
+            ? t("Доступ к местоположению запрещён. Укажите точку на карте.")
+            : t("Местоположение не определилось. Укажите точку на карте."),
         );
       },
       { enableHighAccuracy: true, timeout: 8000 },
@@ -136,9 +138,9 @@ export function DeviceForm({
       <div className="fixed inset-x-4 bottom-4 z-50 md:inset-x-auto md:left-1/2 md:w-[420px] md:-translate-x-1/2">
         <div className="glass flex animate-fade-up items-center justify-between gap-3 rounded-2xl px-4 py-3 shadow-lifted">
         <div className="min-w-0">
-          <p className="text-[13px] font-medium">{name.trim() || cleanId || "Новое устройство"}</p>
+          <p className="text-[13px] font-medium">{name.trim() || cleanId || t("Новое устройство")}</p>
           <p className="truncate font-mono text-[12px] tabular-nums text-muted">
-            {draft ? `${draft.lat.toFixed(5)}, ${draft.lng.toFixed(5)}` : "нажмите на карту, где стоит устройство"}
+            {draft ? `${draft.lat.toFixed(5)}, ${draft.lng.toFixed(5)}` : t("нажмите на карту, где стоит устройство")}
           </p>
         </div>
         <button
@@ -146,7 +148,7 @@ export function DeviceForm({
           onClick={onStopPick}
           className="shrink-0 rounded-full bg-accent px-4 py-2 text-[13px] font-medium text-canvas transition-all duration-300 ease-apple hover:bg-accent-dim active:scale-95"
         >
-          Готово
+          {t("Готово")}
         </button>
         </div>
       </div>
@@ -167,24 +169,24 @@ export function DeviceForm({
           onSubmit={submit}
           role="dialog"
           aria-modal="true"
-          aria-label={mode === "add" ? "Новое устройство" : "Изменить устройство"}
+          aria-label={mode === "add" ? t("Новое устройство") : t("Изменить устройство")}
           className="glass scrollbar-none max-h-[calc(100dvh-1rem)] animate-fade-up overflow-y-auto rounded-t-4xl px-6 pb-8 pt-5 shadow-lifted md:rounded-3xl md:p-7"
         >
         <div className="mb-5 flex items-start justify-between gap-4">
           <div>
             <h2 className="text-[22px] font-semibold tracking-tightest">
-              {mode === "add" ? "Новое устройство" : "Изменить устройство"}
+              {mode === "add" ? t("Новое устройство") : t("Изменить устройство")}
             </h2>
             <p className="mt-1 text-[13px] text-muted">
               {mode === "add"
-                ? "Точка на карте, к которой можно привязать плату."
-                : `ID ${initial.id} остаётся — его знает плата.`}
+                ? t("Точка на карте, к которой можно привязать плату.")
+                : t("ID {id} остаётся — его знает плата.", { id: initial.id })}
             </p>
           </div>
           <button
             type="button"
             onClick={onCancel}
-            aria-label="Закрыть"
+            aria-label={t("Закрыть")}
             className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-subtle text-muted transition-all duration-300 ease-apple hover:bg-raised hover:text-ink active:scale-90"
           >
             <svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true">
@@ -194,12 +196,12 @@ export function DeviceForm({
         </div>
 
         <div className="space-y-4">
-          <Field label="Название">
+          <Field label={t("Название")}>
             <input
               autoFocus
               value={name}
               onChange={(event) => setName(event.target.value)}
-              placeholder="Например, Кордон у моста"
+              placeholder={t("Например, Кордон у моста")}
               className={inputClass}
               maxLength={60}
             />
@@ -207,8 +209,8 @@ export function DeviceForm({
 
           {mode === "add" && (
             <Field
-              label="ID устройства"
-              hint="Так плата представляется по USB. Его можно записать в плату с сайта."
+              label={t("ID устройства")}
+              hint={t("Так плата представляется по USB. Его можно записать в плату с сайта.")}
             >
               <input
                 value={id}
@@ -223,7 +225,7 @@ export function DeviceForm({
           )}
 
           <div className="grid grid-cols-2 gap-3">
-            <Field label="Широта">
+            <Field label={t("Широта")}>
               <input
                 value={lat}
                 onChange={(event) => setLat(event.target.value)}
@@ -231,7 +233,7 @@ export function DeviceForm({
                 className={`${inputClass} font-mono tabular-nums ${touched && latError ? "ring-2 ring-alarm/60" : ""}`}
               />
             </Field>
-            <Field label="Долгота">
+            <Field label={t("Долгота")}>
               <input
                 value={lng}
                 onChange={(event) => setLng(event.target.value)}
@@ -249,7 +251,7 @@ export function DeviceForm({
               }
               className="flex-1 rounded-xl bg-raised px-3 py-2.5 text-[13px] font-medium transition-all duration-300 ease-apple hover:bg-raised/70 active:scale-[0.98]"
             >
-              Указать на карте
+              {t("Указать на карте")}
             </button>
             <button
               type="button"
@@ -257,7 +259,7 @@ export function DeviceForm({
               disabled={locating}
               className="flex-1 rounded-xl bg-raised px-3 py-2.5 text-[13px] font-medium transition-all duration-300 ease-apple hover:bg-raised/70 active:scale-[0.98] disabled:opacity-50"
             >
-              {locating ? "Определяю…" : "Я здесь"}
+              {locating ? t("Определяю…") : t("Я здесь")}
             </button>
           </div>
 
@@ -272,14 +274,14 @@ export function DeviceForm({
             onClick={onCancel}
             className="flex-1 rounded-xl px-3 py-2.5 text-[14px] font-medium text-muted transition-colors duration-300 ease-apple hover:text-ink"
           >
-            Отмена
+            {t("Отмена")}
           </button>
           <button
             type="submit"
             disabled={touched && !valid}
             className="flex-[2] rounded-xl bg-accent px-3 py-2.5 text-[14px] font-medium text-canvas transition-all duration-300 ease-apple hover:bg-accent-dim active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-40"
           >
-            {mode === "add" ? "Добавить" : "Сохранить"}
+            {mode === "add" ? t("Добавить") : t("Сохранить")}
           </button>
         </div>
         </form>

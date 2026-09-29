@@ -1,7 +1,9 @@
 "use client";
 
 import { useMemo, useState } from "react";
+import { useLang } from "@/context/LanguageContext";
 import { exportIncidentsToCsv } from "@/lib/export/inspectionAct";
+import { plural } from "@/lib/time";
 import {
   SOUND_CLASSES,
   SOUND_CLASS_LABELS,
@@ -30,6 +32,7 @@ export function IncidentHistoryModal({
   onSelectEventForAct,
   onLocateOnMap,
 }: IncidentHistoryModalProps) {
+  const { t, locale } = useLang();
   const [selectedClass, setSelectedClass] = useState<string>("all");
   const [selectedDevice, setSelectedDevice] = useState<string>("all");
   const [timeFilter, setTimeFilter] = useState<TimeFilter>("all");
@@ -76,14 +79,14 @@ export function IncidentHistoryModal({
             <div className="flex items-center gap-2.5">
               <span className="flex h-3 w-3 rounded-full bg-danger animate-pulse" />
               <h2 className="text-lg font-semibold text-ink tracking-tight">
-                Журнал инцидентов и тревог
+                {t("Журнал инцидентов и тревог")}
               </h2>
               <span className="rounded-full bg-danger-soft px-2 py-0.5 text-xs font-semibold text-danger">
-                {filteredEvents.length} {filteredEvents.length === 1 ? "событие" : "событий"}
+                {filteredEvents.length} {plural(filteredEvents.length, "событие", "события", "событий")}
               </span>
             </div>
             <p className="mt-0.5 text-xs text-muted">
-              Оперативная фиксация акустических и визуальных тревог для егерского контроля «Охотзоопром»
+              {t("Оперативная фиксация акустических и визуальных тревог для егерского контроля «Охотзоопром»")}
             </p>
           </div>
 
@@ -93,24 +96,24 @@ export function IncidentHistoryModal({
               onClick={handleExportCsv}
               disabled={filteredEvents.length === 0}
               className="inline-flex items-center gap-1.5 rounded-lg bg-accent-soft text-accent px-3 py-1.5 text-xs font-semibold transition hover:opacity-85 disabled:opacity-40 active:scale-95"
-              title="Выгрузить отфильтрованные события в CSV файл"
+              title={t("Выгрузить отфильтрованные события в CSV файл")}
             >
               <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
                 <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5M12 15V3" />
               </svg>
-              Экспорт CSV
+              {t("Экспорт CSV")}
             </button>
 
             {events.length > 0 && (
               <button
                 type="button"
                 onClick={() => {
-                  if (confirm("Вы уверены, что хотите очистить историю тревог?")) onClear();
+                  if (confirm(t("Вы уверены, что хотите очистить историю тревог?"))) onClear();
                 }}
                 className="rounded-lg bg-subtle px-2.5 py-1.5 text-xs text-muted hover:text-danger hover:bg-danger-soft transition"
-                title="Очистить журнал"
+                title={t("Очистить журнал")}
               >
-                Очистить
+                {t("Очистить")}
               </button>
             )}
 
@@ -118,7 +121,7 @@ export function IncidentHistoryModal({
               type="button"
               onClick={onClose}
               className="rounded-lg p-1.5 text-muted hover:text-ink hover:bg-subtle transition ml-1"
-              aria-label="Закрыть"
+              aria-label={t("Закрыть")}
             >
               <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
                 <line x1="18" y1="6" x2="6" y2="18" />
@@ -132,13 +135,13 @@ export function IncidentHistoryModal({
         <div className="flex flex-wrap items-center gap-3 border-b border-edge px-6 py-3 bg-canvas text-xs">
           {/* Filter by Danger Type */}
           <div className="flex items-center gap-1.5">
-            <span className="text-muted font-medium">Угроза:</span>
+            <span className="text-muted font-medium">{t("Угроза:")}</span>
             <select
               value={selectedClass}
               onChange={(e) => setSelectedClass(e.target.value)}
               className="rounded-lg border border-edge bg-raised px-2.5 py-1 text-ink focus:outline-none focus:ring-1 focus:ring-accent"
             >
-              <option value="all">Все классы</option>
+              <option value="all">{t("Все классы")}</option>
               {SOUND_CLASSES.map((cls) => (
                 <option key={cls} value={cls}>
                   {SOUND_CLASS_LABELS[cls]} {SOUND_SAFETY[cls] === "danger" ? "🚨" : ""}
@@ -149,13 +152,13 @@ export function IncidentHistoryModal({
 
           {/* Filter by Device */}
           <div className="flex items-center gap-1.5">
-            <span className="text-muted font-medium">Устройство:</span>
+            <span className="text-muted font-medium">{t("Устройство:")}</span>
             <select
               value={selectedDevice}
               onChange={(e) => setSelectedDevice(e.target.value)}
               className="rounded-lg border border-edge bg-raised px-2.5 py-1 text-ink focus:outline-none focus:ring-1 focus:ring-accent"
             >
-              <option value="all">Все устройства</option>
+              <option value="all">{t("Все устройства")}</option>
               {Array.from(new Set([...deviceIds, ...events.map((e) => e.deviceId)])).map((id) => (
                 <option key={id} value={id}>
                   {id}
@@ -166,7 +169,7 @@ export function IncidentHistoryModal({
 
           {/* Filter by Time */}
           <div className="flex items-center gap-1.5">
-            <span className="text-muted font-medium">Период:</span>
+            <span className="text-muted font-medium">{t("Период:")}</span>
             <div className="inline-flex rounded-lg bg-subtle p-0.5 border border-edge">
               {(
                 [
@@ -184,7 +187,7 @@ export function IncidentHistoryModal({
                     timeFilter === val ? "bg-raised text-ink shadow-sm" : "text-muted hover:text-ink"
                   }`}
                 >
-                  {label}
+                  {t(label)}
                 </button>
               ))}
             </div>
@@ -200,9 +203,9 @@ export function IncidentHistoryModal({
                   <path d="M12 8v4m0 4h.01M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z" />
                 </svg>
               </div>
-              <p className="text-sm font-medium text-ink">В выбранном интервале инцидентов не зафиксировано</p>
+              <p className="text-sm font-medium text-ink">{t("В выбранном интервале инцидентов не зафиксировано")}</p>
               <p className="mt-1 text-xs text-muted max-w-sm">
-                При возникновении выстрелов, шума бензопилы или появлении человека система автоматически занесет событие в данный журнал.
+                {t("При возникновении выстрелов, шума бензопилы или появлении человека система автоматически занесет событие в данный журнал.")}
               </p>
             </div>
           ) : (
@@ -210,22 +213,22 @@ export function IncidentHistoryModal({
               <table className="w-full text-left border-collapse text-xs">
                 <thead>
                   <tr className="border-b border-edge bg-raised/70 text-[11px] font-medium text-muted uppercase tracking-wider">
-                    <th className="py-2.5 px-3">Время</th>
-                    <th className="py-2.5 px-3">Угроза / Класс</th>
-                    <th className="py-2.5 px-3">Уверенность</th>
-                    <th className="py-2.5 px-3">Устройство</th>
-                    <th className="py-2.5 px-3">Координаты</th>
-                    <th className="py-2.5 px-3">Источник / Причины</th>
-                    <th className="py-2.5 px-3">Фото</th>
-                    <th className="py-2.5 px-3 text-right">Действие</th>
+                    <th className="py-2.5 px-3">{t("Время")}</th>
+                    <th className="py-2.5 px-3">{t("Угроза / Класс")}</th>
+                    <th className="py-2.5 px-3">{t("Уверенность")}</th>
+                    <th className="py-2.5 px-3">{t("Устройство")}</th>
+                    <th className="py-2.5 px-3">{t("Координаты")}</th>
+                    <th className="py-2.5 px-3">{t("Источник / Причины")}</th>
+                    <th className="py-2.5 px-3">{t("Фото")}</th>
+                    <th className="py-2.5 px-3 text-right">{t("Действие")}</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-edge bg-canvas">
                   {filteredEvents.map((ev) => {
                     const isDanger = SOUND_SAFETY[ev.sound] === "danger";
                     const d = new Date(ev.at);
-                    const timeStr = d.toLocaleTimeString("ru-RU", { hour: "2-digit", minute: "2-digit", second: "2-digit" });
-                    const dateStr = d.toLocaleDateString("ru-RU", { day: "numeric", month: "short" });
+                    const timeStr = d.toLocaleTimeString(locale, { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+                    const dateStr = d.toLocaleDateString(locale, { day: "numeric", month: "short" });
 
                     return (
                       <tr key={ev.id} className="hover:bg-raised/40 transition">
@@ -276,7 +279,7 @@ export function IncidentHistoryModal({
                                 onClose();
                               }}
                               className="group flex items-center gap-1 font-mono text-[11px] text-accent hover:underline"
-                              title="Показать на карте"
+                              title={t("Показать на карте")}
                             >
                               <span>{ev.lat.toFixed(4)}°, {ev.lng.toFixed(4)}°</span>
                               <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" className="opacity-0 group-hover:opacity-100 transition">
@@ -295,7 +298,7 @@ export function IncidentHistoryModal({
                             {SOURCE_LABELS[ev.source] ?? ev.source}
                           </div>
                           <div className="text-[11px] text-muted truncate" title={ev.reasons.join("; ")}>
-                            {ev.reasons.join("; ") || "Акустический отпечаток подтвержден"}
+                            {ev.reasons.join("; ") || t("Акустический отпечаток подтвержден")}
                           </div>
                         </td>
 
@@ -306,9 +309,9 @@ export function IncidentHistoryModal({
                               type="button"
                               onClick={() => setExpandedPhoto(ev.photoUrl!)}
                               className="group relative block h-8 w-12 rounded border border-edge overflow-hidden shadow-sm hover:scale-110 transition"
-                              title="Просмотреть фото с камеры"
+                              title={t("Просмотреть фото с камеры")}
                             >
-                              <img src={ev.photoUrl} alt="Кадр" className="h-full w-full object-cover" />
+                              <img src={ev.photoUrl} alt={t("Кадр")} className="h-full w-full object-cover" />
                             </button>
                           ) : (
                             <span className="text-muted text-[10px]">—</span>
@@ -328,7 +331,7 @@ export function IncidentHistoryModal({
                               <line x1="16" y1="13" x2="8" y2="13" />
                               <line x1="16" y1="17" x2="8" y2="17" />
                             </svg>
-                            Акт для инспекции
+                            {t("Акт для инспекции")}
                           </button>
                         </td>
                       </tr>
@@ -348,7 +351,7 @@ export function IncidentHistoryModal({
           className="fixed inset-0 z-60 flex items-center justify-center p-4 bg-black/80 animate-fade-in"
         >
           <div className="relative max-w-2xl overflow-hidden rounded-2xl bg-black border border-white/20 shadow-2xl">
-            <img src={expandedPhoto} alt="Фотоловушка CCTV Qorgau" className="max-h-[80vh] w-auto object-contain" />
+            <img src={expandedPhoto} alt={t("Фотоловушка CCTV Qorgau")} className="max-h-[80vh] w-auto object-contain" />
             <div className="absolute top-2 right-2">
               <button
                 type="button"

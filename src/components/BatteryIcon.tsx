@@ -1,3 +1,4 @@
+import { useLang } from "@/context/LanguageContext";
 import type { DeviceStatus } from "@/lib/types";
 
 /** Battery colour crosses into warning territory before it turns alarming. */
@@ -19,9 +20,10 @@ interface BatteryIconProps {
  * never reported at all — shows an empty shell and a dash, not a made-up number.
  */
 export function BatteryIcon({ level, className = "" }: BatteryIconProps) {
+  const { t } = useLang();
   if (level === null) {
     return (
-      <span className={`inline-flex items-center gap-1.5 ${className}`} title="Заряд не сообщается">
+      <span className={`inline-flex items-center gap-1.5 ${className}`} title={t("Заряд не сообщается")}>
         <svg width="25" height="12" viewBox="0 0 27 13" fill="none" aria-hidden="true" className="shrink-0">
           <rect x="0.5" y="0.5" width="23" height="12" rx="3.6" className="stroke-muted/35" strokeWidth="1" />
           <path d="M25 4.4v4.2a2.4 2.4 0 0 0 0-4.2Z" className="fill-muted/35" />
@@ -58,12 +60,13 @@ export function BatteryIcon({ level, className = "" }: BatteryIconProps) {
  * the Health-app stat card, not a gauge.
  */
 export function BatteryStat({ level }: { level: number | null }) {
+  const { t } = useLang();
   if (level === null) {
     return (
       <div className="rounded-2xl bg-subtle p-4">
         <span className="text-[34px] font-semibold leading-none tracking-tightest text-faint">—</span>
-        <p className="stat-label mt-2">Заряд</p>
-        <p className="mt-2.5 text-[11px] leading-snug text-faint">Плата не сообщает заряд</p>
+        <p className="stat-label mt-2">{t("Заряд")}</p>
+        <p className="mt-2.5 text-[11px] leading-snug text-faint">{t("Плата не сообщает заряд")}</p>
       </div>
     );
   }
@@ -79,7 +82,7 @@ export function BatteryStat({ level }: { level: number | null }) {
         </span>
         <span className="text-[17px] font-medium text-muted">%</span>
       </div>
-      <p className="stat-label mt-2">Заряд</p>
+      <p className="stat-label mt-2">{t("Заряд")}</p>
       <div className="mt-2.5 h-1 overflow-hidden rounded-full bg-raised">
         <div
           className={`h-full origin-left rounded-full ${tone.bar} animate-grow transition-all duration-500 ease-apple`}
@@ -130,6 +133,7 @@ interface StatusPillProps {
 
 /** Soft tinted pill — a dot plus a word, no border. */
 export function StatusPill({ status, compact = false, className = "" }: StatusPillProps) {
+  const { t } = useLang();
   const tone = STATUS[status];
 
   return (
@@ -139,7 +143,7 @@ export function StatusPill({ status, compact = false, className = "" }: StatusPi
       } ${tone.pill} ${className}`}
     >
       <span className={`h-1.5 w-1.5 rounded-full ${tone.dot}`} />
-      {tone.label}
+      {t(tone.label)}
     </span>
   );
 }

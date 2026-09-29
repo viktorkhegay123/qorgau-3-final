@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import type { AiVerdict } from "@/lib/audio/aiClassifier";
+import { tr } from "@/lib/i18n";
 import type { Features } from "@/lib/audio/features";
 import { ListeningWindow } from "@/lib/audio/window";
 import {
@@ -200,7 +201,10 @@ export function useReadings(): ReadingsResult {
         sound: "voice" as const,
         value: Math.round(score * 100),
         source: "camera" as const,
-        reasons: ["камера зафиксировала силуэт человека в охраняемой зоне", "детекция нейросетью COCO-SSD"],
+        reasons: [
+          tr("камера зафиксировала силуэт человека в охраняемой зоне"),
+          tr("детекция нейросетью COCO-SSD"),
+        ],
         photoUrl,
       },
     ].slice(-MAX_EVENTS);

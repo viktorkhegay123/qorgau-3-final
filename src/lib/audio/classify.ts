@@ -1,4 +1,5 @@
 import { clamp01 } from "./features";
+import { tr } from "@/lib/i18n";
 import { SILENCE_DB, type WindowFeatures } from "./window";
 import { SOUND_CLASSES, SOUND_SAFETY, type Classification, type SoundClass } from "@/lib/types";
 
@@ -318,5 +319,5 @@ export function explain(w: WindowFeatures, name: SoundClass): string[] {
     .sort((a, b) => b.strength - a.strength)
     .filter((t) => t.strength > 0.9)
     .slice(0, 3)
-    .map((t) => t.label);
+    .map((t) => tr(t.label));
 }

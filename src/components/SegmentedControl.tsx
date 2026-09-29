@@ -1,5 +1,6 @@
 "use client";
 
+import { useLang } from "@/context/LanguageContext";
 import type { DeviceFilter } from "@/lib/types";
 
 interface SegmentedControlProps {
@@ -20,12 +21,13 @@ const OPTIONS: { value: DeviceFilter; label: string }[] = [
  * slides between the options.
  */
 export function SegmentedControl({ value, onChange, counts }: SegmentedControlProps) {
+  const { t } = useLang();
   const index = OPTIONS.findIndex((option) => option.value === value);
 
   return (
     <div
       role="tablist"
-      aria-label="Фильтр устройств"
+      aria-label={t("Фильтр устройств")}
       className="relative flex rounded-full bg-black/[0.08] dark:bg-black/25 p-[3px]"
     >
       <span
@@ -49,7 +51,7 @@ export function SegmentedControl({ value, onChange, counts }: SegmentedControlPr
               selected ? "text-ink" : "text-muted hover:text-ink"
             }`}
           >
-            {option.label}
+            {t(option.label)}
             <span className="ml-1.5 tabular-nums opacity-50">{counts[option.value]}</span>
           </button>
         );

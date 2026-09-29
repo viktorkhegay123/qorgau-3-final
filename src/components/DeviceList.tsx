@@ -1,6 +1,7 @@
 "use client";
 
 import { BatteryIcon, StatusPill } from "@/components/BatteryIcon";
+import { useLang } from "@/context/LanguageContext";
 import { formatRelativeTime } from "@/lib/time";
 import type { Board } from "@/hooks/useBoards";
 import {
@@ -46,6 +47,8 @@ export function DeviceList({
   now,
   loading,
 }: DeviceListProps) {
+  const { t } = useLang();
+
   if (loading) {
     return (
       <div className="space-y-3">
@@ -63,16 +66,16 @@ export function DeviceList({
   if (total === 0) {
     return (
       <div className="animate-fade-up px-1 py-10 text-center">
-        <p className="text-[15px] font-medium">Устройств пока нет</p>
+        <p className="text-[15px] font-medium">{t("Устройств пока нет")}</p>
         <p className="mt-1.5 text-[13px] leading-relaxed text-muted">
-          Добавьте точку на карте — или просто подключите плату по USB, и она появится сама.
+          {t("Добавьте точку на карте — или просто подключите плату по USB, и она появится сама.")}
         </p>
         <button
           type="button"
           onClick={onAdd}
           className="mt-5 rounded-full bg-accent px-5 py-2.5 text-[13px] font-medium text-white transition-all duration-300 ease-apple hover:bg-accent-dim active:scale-95 shadow-sm"
         >
-          Добавить устройство
+          {t("Добавить устройство")}
         </button>
       </div>
     );
@@ -81,7 +84,7 @@ export function DeviceList({
   if (devices.length === 0) {
     return (
       <p className="px-1 py-10 text-center text-[14px] leading-relaxed text-muted">
-        {EMPTY_FILTER[filter]}
+        {t(EMPTY_FILTER[filter])}
       </p>
     );
   }
@@ -95,7 +98,7 @@ export function DeviceList({
             onClick={onClearAll}
             className="text-[12px] text-faint transition-colors duration-200 hover:text-alarm underline underline-offset-4"
           >
-            Очистить все устройства ({total})
+            {t("Очистить все устройства ({total})", { total })}
           </button>
         </div>
       )}
@@ -136,11 +139,11 @@ export function DeviceList({
                     : device.status === "online"
                       ? gps
                         ? gps.fix
-                          ? `GPS · ${gps.sats} спут.`
+                          ? t("GPS · {n} спут.", { n: gps.sats })
                           : gps.seen
-                            ? "GPS ищет спутники"
-                            : "GPS молчит"
-                        : "слушает сейчас"
+                            ? t("GPS ищет спутники")
+                            : t("GPS молчит")
+                        : t("слушает сейчас")
                       : top
                         ? `${device.id} · ${SOUND_CLASS_LABELS[top.name]} ${Math.round(top.value)}%`
                         : device.id}
@@ -158,7 +161,7 @@ export function DeviceList({
             onClick={onClearAll}
             className="text-[12px] text-faint transition-colors duration-200 hover:text-alarm underline underline-offset-4"
           >
-            Очистить список устройств
+            {t("Очистить список устройств")}
           </button>
         </li>
       )}

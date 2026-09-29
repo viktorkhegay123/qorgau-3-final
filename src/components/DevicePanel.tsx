@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 
 import { BatteryStat, StatusPill } from "@/components/BatteryIcon";
 import { AudioVisualizer } from "@/components/AudioVisualizer";
+import { useLang } from "@/context/LanguageContext";
 import type { Board } from "@/hooks/useBoards";
 import { formatClock, formatRelativeTime, plural } from "@/lib/time";
 import {
@@ -67,13 +68,14 @@ function ClassificationSection({
   classification: Classification;
   stale: boolean;
 }) {
+  const { t } = useLang();
   // Strongest class first; it is the one that earns the accent colour.
   const ranked = [...SOUND_CLASSES].sort((a, b) => classification[b] - classification[a]);
   const leader = ranked[0];
 
   return (
     <div className="mt-6">
-      <h3 className="stat-label mb-3">{stale ? "Последнее распознавание" : "Распознавание звука"}</h3>
+      <h3 className="stat-label mb-3">{stale ? t("Последнее распознавание") : t("Распознавание звука")}</h3>
       <div className={`space-y-3 rounded-2xl bg-subtle p-4 ${stale ? "opacity-70" : ""}`}>
         {ranked.map((name) => (
           <ConfidenceBar
@@ -147,6 +149,7 @@ export function DevicePanel({
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [writing, setWriting] = useState<"idle" | "busy" | "done" | "failed">("idle");
   const [snapping, setSnapping] = useState(false);
+  const { t } = useLang();
 
   useEffect(() => {
     if (device) {
@@ -216,7 +219,7 @@ export function DevicePanel({
       <aside
         role="dialog"
         aria-modal="false"
-        aria-label={`${shown.name} — подробности`}
+        aria-label={t("{name} — подробности", { name: shown.name })}
         className={`glass fixed z-50 flex flex-col shadow-lifted transition-transform duration-300 ease-apple
           inset-x-0 bottom-0 max-h-[86vh] rounded-t-4xl
           md:inset-y-auto md:bottom-auto md:left-auto md:right-6 md:top-[76px] md:max-h-[calc(100vh-100px)] md:w-[392px] md:rounded-3xl
@@ -237,7 +240,7 @@ export function DevicePanel({
           <button
             type="button"
             onClick={onClose}
-            aria-label="Закрыть"
+            aria-label={t("Закрыть")}
             className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-subtle text-muted transition-all duration-300 ease-apple hover:bg-raised hover:text-ink active:scale-90"
           >
             <svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true">
@@ -252,15 +255,15 @@ export function DevicePanel({
             <span className="truncate text-[13px] text-muted">
               {alert
                 ? shown.soundType
-                  ? `Обнаружено: ${shown.soundType.toLowerCase()}`
-                  : "Обнаружен неопознанный звук"
+                  ? t("Обнаружено: {sound}", { sound: shown.soundType.toLowerCase() })
+                  : t("Обнаружен неопознанный звук")
                 : offline
                   ? shown.lastSignal
-                    ? `Молчит. Последний сигнал ${formatRelativeTime(shown.lastSignal, now)}`
-                    : "Ещё ни разу не выходило на связь"
+                    ? t("Молчит. Последний сигнал {when}", { when: formatRelativeTime(shown.lastSignal, now) })
+                    : t("Ещё ни разу не выходило на связь")
                   : top && top.name !== "other"
-                    ? `${SOUND_CLASS_LABELS[top.name]} — безопасный звук.`
-                    : "Слушает. Ничего необычного."}
+                    ? t("{sound} — безопасный звук.", { sound: SOUND_CLASS_LABELS[top.name] })
+                    : t("Слушает. Ничего необычного.")}
             </span>
           </div>
 
@@ -273,7 +276,7 @@ export function DevicePanel({
               }`}
             >
               <span>
-                <span className="stat-label block">Вердикт платы</span>
+                <span className="stat-label block">{t("Вердикт платы")}</span>
                 <span className="text-[15px] font-medium">
                   {SOUND_CLASS_LABELS[boardVerdict.top]}
                   <span className="ml-2 text-[13px] tabular-nums text-muted">{boardVerdict.conf}%</span>
@@ -293,13 +296,13 @@ export function DevicePanel({
               to be told its own id so it finds this device on any laptop. */}
           {board && (
             <div className="mt-4 rounded-2xl bg-subtle p-4">
-              <p className="stat-label mb-2">Плата</p>
+              <p className="stat-label mb-2">{t("Плата")}</p>
               <p className="text-[13px] leading-relaxed text-muted">
                 {board.label}
-                {board.firmware && ` · прошивка ${board.firmware}`}
+                {board.firmware && ` · ${t("прошивка {v}", { v: board.firmware })}`}
                 {board.boardId && (
                   <>
-                    {" · представляется как "}
+                    {` · ${t("представляется как")} `}
                     <span className="font-mono text-ink">{board.boardId}</span>
                   </>
                 )}
@@ -308,31 +311,31 @@ export function DevicePanel({
                 <span className={`inline-flex items-center gap-1 rounded-md px-2 py-0.5 font-medium ${
                   board.mic === "ok" ? "bg-accent-soft text-accent" : "bg-alarm-soft text-alarm"
                 }`}>
-                  🎤 Микрофон: {board.mic ?? "—"}
+                  🎤 {t("Микрофон")}: {board.mic ?? "—"}
                 </span>
                 {board.lora && (
                   <span className={`inline-flex items-center gap-1 rounded-md px-2 py-0.5 font-medium ${
                     board.lora === "ok" ? "bg-accent-soft text-accent" : "bg-raised text-muted"
                   }`}>
-                    📡 LoRa 433: {board.lora === "ok" ? "SX1278 готов" : board.lora}
+                    📡 LoRa 433: {board.lora === "ok" ? t("SX1278 готов") : board.lora}
                   </span>
                 )}
                 {board.cam && (
                   <span className={`inline-flex items-center gap-1 rounded-md px-2 py-0.5 font-medium ${
                     board.cam === "ok" ? "bg-accent-soft text-accent" : "bg-raised text-muted"
                   }`}>
-                    📷 Камера: {board.cam === "ok" ? "OV7670 готова" : board.cam}
+                    📷 {t("Камера")}: {board.cam === "ok" ? t("OV7670 готова") : board.cam}
                   </span>
                 )}
               </div>
               {board.mic && board.mic !== "ok" && (
                 <p className="mt-2 rounded-xl bg-alarm-soft px-3 py-2 text-[12px] leading-relaxed text-alarm">
-                  Микрофон: {board.mic}
+                  {t("Микрофон")}: {board.mic}
                 </p>
               )}
               {board.camSnap && (
                 <div className="mt-2 rounded-xl bg-accent-soft px-3 py-2 text-[12px] leading-relaxed text-accent">
-                  📸 Фотокадр #{board.camSnap.seq} ({Math.round(board.camSnap.bytes / 1024)} КБ)
+                  📸 {t("Фотокадр")} #{board.camSnap.seq} ({Math.round(board.camSnap.bytes / 1024)} {t("КБ")})
                   {board.camSnap.top && board.camSnap.top !== "none"
                     ? ` · ${SOUND_CLASS_LABELS[board.camSnap.top as SoundClass] ?? board.camSnap.top}`
                     : ` · ${board.camSnap.reason}`}
@@ -345,14 +348,13 @@ export function DevicePanel({
                   disabled={snapping}
                   className="mt-2.5 w-full rounded-xl border border-line bg-raised/60 px-3 py-2 text-[12px] font-medium text-ink transition-all duration-300 ease-apple hover:bg-raised active:scale-[0.98] disabled:opacity-60"
                 >
-                  {snapping ? "📸 Захват кадра с OV7670..." : "📸 Сделать тестовый снимок с OV7670"}
+                  {snapping ? t("📸 Захват кадра с OV7670...") : t("📸 Сделать тестовый снимок с OV7670")}
                 </button>
               )}
               {boardNeedsId && (
                 <div className="mt-3">
                   <p className="text-[12px] leading-relaxed text-faint">
-                    Плата привязана к этому устройству только на этом ноутбуке. Запишите ID в
-                    плату — и она будет находить его везде.
+                    {t("Плата привязана к этому устройству только на этом ноутбуке. Запишите ID в плату — и она будет находить его везде.")}
                   </p>
                   <button
                     type="button"
@@ -361,12 +363,12 @@ export function DevicePanel({
                     className="mt-2.5 w-full rounded-xl bg-accent px-3 py-2.5 text-[13px] font-medium text-white transition-all duration-300 ease-apple hover:bg-accent-dim active:scale-[0.98] disabled:opacity-60"
                   >
                     {writing === "busy"
-                       ? "Записываю…"
+                       ? t("Записываю…")
                       : writing === "done"
-                        ? `Записано: ${shown.id}`
+                        ? t("Записано: {id}", { id: shown.id })
                         : writing === "failed"
-                          ? "Не удалось — попробовать ещё раз"
-                          : `Записать ${shown.id} в плату`}
+                          ? t("Не удалось — попробовать ещё раз")
+                          : t("Записать {id} в плату", { id: shown.id })}
                   </button>
                 </div>
               )}
@@ -378,7 +380,7 @@ export function DevicePanel({
           {board?.gps && (
             <div className="mt-4 rounded-2xl bg-subtle p-4">
               <div className="flex items-center justify-between gap-3">
-                <p className="stat-label">GPS платы</p>
+                <p className="stat-label">{t("GPS платы")}</p>
                 <span
                   className={`text-[11px] font-medium ${
                     board.gps.fix
@@ -393,10 +395,14 @@ export function DevicePanel({
                   {board.gps.fix
                     ? `${board.gps.sats} ${plural(board.gps.sats, "спутник", "спутника", "спутников")}`
                     : board.gps.cached
-                      ? `из памяти NVS${board.gps.sats > 0 ? ` · спутников: ${board.gps.sats}` : " · поиск"}`
+                      ? board.gps.sats > 0
+                        ? t("из памяти NVS · спутников: {n}", { n: board.gps.sats })
+                        : t("из памяти NVS · поиск")
                       : board.gps.seen
-                        ? `ищет спутники${board.gps.sats > 0 ? ` · видно ${board.gps.sats}` : ""}`
-                        : "модуль молчит"}
+                        ? board.gps.sats > 0
+                          ? t("ищет спутники · видно {n}", { n: board.gps.sats })
+                          : t("ищет спутники")
+                        : t("модуль молчит")}
                 </span>
               </div>
 
@@ -406,25 +412,25 @@ export function DevicePanel({
                     {board.gps.lat.toFixed(5)}, {board.gps.lng.toFixed(5)}
                     <span className="ml-2 text-[11px] text-faint">
                       {board.gps.hdop !== null && `HDOP ${board.gps.hdop.toFixed(1)}`}
-                      {board.gps.alt !== null && ` · ${Math.round(board.gps.alt)} м`}
+                      {board.gps.alt !== null && ` · ${Math.round(board.gps.alt)} ${t("м")}`}
                     </span>
                   </p>
                   {board.gps.cached && !board.gps.fix && (
                     <p className="mt-1 text-[11px] text-muted">
-                      📍 Сохранённая позиция из памяти NVS (модуль ищет спутники...)
+                      📍 {t("Сохранённая позиция из памяти NVS (модуль ищет спутники...)")}
                     </p>
                   )}
                 </div>
               ) : (
                 <p className="mt-1.5 text-[12px] leading-relaxed text-faint">
                   {board.gps.seen
-                    ? "Первый захват под открытым небом — от одной до пяти минут. В помещении GPS не работает."
-                    : "Ни одного байта от модуля. Проверьте TX модуля → GPIO18 и питание."}
+                    ? t("Первый захват под открытым небом — от одной до пяти минут. В помещении GPS не работает.")
+                    : t("Ни одного байта от модуля. Проверьте TX модуля → GPIO18 и питание.")}
                 </p>
               )}
 
               <label className="mt-3 flex cursor-pointer items-center justify-between gap-3">
-                <span className="text-[13px] text-muted">Координаты с GPS</span>
+                <span className="text-[13px] text-muted">{t("Координаты с GPS")}</span>
                 <button
                   type="button"
                   role="switch"
@@ -448,7 +454,7 @@ export function DevicePanel({
                   onClick={() => onMoveToGps(shown)}
                   className="mt-2.5 w-full rounded-xl bg-raised px-3 py-2.5 text-[13px] font-medium transition-all duration-300 ease-apple hover:bg-raised/70 active:scale-[0.98]"
                 >
-                  Переставить по GPS один раз
+                  {t("Переставить по GPS один раз")}
                 </button>
               )}
             </div>
@@ -460,7 +466,7 @@ export function DevicePanel({
               <AudioVisualizer
                 live={shown.live}
                 classification={shown.classification}
-                title={`Звуковой поток · ${shown.name}`}
+                title={t("Звуковой поток · {name}", { name: shown.name })}
                 height={110}
                 showControls={true}
                 defaultMode="combo"
@@ -473,7 +479,7 @@ export function DevicePanel({
               verdict can be justified, not just displayed. */}
           {shown.live && shown.live.reasons.length > 0 && (
             <div className="mt-4 rounded-2xl bg-subtle p-4">
-              <p className="stat-label mb-2">Почему такой вывод</p>
+              <p className="stat-label mb-2">{t("Почему такой вывод")}</p>
               <ul className="space-y-1">
                 {shown.live.reasons.map((reason) => (
                   <li key={reason} className="flex gap-2 text-[13px] leading-relaxed text-muted">
@@ -483,8 +489,10 @@ export function DevicePanel({
                 ))}
               </ul>
               <p className="mt-2.5 text-[11px] text-faint">
-                Источник: {SOURCE_LABELS[shown.live.source]} · уровень{" "}
-                {shown.live.rms.toFixed(0)} дБ
+                {t("Источник: {source} · уровень {level} дБ", {
+                  source: SOURCE_LABELS[shown.live.source],
+                  level: shown.live.rms.toFixed(0),
+                })}
               </p>
             </div>
           )}
@@ -495,7 +503,7 @@ export function DevicePanel({
 
           {events.length > 0 && (
             <div className="mt-6">
-              <h3 className="stat-label mb-3">Журнал тревог</h3>
+              <h3 className="stat-label mb-3">{t("Журнал тревог")}</h3>
               <ul className="divide-y divide-edge rounded-2xl bg-subtle px-4">
                 {events.slice(0, 8).map((event) => (
                   <li key={event.id} className="flex items-baseline justify-between gap-3 py-2.5">
@@ -517,31 +525,31 @@ export function DevicePanel({
 
           <div className="mt-6 grid grid-cols-2 gap-3">
             <BatteryStat level={shown.battery} />
-            <InfoTile label="Последний сигнал" value={formatRelativeTime(shown.lastSignal, now)} />
+            <InfoTile label={t("Последний сигнал")} value={formatRelativeTime(shown.lastSignal, now)} />
           </div>
 
           <div className="mt-3">
             <InfoTile
-              label="Координаты"
+              label={t("Координаты")}
               value={`${shown.lat.toFixed(4)}, ${shown.lng.toFixed(4)}`}
             />
           </div>
 
           <div className="mt-6 flex gap-2">
-            <ActionButton onClick={() => onEdit(shown)}>Изменить</ActionButton>
-            <ActionButton onClick={() => onMove(shown)}>Переставить</ActionButton>
+            <ActionButton onClick={() => onEdit(shown)}>{t("Изменить")}</ActionButton>
+            <ActionButton onClick={() => onMove(shown)}>{t("Переставить")}</ActionButton>
           </div>
           <div className="mt-2 flex gap-2">
             {confirmDelete ? (
               <>
-                <ActionButton onClick={() => setConfirmDelete(false)}>Оставить</ActionButton>
+                <ActionButton onClick={() => setConfirmDelete(false)}>{t("Оставить")}</ActionButton>
                 <ActionButton tone="danger" onClick={() => onDelete(shown)}>
-                  Удалить навсегда
+                  {t("Удалить навсегда")}
                 </ActionButton>
               </>
             ) : (
               <ActionButton tone="danger" onClick={() => setConfirmDelete(true)}>
-                Удалить устройство
+                {t("Удалить устройство")}
               </ActionButton>
             )}
           </div>

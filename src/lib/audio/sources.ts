@@ -1,4 +1,5 @@
 import type { Features } from "./features";
+import { tr } from "@/lib/i18n";
 import { getSensorContext, runSensor, type SensorHandle } from "./sensor";
 
 /**
@@ -71,7 +72,7 @@ export async function playSample(
 
   const response = await fetch(url);
   if (!response.ok) {
-    throw new Error(`Не удалось загрузить ${url}: ${response.status}`);
+    throw new Error(tr("Не удалось загрузить {url}: {status}", { url, status: response.status }));
   }
   const buffer = await context.decodeAudioData(await response.arrayBuffer());
 

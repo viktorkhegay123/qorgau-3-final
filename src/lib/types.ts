@@ -1,4 +1,5 @@
 import type { Features } from "./audio/features";
+import { tr } from "@/lib/i18n";
 
 /**
  * A device is in `alert` while a verdict is latched, `online` while something
@@ -25,26 +26,58 @@ export type SoundClass = (typeof SOUND_CLASSES)[number];
 export type Classification = Record<SoundClass, number>;
 
 export const SOUND_CLASS_LABELS: Record<SoundClass, string> = {
-  nature: "Природа",
-  animal: "Птицы, звери",
-  voice: "Человек",
-  dog: "Собака",
-  vehicle: "Транспорт",
-  chainsaw: "Бензопила",
-  gunshot: "Выстрел",
-  other: "Тишина",
+  get nature() {
+    return tr("Природа");
+  },
+  get animal() {
+    return tr("Птицы, звери");
+  },
+  get voice() {
+    return tr("Человек");
+  },
+  get dog() {
+    return tr("Собака");
+  },
+  get vehicle() {
+    return tr("Транспорт");
+  },
+  get chainsaw() {
+    return tr("Бензопила");
+  },
+  get gunshot() {
+    return tr("Выстрел");
+  },
+  get other() {
+    return tr("Тишина");
+  },
 };
 
 /** A word more about each class, for tooltips and the about page. */
 export const SOUND_CLASS_HINTS: Record<SoundClass, string> = {
-  nature: "листва, ветер, вода, дождь",
-  animal: "птичье пение, крики зверей",
-  voice: "голос, речь, смех, кашель",
-  dog: "лай — рядом человек",
-  vehicle: "двигатель машины, мотоцикла",
-  chainsaw: "бензопила, незаконная рубка",
-  gunshot: "выстрел, браконьеры",
-  other: "фон, ничего заметного",
+  get nature() {
+    return tr("листва, ветер, вода, дождь");
+  },
+  get animal() {
+    return tr("птичье пение, крики зверей");
+  },
+  get voice() {
+    return tr("голос, речь, смех, кашель");
+  },
+  get dog() {
+    return tr("лай — рядом человек");
+  },
+  get vehicle() {
+    return tr("двигатель машины, мотоцикла");
+  },
+  get chainsaw() {
+    return tr("бензопила, незаконная рубка");
+  },
+  get gunshot() {
+    return tr("выстрел, браконьеры");
+  },
+  get other() {
+    return tr("фон, ничего заметного");
+  },
 };
 
 /**
@@ -70,18 +103,30 @@ export const SOUND_SAFETY: Record<SoundClass, Safety> = {
 };
 
 export const SAFETY_LABELS: Record<Safety, string> = {
-  safe: "безопасно",
-  danger: "опасно",
+  get safe() {
+    return tr("безопасно");
+  },
+  get danger() {
+    return tr("опасно");
+  },
 };
 
 /** Where a reading came from. */
 export type ReadingSource = "esp32" | "mic" | "sample" | "camera";
 
 export const SOURCE_LABELS: Record<ReadingSource, string> = {
-  esp32: "ESP32 · INMP441",
-  mic: "микрофон ноутбука",
-  sample: "проигрывание файла",
-  camera: "камера ноутбука",
+  get esp32() {
+    return tr("ESP32 · INMP441");
+  },
+  get mic() {
+    return tr("микрофон ноутбука");
+  },
+  get sample() {
+    return tr("проигрывание файла");
+  },
+  get camera() {
+    return tr("камера ноутбука");
+  },
 };
 
 /** What a device is hearing right now, when something is listening. */
@@ -123,7 +168,7 @@ export interface Device extends DeviceRecord {
   status: DeviceStatus;
   /** Null until the device has reported at least once. */
   lastSignal: Date | null;
-  /** Russian label for the latched alert, or null. */
+  /** Label for the latched alert in the language of the moment, or null. */
   soundType: string | null;
   /** Percentage, 0–100, or null when the device has never reported one. */
   battery: number | null;
