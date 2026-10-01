@@ -154,6 +154,8 @@ assert.equal(receivedFrames[0].verdict?.top, "gunshot");
 assert.equal(receivedFrames[0].verdict?.conf, 94);
 assert.equal(receivedFrames[0].verdict?.danger, true);
 assert.equal(receivedFrames[0].battery, 88);
+// The board's own transmit log must be flagged so the site never feeds it to the classifier.
+assert.equal(receivedFrames[0].echo, true, "tx log must be marked as echo");
 
 console.log("  ✓ Firmware LoRa JSON log with hex payload parsed correctly into BoardFrame");
 

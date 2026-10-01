@@ -201,6 +201,9 @@ function createSlotHandlers(
   };
 
   const onFrame = (frame: BoardFrame) => {
+    // The board's own LoRa transmit log: synthetic numbers, no sound. Letting it
+    // into the window would inject made-up frames into the classifier.
+    if (frame.echo) return;
     if (!slot.board.boardId && frame.boardId) {
       identify(frame.boardId);
     } else if (

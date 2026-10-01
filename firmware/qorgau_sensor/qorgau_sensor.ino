@@ -107,7 +107,7 @@
 
 // ─────────────────────────── Настройки ───────────────────────────
 
-#define FW_VERSION  "1.6"
+#define FW_VERSION  "1.7"
 #define DEFAULT_ID  "QRG-001"   // ID до того, как сайт запишет свой
 
 // ── Выбор профиля распиновки ─────────────────────────────────────
@@ -115,6 +115,16 @@
 //     Освобождает пины GPIO 14, 15, 16 для параллельной шины данных камеры!
 // 0 = Классический профиль (Trio): I2S-микрофон на GPIO 14, 15, 16 + GPS на 18, 17 + LoRa на SPI.
 #define PIN_PROFILE_QUAD 1
+
+// ── Режим «только звук» ───────────────────────────────────────────
+// 1 = LoRa и камера ВЫКЛЮЧЕНЫ: плата только слушает и классифицирует, как до
+//     добавления LoRa/камеры. Камера тактируется на 10 МГц и потребляет ток,
+//     рядом с тонкими проводами INMP441 это поднимает шум микрофона, а
+//     передача LoRa и снимок на время останавливают чтение звука. Если
+//     распознавание ухудшилось — сначала проверьте с этим режимом.
+// 0 = LoRa и камера работают (нужна распиновка Quad и подключённые модули).
+// Менять пины микрофона это НЕ меняет: они задаются PIN_PROFILE_QUAD выше.
+#define QORGAU_AUDIO_ONLY 1
 
 #if PIN_PROFILE_QUAD
   #define PIN_BCLK    42          // SCK на модуле микрофона
@@ -127,7 +137,11 @@
 #endif
 
 // ── LoRa DRF1278F 433MHz (SX1278 SPI) ─────────────────────────────
-#define ENABLE_LORA       1
+#if QORGAU_AUDIO_ONLY
+  #define ENABLE_LORA     0
+#else
+  #define ENABLE_LORA     1
+#endif
 #define PIN_LORA_SCK      12
 #define PIN_LORA_MISO     13
 #define PIN_LORA_MOSI     11
@@ -138,7 +152,11 @@
 #define LORA_HEARTBEAT_MS 60000     // Heartbeat раз в 60 с
 
 // ── Камера OV7670 (DVP 8-бит + SCCB) ──────────────────────────────
-#define ENABLE_CAMERA     1
+#if QORGAU_AUDIO_ONLY
+  #define ENABLE_CAMERA   0
+#else
+  #define ENABLE_CAMERA   1
+#endif
 #define PIN_CAM_SIOC      39        // SCL (SCCB)
 #define PIN_CAM_SIOD      40        // SDA (SCCB)
 #define PIN_CAM_XCLK      1         // Master Clock (LEDC 10 МГц, свободен от Flash/PSRAM/LED)
