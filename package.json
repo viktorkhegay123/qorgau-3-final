@@ -13,8 +13,9 @@
     "selftest": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/evaluate.mjs --selftest",
     "deploy": "node scripts/deploy.mjs",
     "i18n-check": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/check-i18n.mjs",
+    "latency": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/sim-latency.mjs",
     "fw-check": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/compare-firmware.mjs",
-    "test": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/test-devices-purge.mjs && node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/test-audio-visualizer.mjs && node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/test-lora-packet.mjs && npm run i18n-check"
+    "test": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/test-devices-purge.mjs && node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/test-audio-visualizer.mjs && node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/test-lora-packet.mjs && node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/sim-latency.mjs --check && npm run i18n-check"
   },
   "dependencies": {
     "@huggingface/transformers": "^4.3.0",
