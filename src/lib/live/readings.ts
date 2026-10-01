@@ -56,6 +56,30 @@ export interface LiveReading {
 export const ALERT_HOLD_MS = 4000;
 
 /**
+ * How long a finished alert stays on screen, by class.
+ *
+ * Only a gunshot needs the long hold: it is over in 200 ms. A chainsaw, a dog
+ * or a voice lasts as long as it lasts, so holding it for four seconds after it
+ * stopped just made the site look frozen on a sound that was already gone.
+ * The window keeps ~1.5 s of the old sound in memory anyway, so a short hold
+ * is enough to bridge a single quiet frame.
+ */
+export const ALERT_HOLD_BY_CLASS: Record<SoundClass, number> = {
+  gunshot: ALERT_HOLD_MS,
+  chainsaw: 1200,
+  vehicle: 1200,
+  voice: 1200,
+  dog: 1200,
+  nature: 0,
+  animal: 0,
+  other: 0,
+};
+
+export function alertHoldMs(sound: SoundClass): number {
+  return ALERT_HOLD_BY_CLASS[sound] ?? ALERT_HOLD_MS;
+}
+
+/**
  * An alert needs a confident verdict, not merely a winning one — otherwise
  * room tone leaning 22% chainsaw would light up the map.
  */
@@ -210,7 +234,7 @@ export function makeReading(
       bands: features.bands,
       source,
       battery,
-      alertUntil: alerting ? at + ALERT_HOLD_MS : 0,
+      alertUntil: alerting ? at + alertHoldMs(ai.top) : 0,
       candidate: isDanger && isLoudEnough ? ai.top : null,
       streak: alerting ? 10 : 0,
     };
@@ -292,7 +316,7 @@ function promote(reading: LiveReading, at: number): LiveReading {
     ...reading,
     status: "alert",
     soundType: SOUND_CLASS_LABELS[reading.top],
-    alertUntil: at + ALERT_HOLD_MS,
+    alertUntil: at + alertHoldMs(reading.top),
   };
 }
 
@@ -340,13 +364,26 @@ export function mergeReading(
   }
 
   const incomingAlerts = incoming.alertUntil > incoming.at;
+
+  const sameClass = incoming.top === previous.top;
   const keepVerdict = !incomingAlerts || incoming.topValue <= previous.topValue;
+
+  // A less confident alert of ANOTHER class must not extend the hold of the
+  // verdict on screen. Before, a chainsaw at 95% stayed frozen while a person
+  // was clearly talking at 80%, because every confirmed frame of the person
+  // pushed the chainsaw's hold further out - so it never let go. Now the old
+  // verdict lives out its own hold, then the new one shows. Within the same
+  // class the later, louder moment still extends it.
+  const alertUntil =
+    keepVerdict && !sameClass
+      ? previous.alertUntil
+      : Math.max(previous.alertUntil, incoming.alertUntil);
 
   return {
     ...incoming,
     battery: incoming.battery ?? previous.battery,
     status: "alert",
-    alertUntil: Math.max(previous.alertUntil, incoming.alertUntil),
+    alertUntil,
     // The spectrum and level freeze with the verdict: a flat, silent spectrum
     // sitting under "Выстрел 94%" reads as a contradiction. The card describes
     // the event until the hold expires.

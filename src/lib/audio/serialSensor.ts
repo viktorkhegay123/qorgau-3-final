@@ -98,6 +98,12 @@ export interface BoardFrame {
   battery: number | null;
   /** Null for firmware that only measures and leaves the verdict to the site. */
   verdict: BoardVerdict | null;
+  /**
+   * True for the board's own LoRa transmit log ("tx": true). It repeats what the
+   * board just decided and carries no sound, so the site must not feed it into
+   * the listening window as if it were a real audio frame.
+   */
+  echo?: boolean;
 }
 
 /** The board introducing itself: printed at boot and on request. */
@@ -328,7 +334,8 @@ function handleLine(line: string, options: SerialOptions): void {
     if (rawHex) {
       const lora = parseLoraPacket(rawHex);
       if (lora) {
-        options.onFrame(loraPacketToBoardFrame(lora));
+        const frame = loraPacketToBoardFrame(lora);
+        options.onFrame(lObj.tx === true ? { ...frame, echo: true } : frame);
         return;
       }
     }
