@@ -1,5 +1,7 @@
 import { AutoGain, loadStoredGain, saveStoredGain } from "./autogain";
+import { startCapture, type Capture } from "./capture";
 import { FeatureExtractor, type Features } from "./features";
+import { StreamResampler } from "./resample";
 import type { ReadingSource } from "@/lib/types";
 
 /**
@@ -16,9 +18,6 @@ import type { ReadingSource } from "@/lib/types";
  */
 export const SENSOR_RATE = 16000;
 export const FRAME_SAMPLES = 1024;
-
-/** ~15 показаний в секунду: выглядит живым и стоит дёшево. */
-const FRAME_MS = 64;
 
 export interface SensorHandle {
   stop(): void;
@@ -87,16 +86,11 @@ export function runSensor(
   options: SensorOptions,
 ): SensorHandle {
   const rate = context.sampleRate;
-  // Сколько отсчётов исходной частоты укладывается в кадр 16 кГц: на 48 кГц
-  // это 3072 отсчёта на те же 64 мс.
-  const sourceSamples = Math.max(FRAME_SAMPLES, Math.round((FRAME_SAMPLES * rate) / SENSOR_RATE));
-
-  const analyser = context.createAnalyser();
-  // Окно анализатора — степень двойки, не меньше кадра: берём из него самые
-  // свежие `sourceSamples` отсчётов.
-  analyser.fftSize = Math.min(32768, nextPowerOfTwo(sourceSamples * 2));
-  analyser.smoothingTimeConstant = 0;
-  node.connect(analyser);
+  // Звук приходит из AudioWorklet подряд, без пропусков, пачками по 1024
+  // отсчёта исходной частоты; здесь он пересчитывается на 16 кГц и режется на
+  // кадры по 1024 отсчёта (те же 64 мс). Порядок и целостность звука от
+  // загрузки главного потока не зависят.
+  const resampler = new StreamResampler(rate, SENSOR_RATE);
 
   // Отдельный анализатор для высокочастотной визуализации (осциллограф, спектр 60 FPS)
   const visAnalyser = context.createAnalyser();
@@ -124,7 +118,8 @@ export function runSensor(
     // В некоторых средах context.destination может быть недоступен
   }
 
-  const window = new Float32Array(analyser.fftSize);
+  const queue = new Float32Array(FRAME_SAMPLES * 16);
+  let queued = 0;
   const frame = new Float32Array(FRAME_SAMPLES);
   const extractor = new FeatureExtractor(SENSOR_RATE);
   const agc = options.autoGain ? new AutoGain(loadStoredGain()) : null;
@@ -135,10 +130,7 @@ export function runSensor(
 
   let stopped = false;
 
-  const tick = () => {
-    if (stopped) return;
-    analyser.getFloatTimeDomainData(window);
-    resampleInto(window.subarray(window.length - sourceSamples), frame);
+  const processFrame = () => {
     if (warmUp > 0) {
       warmUp -= 1;
       return;
@@ -156,18 +148,35 @@ export function runSensor(
     }
   };
 
-  const timer = window_setInterval(tick, FRAME_MS);
+  const onBlock = (block: Float32Array) => {
+    if (stopped) return;
+    const converted = resampler.push(block);
+    let at = 0;
+    while (at < converted.length) {
+      const take = Math.min(converted.length - at, queue.length - queued);
+      queue.set(converted.subarray(at, at + take), queued);
+      queued += take;
+      at += take;
+      while (queued >= FRAME_SAMPLES) {
+        frame.set(queue.subarray(0, FRAME_SAMPLES));
+        queue.copyWithin(0, FRAME_SAMPLES, queued);
+        queued -= FRAME_SAMPLES;
+        processFrame();
+      }
+    }
+  };
+
+  let capture: Capture | null = null;
+  void startCapture(context, node, onBlock).then((c) => {
+    if (stopped) c.stop();
+    else capture = c;
+  });
 
   return {
     stop() {
       if (stopped) return;
       stopped = true;
-      clearInterval(timer);
-      try {
-        node.disconnect(analyser);
-      } catch {
-        // Уже разобрано.
-      }
+      capture?.stop();
       try {
         node.disconnect(visAnalyser);
       } catch {
@@ -192,34 +201,4 @@ export function runSensor(
       }
     },
   };
-}
-
-/**
- * Пересчёт на 16 кГц усреднением: каждый отсчёт результата — среднее тех
- * исходных, что в него попали.
- *
- * Не просто «брать каждый третий»: выбрасывание отсчётов заворачивает всё, что
- * выше 8 кГц, обратно в слышимую полосу, и шипение с ключей превращается в
- * призрачный тон посреди спектра. Усреднение — это заодно и фильтр.
- */
-function resampleInto(source: Float32Array, target: Float32Array): void {
-  const step = source.length / target.length;
-  for (let i = 0; i < target.length; i += 1) {
-    const from = Math.floor(i * step);
-    const to = Math.min(source.length, Math.max(from + 1, Math.floor((i + 1) * step)));
-    let sum = 0;
-    for (let j = from; j < to; j += 1) sum += source[j];
-    target[i] = sum / (to - from);
-  }
-}
-
-function nextPowerOfTwo(value: number): number {
-  let size = 32;
-  while (size < value) size *= 2;
-  return size;
-}
-
-/** Названа так, чтобы локальный Float32Array `window` не заслонил глобальный. */
-function window_setInterval(fn: () => void, ms: number): number {
-  return globalThis.setInterval(fn, ms) as unknown as number;
 }
