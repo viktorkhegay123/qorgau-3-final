@@ -23,7 +23,12 @@ export async function startMicrophone(
   deviceId: string,
   onFeatures: (features: Features) => void,
   onAudioPcm?: (pcm16k: Float32Array) => void,
-  tuning: { autoGain?: boolean; onGain?: (gainDb: number) => void; processing?: MicProcessing } = {},
+  tuning: {
+    autoGain?: boolean;
+    onGain?: (gainDb: number) => void;
+    onClipping?: (percent: number) => void;
+    processing?: MicProcessing;
+  } = {},
 ): Promise<SourceHandle> {
   let stream: MediaStream;
   try {
@@ -47,6 +52,7 @@ export async function startMicrophone(
     onAudioPcm,
     autoGain: tuning.autoGain,
     onGain: tuning.onGain,
+    onClipping: tuning.onClipping,
   });
 
   let stopped = false;

@@ -92,4 +92,19 @@ assert.equal(cut.status, "online", "the alert ends the moment the sound is over,
 assert.equal(cut.top, "other");
 console.log("  ✓ quiet is measured against the room's own background; a pause is not the end, 0.45 s of quiet is; the alert is cut at once");
 
+console.log("\nTest 5: microphone overload is measured on the samples that hit the ceiling");
+const { OverloadTracker, OVERLOAD_WARN_PERCENT, OVERLOAD_CLEAR_PERCENT } = await import("../src/lib/audio/overload.ts");
+const loud = (ampDb, n = 1024) => Float32Array.from({ length: n }, (_, i) => Math.max(-1, Math.min(1, Math.pow(10, ampDb / 20) * Math.sin((2 * Math.PI * 300 * i) / 16000))));
+const ok = new OverloadTracker();
+let pct = 0;
+for (let i = 0; i < 20; i += 1) pct = ok.push(loud(-10)); // peak -10 dBFS: fine
+assert.equal(pct, 0, "a loud but clean signal is not overload");
+const hot = new OverloadTracker();
+for (let i = 0; i < 20; i += 1) pct = hot.push(loud(+14)); // 14 dB over the ceiling: heavily clipped
+assert.ok(pct > 20, `a heavily clipped signal is flagged: ${pct.toFixed(1)}%`);
+for (let i = 0; i < 20; i += 1) pct = hot.push(loud(-10));
+assert.ok(pct < OVERLOAD_CLEAR_PERCENT, `and recovers after the gain is lowered: ${pct.toFixed(2)}%`);
+assert.ok(OVERLOAD_WARN_PERCENT > OVERLOAD_CLEAR_PERCENT, "hysteresis, so the warning does not blink");
+console.log("  ✓ clean loud sound = 0 %, hard clipping is flagged, it clears when the level is lowered");
+
 console.log("\nALL NEURAL-NET THREE-CLASS TESTS PASSED ✓");
