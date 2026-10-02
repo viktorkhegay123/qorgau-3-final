@@ -1,5 +1,5 @@
 import { classify, classifySimple, explain, isAlertClass } from "@/lib/audio/classify";
-import { QUIET_END_MS } from "@/lib/audio/endpoint";
+import { QUIET_END_DOG_MS, QUIET_END_MS } from "@/lib/audio/endpoint";
 import type { AiVerdict } from "@/lib/audio/aiClassifier";
 import type { Features } from "@/lib/audio/features";
 import type { WindowFeatures } from "@/lib/audio/window";
@@ -69,6 +69,8 @@ export const GUNSHOT_DECAY_DB = 10;
  * display drop to "other noise" about a second after the sound changes.
  */
 export const AI_HOLD_MS = 700;
+/** Лай идёт сериями с паузами: собаку держим дольше, чтобы не мигала между лаями. */
+export const AI_HOLD_DOG_MS = 1500;
 
 /** A gunshot lasts 200 ms. Hold the alert long enough to be seen (4 seconds). */
 export const ALERT_HOLD_MS = 4000;
@@ -266,7 +268,7 @@ export function makeReading(
       bands: features.bands,
       source,
       battery,
-      alertUntil: alerting ? at + AI_HOLD_MS : 0,
+      alertUntil: alerting ? at + (ai.top === "dog" ? AI_HOLD_DOG_MS : AI_HOLD_MS) : 0,
       candidate: isDanger && isLoudEnough ? ai.top : null,
       streak: alerting ? 10 : 0,
     };
@@ -364,7 +366,7 @@ export function carryVerdict(
   quietMs = 0,
 ): LiveReading | null {
   if (!previous) return null;
-  const over = quietMs >= QUIET_END_MS;
+  const over = quietMs >= (previous.top === "dog" ? QUIET_END_DOG_MS : QUIET_END_MS);
   if (previous.status === "alert" && previous.alertUntil > at && !over) {
     return { ...previous, at };
   }

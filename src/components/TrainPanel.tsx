@@ -2,11 +2,11 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useLang } from "@/context/LanguageContext";
-import { HEAD_MIN_PROBABILITY, threeFromAst } from "@/lib/audio/aiThree";
+import { DogGate, HEAD_MIN_PROBABILITY, hybridVerdict, threeFromAst } from "@/lib/audio/aiThree";
 import { evaluateHead, splitBySession, trainHead, type Head } from "@/lib/audio/head";
 import { clearHead, getActiveHead, isHeadEnabled, loadStoredHead, saveHead, setHeadEnabled } from "@/lib/audio/headStore";
 import { addSample, allSamples, clearSamples, countByLabel, type StoredSample } from "@/lib/audio/trainstore";
-import { isYamnetReady, runYamnet } from "@/lib/audio/yamnet";
+import { getDefaultHead, isYamnetReady, runYamnet } from "@/lib/audio/yamnet";
 import { SOUND_CLASS_LABELS } from "@/lib/types";
 
 /**
@@ -170,7 +170,11 @@ export function TrainPanel({
         const testSessions = new Set(test.map((s) => s.session));
         for (const s of stored) {
           if (!testSessions.has(s.session)) continue;
-          const verdict = threeFromAst(s.top).top;
+          // «Было» — то, что сайт делает сейчас без вашего обучения.
+          const base = getDefaultHead();
+          const verdict = base
+            ? hybridVerdict(base, { embedding: s.embedding, top: s.top }, new DogGate(), 0).top
+            : threeFromAst(s.top).top;
           defaults[s.label].total += 1;
           if (verdict === s.label) defaults[s.label].right += 1;
         }
@@ -338,7 +342,7 @@ export function TrainPanel({
                   ))}
                 </tbody>
               </table>
-              <p className="mt-1 text-[10px] text-faint">{t("«Было» — готовые пороги нейросети, «Стало» — ваше обучение. Если «Стало» не лучше, выключите переключатель выше.")}</p>
+              <p className="mt-1 text-[10px] text-faint">{t("«Было» — как сайт определяет без вашего обучения, «Стало» — ваше обучение. Если «Стало» не лучше, выключите переключатель выше.")}</p>
             </>
           ) : (
             result.note && <p className="mt-1 text-[11px] text-faint">{result.note}</p>

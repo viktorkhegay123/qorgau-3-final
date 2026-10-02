@@ -30,8 +30,8 @@ export const TRAIN: Record<string, string> = {
     "Check on recordings the site did not see during training ({n} segments):",
   "Было": "Before",
   "Стало": "After",
-  "«Было» — готовые пороги нейросети, «Стало» — ваше обучение. Если «Стало» не лучше, выключите переключатель выше.":
-    "“Before” is the network's built-in thresholds, “After” is your training. If “After” is not better, turn the switch above off.",
+  "«Было» — как сайт определяет без вашего обучения, «Стало» — ваше обучение. Если «Стало» не лучше, выключите переключатель выше.":
+    "“Before” is how the site recognises without your training, “After” is your training. If “After” is not better, turn the switch above off.",
   "Проверить нельзя, поэтому обучение выключено. Запишите каждый звук ещё раз и обучите снова.":
     "A check is not possible, so the training is off. Record each sound once more and train again.",
   "Записей мало: меньше {n} отрезков у «{names}». Обучение выключено, чтобы не ухудшить определение. Запишите ещё.":
