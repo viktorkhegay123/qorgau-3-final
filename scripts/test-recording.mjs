@@ -169,4 +169,27 @@ assert.equal(got.hello?.firmware, "1.8");
 assert.equal(got.hello?.gain, 12);
 console.log("  ✓ the site decodes streamed frames exactly, and reads firmware version and gain from hello");
 
+// --- 7. A sustained sound that starts abruptly is not a gunshot ---------------------------------
+console.log("\nTest 7: abrupt start of a sustained sound is not a gunshot; a real gunshot still is");
+function withLeadIn(file, level) {
+  const body = asBoard(file, level);
+  const lead = 3 * RECORD_RATE;
+  const out = new Int16Array(lead + body.length);
+  let seed = 3;
+  for (let i = 0; i < lead; i += 1) {
+    seed = (seed * 1664525 + 1013904223) >>> 0;
+    out[i] = Math.round(((seed / 4294967296) * 2 - 1) * 14); // шум комнаты около -62 dBFS
+  }
+  out.set(body, lead);
+  return out;
+}
+for (const [file, label] of [["real-chainsaw-01.wav", "chainsaw"], ["real-vehicle-01.wav", "vehicle"], ["real-nature-rain-01.wav", "rain"]]) {
+  const heard = hear(withLeadIn(file, -25), 0);
+  assert.ok(!has(heard, "gunshot"), `${label}: an abrupt start must not raise a gunshot alert (got ${heard.alerts.map((a) => a.sound + " " + a.value).join(", ")})`);
+}
+for (const level of [-40, -25, -14]) {
+  assert.ok(has(hear(withLeadIn("real-gunshot-01.wav", level), 0), "gunshot"), `a real gunshot at ${level} dBFS must still alert`);
+}
+console.log("  ✓ chainsaw, vehicle and rain starting abruptly raise no gunshot; the real gunshot alerts at -40, -25 and -14 dBFS");
+
 console.log("\nALL RECORDING TESTS PASSED ✓");

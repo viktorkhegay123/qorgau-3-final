@@ -52,6 +52,15 @@ export interface LiveReading {
   features?: Features;
 }
 
+/**
+ * A gunshot is a burst that dies away. A sound that starts abruptly and then
+ * stays loud (a chainsaw switched on, a recording started, a voice) looks just
+ * like a gunshot for its first half second, because the window still holds
+ * mostly quiet frames. So a gunshot verdict only counts once the current frame
+ * has dropped this far below the loudest frame of the window.
+ */
+export const GUNSHOT_DECAY_DB = 10;
+
 /** A gunshot lasts 200 ms. Hold the alert long enough to be seen (4 seconds). */
 export const ALERT_HOLD_MS = 4000;
 
@@ -269,8 +278,12 @@ export function makeReading(
   const minRms = cfg.minAlertRms[top.name] ?? -100;
   const isLoudEnough = Math.max(features.rms, window.rms) >= minRms;
 
+  // An abrupt start that is still loud is not a gunshot (yet): it has not died away.
+  const stillLoud = (name: SoundClass) => name === "gunshot" && features.rms > window.peak - GUNSHOT_DECAY_DB;
+
   const ownAlert =
     isAlertClass(top.name) &&
+    !stillLoud(top.name) &&
     top.value >= cfg.threshold &&
     isLoudEnough &&
     window.seconds >= EVIDENCE_SECONDS[top.name];
@@ -285,6 +298,7 @@ export function makeReading(
   const verdictValue = hasWindowEvidence || ownAlert || !boardAlert ? top.value : board.conf;
   const alerting =
     isAlertClass(verdict) &&
+    !stillLoud(verdict) &&
     (ownAlert ||
       (boardAlert && verdict === board.top) ||
       (hasWindowEvidence && isLoudEnough && verdictValue >= cfg.threshold && window.seconds >= (EVIDENCE_SECONDS[verdict] ?? 0.3)));

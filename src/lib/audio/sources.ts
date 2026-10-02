@@ -22,6 +22,7 @@ export async function startMicrophone(
   deviceId: string,
   onFeatures: (features: Features) => void,
   onAudioPcm?: (pcm16k: Float32Array) => void,
+  tuning: { autoGain?: boolean; onGain?: (gainDb: number) => void } = {},
 ): Promise<SourceHandle> {
   let stream: MediaStream;
   try {
@@ -42,7 +43,14 @@ export async function startMicrophone(
     await context.resume();
   }
   const node = context.createMediaStreamSource(stream);
-  const sensor = runSensor(context, node, { deviceId, source: "mic", onFeatures, onAudioPcm });
+  const sensor = runSensor(context, node, {
+    deviceId,
+    source: "mic",
+    onFeatures,
+    onAudioPcm,
+    autoGain: tuning.autoGain,
+    onGain: tuning.onGain,
+  });
 
   let stopped = false;
   return {
