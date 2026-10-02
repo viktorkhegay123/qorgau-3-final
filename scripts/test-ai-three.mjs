@@ -107,4 +107,24 @@ assert.ok(pct < OVERLOAD_CLEAR_PERCENT, `and recovers after the gain is lowered:
 assert.ok(OVERLOAD_WARN_PERCENT > OVERLOAD_CLEAR_PERCENT, "hysteresis, so the warning does not blink");
 console.log("  ✓ clean loud sound = 0 %, hard clipping is flagged, it clears when the level is lowered");
 
+console.log("\nTest 6: a dog is hard to enter, easy to keep, so the alert does not blink between barks");
+const { DogGate, DOG_ENTER_PROBABILITY, DOG_KEEP_PROBABILITY, DOG_KEEP_MS } = await import("../src/lib/audio/aiThree.ts");
+const gate = new DogGate();
+assert.equal(gate.minimum(0), DOG_ENTER_PROBABILITY, "a fresh dog needs high confidence");
+gate.confirm(1000);
+assert.equal(gate.minimum(1000 + DOG_KEEP_MS - 1), DOG_KEEP_PROBABILITY, "a confirmed dog is kept on lower confidence");
+assert.equal(gate.minimum(1000 + DOG_KEEP_MS + 1), DOG_ENTER_PROBABILITY, "and forgotten after a while");
+assert.ok(DOG_KEEP_PROBABILITY < DOG_ENTER_PROBABILITY);
+const { AI_HOLD_DOG_MS, AI_HOLD_MS } = await import("../src/lib/live/readings.ts");
+assert.ok(AI_HOLD_DOG_MS > AI_HOLD_MS, "a dog is held longer than a voice: barks come in series");
+const dogVerdict = verdictFromThree(threeFromAst([["Dog", 0.6]]), [["Dog", 0.6]]);
+const dogReading = makeReading("d", "mic", f, w, null, null, 5000, dogVerdict, "room");
+assert.equal(dogReading.alertUntil - 5000, AI_HOLD_DOG_MS);
+const { QUIET_END_DOG_MS } = await import("../src/lib/audio/endpoint.ts");
+const heldDog = carryVerdict(mergeReading(undefined, dogReading), quiet, 5000 + 100, QUIET_END_MS);
+assert.equal(heldDog.status, "alert", "0.45 s of quiet between barks does not end a dog alert");
+const endedDog = carryVerdict(mergeReading(undefined, dogReading), quiet, 5000 + 100, QUIET_END_DOG_MS);
+assert.equal(endedDog.status, "online", "but 1.2 s of quiet does");
+console.log("  ✓ enter 0.7 / keep 0.4 for 2 s; a dog is held 1.5 s and survives a 0.45 s pause between barks");
+
 console.log("\nALL NEURAL-NET THREE-CLASS TESTS PASSED ✓");

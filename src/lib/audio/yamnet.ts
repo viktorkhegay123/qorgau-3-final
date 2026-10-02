@@ -10,8 +10,8 @@
 
 import { withBasePath } from "@/lib/basePath";
 import type { AiVerdict } from "./aiClassifier";
-import { threeFromAst, verdictFromHead, verdictFromThree } from "./aiThree";
-import { EMBEDDING_SIZE, predictHead } from "./head";
+import { DogGate, hybridVerdict, threeFromAst, verdictFromHead, verdictFromThree } from "./aiThree";
+import { EMBEDDING_SIZE, predictHead, type Head } from "./head";
 import { getActiveHead } from "./headStore";
 
 /** Сколько звука отдаём модели за раз: две секунды дали лучшие цифры, чем одну. */
@@ -42,6 +42,8 @@ interface Loaded {
   };
   ort: { Tensor: new (type: string, data: Float32Array, dims: number[]) => unknown };
   names: string[];
+  /** Голова по умолчанию (человек / собака / шум); null, если не загрузилась. */
+  defaultHead: Head | null;
 }
 
 let loaded: Loaded | null = null;
@@ -50,6 +52,11 @@ let loadError: string | null = null;
 
 export function isYamnetReady(): boolean {
   return loaded !== null;
+}
+
+/** Голова по умолчанию, если загрузилась: с ней сравнивается ваше обучение. */
+export function getDefaultHead(): Head | null {
+  return loaded?.defaultHead ?? null;
 }
 
 export function getYamnetError(): string | null {
@@ -86,12 +93,16 @@ export function loadYamnet(onProgress?: (percent: number) => void): Promise<Load
       ort.env.wasm.numThreads = 1;
       // В отдельном потоке: ответ модели не задерживает кадры звука и интерфейс.
       ort.env.wasm.proxy = true;
-      const [model, names] = await Promise.all([
+      const [model, names, defaultHead] = await Promise.all([
         download(withBasePath("/models/yamnet.onnx"), onProgress),
         fetch(withBasePath("/models/yamnet-classes.json")).then((r) => r.json() as Promise<string[]>),
+        // Не обязательна: без неё работают готовые пороги.
+        fetch(withBasePath("/models/head-default.json"))
+          .then((r) => (r.ok ? (r.json() as Promise<Head>) : null))
+          .catch(() => null),
       ]);
       const session = await ort.InferenceSession.create(model, { executionProviders: ["wasm"] });
-      loaded = { session, ort, names } as unknown as Loaded;
+      loaded = { session, ort, names, defaultHead } as unknown as Loaded;
       loadError = null;
       return loaded;
     } catch (err) {
@@ -114,8 +125,12 @@ export async function classifyYamnet(audio: Float32Array): Promise<AiVerdict | n
   // Если вы обучили сайт на своих звуках, решает ваша «голова»; иначе — готовые пороги.
   const head = getActiveHead();
   if (head) return verdictFromHead(predictHead(head, out.embedding), head.classes);
+  // Иначе — голова по умолчанию (она точнее готовых порогов на собаке), а без неё пороги.
+  if (loaded?.defaultHead) return hybridVerdict(loaded.defaultHead, out, dogGate, Date.now());
   return verdictFromThree(threeFromAst(out.top), out.top);
 }
+
+const dogGate = new DogGate();
 
 export interface YamnetOutput {
   /** «Отпечаток» звука: 1024 числа, среднее по кадрам модели. */

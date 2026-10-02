@@ -1,5 +1,6 @@
 import { tr } from "@/lib/i18n";
 import type { AiVerdict } from "./aiClassifier";
+import { predictHead, type Head } from "./head";
 import { SOUND_CLASSES, type Classification, type SoundClass } from "@/lib/types";
 
 /**
@@ -122,6 +123,62 @@ export function verdictFromHead(
     danger: alert,
     reasons: [tr("Ваше обучение: «{label}» ({pct}%)", { label: result.label, pct })],
   };
+}
+
+/**
+ * Собака: голова по умолчанию (scripts/train-default-head.mjs) решает, собака ли это.
+ * Войти в «собаку» трудно (0,7), выйти — легче (0,4): лай идёт сериями с паузами, и
+ * на границе уверенности ответ не должен мигать между «собака» и «шум».
+ *
+ * На 5-кратной проверке по подборкам ESC-50 (с 16 классами трудных звуков — другие
+ * животные, плач, сирена, стук): собака находится в 92 % окон вместо 87 %, а шум без
+ * ложной тревоги — в 85 % вместо 80 %. Человек: речь с оценкой нейросети от 0,55
+ * по-прежнему определяют готовые пороги (90 % вместо 93 % на смехе/плаче/кашле).
+ */
+export const DOG_ENTER_PROBABILITY = 0.7;
+export const DOG_KEEP_PROBABILITY = 0.4;
+export const DOG_KEEP_MS = 2000;
+export const SPEECH_RESCUE_SCORE = 0.55;
+
+export class DogGate {
+  private lastDogAt = Number.NEGATIVE_INFINITY;
+
+  /** Нужная уверенность прямо сейчас: ниже, если собаку только что подтвердили. */
+  minimum(now: number): number {
+    return now - this.lastDogAt <= DOG_KEEP_MS ? DOG_KEEP_PROBABILITY : DOG_ENTER_PROBABILITY;
+  }
+
+  confirm(now: number): void {
+    this.lastDogAt = now;
+  }
+
+  reset(): void {
+    this.lastDogAt = Number.NEGATIVE_INFINITY;
+  }
+}
+
+/** Вердикт по голове по умолчанию, с готовыми порогами как подстраховкой для речи. */
+export function hybridVerdict(
+  head: Head,
+  out: { embedding: ArrayLike<number>; top: ReadonlyArray<readonly [string, number]> },
+  gate: DogGate,
+  now: number,
+): AiVerdict {
+  const r = predictHead(head, out.embedding);
+  if (r.label === "dog") {
+    const min = gate.minimum(now);
+    if (r.probability >= min) {
+      gate.confirm(now);
+      return verdictFromHead(r, head.classes, min);
+    }
+  } else if (r.label === "voice" && r.probability >= DOG_ENTER_PROBABILITY) {
+    return verdictFromHead(r, head.classes, DOG_ENTER_PROBABILITY);
+  }
+  // Голова не уверена: ясную речь по-прежнему узнают готовые пороги.
+  const tv = threeFromAst(out.top);
+  if (tv.top === "voice" && tv.score >= SPEECH_RESCUE_SCORE) return verdictFromThree(tv, out.top);
+  const other = head.classes.indexOf("other");
+  return verdictFromHead({ label: "other", probability: other >= 0 ? r.all[other] : 1, all: r.all }, head.classes);
 }
 
 /** «Ничего не слышно»: на тишину нейросеть не спрашиваем и тревогу не поднимаем. */

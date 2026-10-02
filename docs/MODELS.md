@@ -66,3 +66,32 @@ person 83 -> 85 %, dog 76 -> 87 %, noise without a false alarm 94 -> 96 %. With 
 the head is *worse* than the thresholds (it confidently calls a car or a gunshot a voice), which is
 why the safety rule above exists.
 
+## The default head (dog accuracy)
+
+`public/models/head-default.json` (44 KB) is a head trained by `scripts/train-default-head.mjs` on
+YAMNet fingerprints of ESC-50 (all 40 dogs, 16 classes of hard negatives such as cat, cow, hen, crow,
+frog, crying baby, siren, knocking, clapping; plus the demo sounds and degraded copies).
+`scripts/fetch-dog-corpus.mjs` downloads the recordings (not committed: CC BY-NC 3.0).
+
+How the site decides (`hybridVerdict` in `aiThree.ts`):
+
+1. The head says dog with probability >= 0.7 to enter, >= 0.4 to stay (2 s memory): lets a series
+   of barks stay one alert instead of blinking.
+2. The head says person with >= 0.7, **or** the built-in thresholds hear clear speech (>= 0.55).
+3. Otherwise other noise. A head you trained yourself (see above) replaces all of this.
+4. A dog alert is held 1.5 s and ends after 1.2 s of quiet (a voice: 0.7 s / 0.45 s).
+
+Honest numbers: 5-fold cross-validation over the official ESC-50 folds (`scripts/eval-head-cv.mjs`),
+window level, 6330 windows incl. 16 hard-negative classes:
+
+| | built-in thresholds | default head + speech rescue |
+|---|---|---|
+| dog found | 87 % | 92 % |
+| other sounds without a false alarm | 80 % | 85 % |
+| person (laughing, coughing, crying) | 93 % | 90 % |
+
+The person row drops a little because the corpus "person" class is laughing and crying, which the
+head learned to tell apart from animals; clear speech is rescued by the thresholds. ESC-50 has only 40
+dogs, mostly large and loud, so on your own dog and microphone the numbers will differ: record your
+dog with **Teach the site your sounds** to adapt it.
+

@@ -23,6 +23,7 @@ const args = process.argv.slice(2);
 const extraDirs = args.flatMap((a, i) => (a === "--dir" ? [args[i + 1]] : []));
 const cacheFile = args.flatMap((a, i) => (a === "--cache" ? [args[i + 1]] : []))[0] ?? null;
 const CLASSES = ["voice", "dog", "other"];
+const only = args.includes("--only");
 
 const names = JSON.parse(readFileSync(path.join(ROOT, "public/models/yamnet-classes.json"), "utf8"));
 const modelPath = path.join(ROOT, "public/models/yamnet.onnx");
@@ -80,8 +81,8 @@ if (cacheFile && existsSync(cacheFile)) {
 } else {
   const session = await ort.InferenceSession.create(modelPath);
   const files = [
-    ...collect(path.join(ROOT, "corpus")),
-    ...collect(path.join(ROOT, "public", "audio")),
+    ...(only ? [] : collect(path.join(ROOT, "corpus"))),
+    ...(only ? [] : collect(path.join(ROOT, "public", "audio"))),
     ...extraDirs.flatMap((d) => collect(path.resolve(d))),
   ];
   windows = [];
@@ -91,7 +92,7 @@ if (cacheFile && existsSync(cacheFile)) {
     const label = truthOf(file);
     for (const [vi, variant] of STRESS.entries()) {
       const x = Float32Array.from(variant.apply(audio, vi));
-      const id = `${path.relative(ROOT, file)}|${variant.name}`;
+      const id = `${path.relative(ROOT, file)}|${variant.name}`; // session = файл, см. ниже
       for (let end = 32000; end <= x.length; end += 8000) {
         const chunk = x.slice(end - 32000, end);
         let peak = 0;
@@ -113,6 +114,10 @@ if (cacheFile && existsSync(cacheFile)) {
   if (cacheFile) writeFileSync(cacheFile, JSON.stringify(windows));
   console.log(`посчитано окон: ${windows.length}`);
 }
+
+// Делим по исходному ФАЙЛУ, а не по файлу+условию: иначе одна и та же запись
+// («как есть» в обучении, «далеко» в проверке) утекает в проверку.
+for (const w of windows) w.session = w.session.split("|")[0];
 
 const byLabel = {};
 for (const w of windows) byLabel[w.label] = (byLabel[w.label] ?? 0) + 1;
