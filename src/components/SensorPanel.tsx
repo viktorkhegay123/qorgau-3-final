@@ -233,6 +233,20 @@ export function SensorPanel({
   onSensitivityChange,
 }: SensorPanelProps) {
   const [micOn, setMicOn] = useState(false);
+  // Автоусиление микрофона ноутбука. Включено по умолчанию; выбор помнится.
+  const [autoGain, setAutoGain] = useState(true);
+  const [micGain, setMicGain] = useState(0);
+  useEffect(() => {
+    try {
+      if (localStorage.getItem("qorgau.autogain.v1") === "off") setAutoGain(false);
+    } catch {}
+  }, []);
+  const changeAutoGain = (on: boolean) => {
+    setAutoGain(on);
+    try {
+      localStorage.setItem("qorgau.autogain.v1", on ? "on" : "off");
+    } catch {}
+  };
   const [open, setOpen] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [samples, setSamples] = useState<SampleFile[]>([]);
@@ -386,6 +400,7 @@ export function SensorPanel({
           publish(targetId, "mic", features, { sensitivity });
         },
         (pcmChunk) => handleAudioPcm(targetId, "mic", pcmChunk),
+        { autoGain, onGain: setMicGain },
       );
       setMicOn(true);
     } catch (err) {
@@ -395,7 +410,7 @@ export function SensorPanel({
           : tr("Микрофон не открылся: {msg}", { msg: err instanceof Error ? err.message : String(err) }),
       );
     }
-  }, [sensorDeviceId, devices, stopMic, publish, handleAudioPcm, micOn, sensitivity]);
+  }, [sensorDeviceId, devices, stopMic, publish, handleAudioPcm, micOn, sensitivity, autoGain]);
 
   const connectBoard = useCallback(async () => {
     setError(null);
@@ -644,6 +659,27 @@ export function SensorPanel({
             >
               {micOn ? t("Выключить микрофон") : t("Микрофон ноутбука")}
             </button>
+
+            <label className="mt-2 flex cursor-pointer items-center justify-between gap-2 text-[11px] text-muted">
+              <span className="flex items-center gap-2">
+                <input
+                  type="checkbox"
+                  checked={autoGain}
+                  onChange={(e) => changeAutoGain(e.target.checked)}
+                  disabled={micOn}
+                  className="h-3.5 w-3.5 accent-[var(--accent)]"
+                />
+                {t("Автоусиление микрофона")}
+              </span>
+              {micOn && autoGain && (
+                <span className="font-mono tabular-nums text-faint">
+                  +{micGain.toFixed(0)} {t("дБ")}
+                </span>
+              )}
+            </label>
+            <p className="mt-0.5 text-[10px] leading-snug text-faint">
+              {t("Тихий микрофон ноутбука подтягивается до рабочего уровня. Применяется при включении микрофона.")}
+            </p>
           </div>
 
           {error && (

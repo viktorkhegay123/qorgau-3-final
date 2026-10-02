@@ -1,3 +1,4 @@
+import { AutoGain, loadStoredGain, saveStoredGain } from "./autogain";
 import { FeatureExtractor, type Features } from "./features";
 import type { ReadingSource } from "@/lib/types";
 
@@ -30,6 +31,10 @@ export interface SensorOptions {
   onFeatures: (features: Features) => void;
   /** Сырые отсчеты PCM 16 кГц для ИИ-нейросети */
   onAudioPcm?: (pcm16k: Float32Array) => void;
+  /** Автоусиление: подтягивает тихий микрофон до рабочего уровня классификатора. */
+  autoGain?: boolean;
+  /** Текущее усиление, дБ: для показа на панели. */
+  onGain?: (gainDb: number) => void;
 }
 
 /**
@@ -122,6 +127,11 @@ export function runSensor(
   const window = new Float32Array(analyser.fftSize);
   const frame = new Float32Array(FRAME_SAMPLES);
   const extractor = new FeatureExtractor(SENSOR_RATE);
+  const agc = options.autoGain ? new AutoGain(loadStoredGain()) : null;
+  // Первые кадры микрофона — прогрев потока: в буфере нули, и скачок от нуля к
+  // шуму комнаты выглядит как удар. Для файлов это не нужно: их начало настоящее.
+  let warmUp = options.source === "mic" ? 10 : 0;
+  let ticks = 0;
 
   let stopped = false;
 
@@ -129,6 +139,17 @@ export function runSensor(
     if (stopped) return;
     analyser.getFloatTimeDomainData(window);
     resampleInto(window.subarray(window.length - sourceSamples), frame);
+    if (warmUp > 0) {
+      warmUp -= 1;
+      return;
+    }
+    ticks += 1;
+    if (agc) {
+      const gain = agc.process(frame);
+      if (ticks % 8 === 0) options.onGain?.(gain);
+      // Раз в ~5 секунд запоминаем усиление, пока оно подтверждено настоящим звуком.
+      if (ticks % 80 === 0 && agc.hasEvidence) saveStoredGain(gain);
+    }
     options.onFeatures(extractor.extract(frame));
     if (options.onAudioPcm) {
       options.onAudioPcm(frame);

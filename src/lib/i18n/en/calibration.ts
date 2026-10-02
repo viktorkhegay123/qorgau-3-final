@@ -34,6 +34,9 @@ export const CALIBRATION: Record<string, string> = {
   "Скачать WAV": "Download WAV",
   "Положите файл в папку recordings/ проекта: по таким записям подбираются пороги под ваш микрофон.":
     "Put the file into the project's recordings/ folder: thresholds are tuned for your microphone from such recordings.",
+  "Автоусиление микрофона": "Microphone auto-gain",
+  "Тихий микрофон ноутбука подтягивается до рабочего уровня. Применяется при включении микрофона.":
+    "A quiet laptop microphone is lifted to the working level. Applies when the microphone is turned on.",
   "Плата не подключена": "The board is not connected",
   "Запись уже идёт": "A recording is already in progress",
   "Плата не присылает звук. Обновите прошивку до версии 1.8.":
