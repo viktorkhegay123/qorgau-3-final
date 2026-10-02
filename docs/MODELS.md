@@ -44,3 +44,25 @@ noise). Same 395 recordings:
 The corpus "person" class is laughing / crying / coughing, not conversation; real speech is
 easier. Thresholds in `AI_THREE_TUNING` were picked on this same set, so treat the numbers as
 an upper bound and check on your own recordings (`npm run eval-three -- --dir recordings`).
+
+## Teaching the site your own sounds
+
+The Sensors panel has **Teach the site your sounds**. YAMNet gives every sound a 1024-number
+"fingerprint" (embedding). On top of it a small softmax-regression head (one 1024 x 3 matrix,
+`src/lib/audio/head.ts`) learns from recordings you make with *your* microphone in *your* room.
+It trains in a few seconds in the browser; no sound is stored, only the fingerprints (IndexedDB).
+
+- Record 15 s of each class (person / dog / other noise), several times, with different sources.
+- **Train** holds out whole recordings, compares the new head with the built-in thresholds on them
+  and shows Before / After.
+- The new head is switched on **only if** it has at least 30 segments per class, is not more than
+  5 points worse on any class, and is better on average. Otherwise it is kept but off, with the reason.
+- A person/dog verdict from the head needs a probability of at least 0.85.
+- **Download data** exports the fingerprints, so the training can be redone or analysed offline
+  (`node scripts/eval-head.mjs`).
+
+Measured offline on held-out ESC-50 recordings (generic data, no microphone adaptation):
+person 83 -> 85 %, dog 76 -> 87 %, noise without a false alarm 94 -> 96 %. With too few examples
+the head is *worse* than the thresholds (it confidently calls a car or a gunshot a voice), which is
+why the safety rule above exists.
+

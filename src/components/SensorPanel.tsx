@@ -9,6 +9,7 @@ import { tr } from "@/lib/i18n";
 import { AudioDiagramModal } from "@/components/AudioDiagramModal";
 import { CalibrationRecorder } from "@/components/CalibrationRecorder";
 import { MicDiagnostics } from "@/components/MicDiagnostics";
+import { TrainPanel } from "@/components/TrainPanel";
 import { CameraPanel } from "@/components/CameraPanel";
 import {
   YAMNET_WINDOW_SAMPLES,
@@ -332,6 +333,16 @@ export function SensorPanel({
         });
     }
   }, [aiMode, micOn]);
+
+  /** Последние две секунды звука для записи обучающих примеров. */
+  const getTrainWindow = useCallback((): Float32Array | null => {
+    const buf = pcmBufferRef.current;
+    const head = pcmHeadRef.current;
+    const out = new Float32Array(buf.length);
+    out.set(buf.subarray(head));
+    out.set(buf.subarray(0, head), buf.length - head);
+    return out;
+  }, []);
 
   const handleAudioPcm = useCallback(
     async (deviceId: string, source: "mic" | "sample", pcmChunk: Float32Array) => {
@@ -773,6 +784,8 @@ export function SensorPanel({
           )}
 
           <MicDiagnostics defaultMode={micMode} />
+
+          <TrainPanel micOn={micOn} getWindow={getTrainWindow} />
 
           {error && (
             <p className="mt-2.5 rounded-xl bg-alarm-soft px-3 py-2 text-[12px] leading-relaxed text-alarm">

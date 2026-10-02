@@ -1,6 +1,6 @@
 import { tr } from "@/lib/i18n";
 import type { AiVerdict } from "./aiClassifier";
-import { SOUND_CLASSES, type Classification } from "@/lib/types";
+import { SOUND_CLASSES, type Classification, type SoundClass } from "@/lib/types";
 
 /**
  * Ответ нейросети (YAMNet, AudioSet) в трёх классах для микрофона ноутбука: человек, собака,
@@ -90,6 +90,38 @@ export function threeFromAst(
  */
 export function scoreToPercent(score: number): number {
   return Math.min(99, Math.round((100 * score) / (score + 0.1)));
+}
+
+/** Обученная голова: засчитываем человека/собаку, только если она уверена. */
+export const HEAD_MIN_PROBABILITY = 0.85;
+
+/** Вердикт по ответу обученной головы (см. head.ts). */
+export function verdictFromHead(
+  result: { label: string; probability: number; all: number[] },
+  classes: readonly string[],
+  minProbability = HEAD_MIN_PROBABILITY,
+): AiVerdict {
+  const classification = {} as Classification;
+  for (const name of SOUND_CLASSES) classification[name] = 0;
+  let used = 0;
+  classes.forEach((name, i) => {
+    if (name === "other" || !(SOUND_CLASSES as readonly string[]).includes(name)) return;
+    const pct = Math.round(result.all[i] * 100);
+    classification[name as SoundClass] = pct;
+    used += pct;
+  });
+  classification.other = Math.max(0, 100 - used);
+  const alert = result.label !== "other" && result.probability >= minProbability;
+  const top = (alert ? result.label : "other") as SoundClass;
+  const pct = Math.round(result.probability * 100);
+  return {
+    classification,
+    top,
+    topValue: alert ? pct : classification.other,
+    rawTopLabel: result.label,
+    danger: alert,
+    reasons: [tr("Ваше обучение: «{label}» ({pct}%)", { label: result.label, pct })],
+  };
 }
 
 /** «Ничего не слышно»: на тишину нейросеть не спрашиваем и тревогу не поднимаем. */
