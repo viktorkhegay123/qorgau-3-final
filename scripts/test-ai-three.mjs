@@ -7,6 +7,7 @@ const { threeFromAst, verdictFromThree, scoreToPercent } = await import("../src/
 const { makeReading, mergeReading, carryVerdict } = await import("../src/lib/live/readings.ts");
 const { FeatureExtractor } = await import("../src/lib/audio/features.ts");
 const { ListeningWindow } = await import("../src/lib/audio/window.ts");
+const { QuietTracker, QUIET_END_MS, QUIET_ASK_MS } = await import("../src/lib/audio/endpoint.ts");
 
 console.log("Running neural-net three-class tests...\n");
 
@@ -68,5 +69,27 @@ assert.equal(carryVerdict(undefined, quiet, t), null, "before the net speaks the
 const calm = makeReading("d", "mic", f, w, null, null, t, noise, "room");
 assert.equal(calm.status, "online", "an 'other noise' verdict raises nothing");
 console.log("  ✓ person verdict alerts, is held for its hold time, then falls back to other noise; noise never alerts; no verdict yet -> rules");
+
+console.log("\nTest 4: the end of a sound is noticed by level, not by the network");
+const tracker = new QuietTracker();
+for (let i = 0; i < 100; i += 1) tracker.push(-62 + (i % 3), 64); // quiet room, floor about -62
+let quietMs = 0;
+for (let i = 0; i < 10; i += 1) quietMs = tracker.push(-30, 64); // speech
+assert.equal(quietMs, 0, "speech is not quiet");
+for (let i = 0; i < 5; i += 1) quietMs = tracker.push(-61, 64);
+assert.ok(quietMs >= QUIET_ASK_MS && quietMs < QUIET_END_MS, `a short pause is quiet but not the end: ${quietMs}`);
+for (let i = 0; i < 4; i += 1) quietMs = tracker.push(-61, 64);
+assert.ok(quietMs >= QUIET_END_MS, `half a second of quiet is the end: ${quietMs}`);
+assert.equal(tracker.push(-30, 64), 0, "sound again resets it");
+const noisy = new QuietTracker();
+for (let i = 0; i < 100; i += 1) noisy.push(-40 + (i % 3), 64); // loud room, floor -40
+assert.equal(noisy.push(-25, 64), 0, "in a loud room speech at -25 dB is above the background");
+assert.ok(noisy.push(-40, 64) > 0, "and a dip to the background is quiet");
+
+assert.equal(carryVerdict(latched, quiet, t + 100, 0).status, "alert", "alert holds while there is sound");
+const cut = carryVerdict(latched, quiet, t + 100, QUIET_END_MS);
+assert.equal(cut.status, "online", "the alert ends the moment the sound is over, without waiting for the hold");
+assert.equal(cut.top, "other");
+console.log("  ✓ quiet is measured against the room's own background; a pause is not the end, 0.45 s of quiet is; the alert is cut at once");
 
 console.log("\nALL NEURAL-NET THREE-CLASS TESTS PASSED ✓");

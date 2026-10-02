@@ -82,6 +82,8 @@ export function loadYamnet(onProgress?: (percent: number) => void): Promise<Load
       ort.env.wasm.wasmPaths = withBasePath("/models/ort/");
       // Один поток: не нужен заголовок cross-origin isolation, а модели хватает.
       ort.env.wasm.numThreads = 1;
+      // В отдельном потоке: ответ модели не задерживает кадры звука и интерфейс.
+      ort.env.wasm.proxy = true;
       const [model, names] = await Promise.all([
         download(withBasePath("/models/yamnet.onnx"), onProgress),
         fetch(withBasePath("/models/yamnet-classes.json")).then((r) => r.json() as Promise<string[]>),

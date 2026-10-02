@@ -1,4 +1,5 @@
 import { classify, classifySimple, explain, isAlertClass } from "@/lib/audio/classify";
+import { QUIET_END_MS } from "@/lib/audio/endpoint";
 import type { AiVerdict } from "@/lib/audio/aiClassifier";
 import type { Features } from "@/lib/audio/features";
 import type { WindowFeatures } from "@/lib/audio/window";
@@ -61,6 +62,13 @@ export interface LiveReading {
  * has dropped this far below the loudest frame of the window.
  */
 export const GUNSHOT_DECAY_DB = 10;
+
+/**
+ * How long a neural-net verdict is held. The net answers every ~0.3 s while
+ * sound lasts, so a hold of two answers bridges one missed answer and lets the
+ * display drop to "other noise" about a second after the sound changes.
+ */
+export const AI_HOLD_MS = 700;
 
 /** A gunshot lasts 200 ms. Hold the alert long enough to be seen (4 seconds). */
 export const ALERT_HOLD_MS = 4000;
@@ -258,7 +266,7 @@ export function makeReading(
       bands: features.bands,
       source,
       battery,
-      alertUntil: alerting ? at + alertHoldMs(ai.top) : 0,
+      alertUntil: alerting ? at + AI_HOLD_MS : 0,
       candidate: isDanger && isLoudEnough ? ai.top : null,
       streak: alerting ? 10 : 0,
     };
@@ -352,9 +360,12 @@ export function carryVerdict(
   previous: LiveReading | undefined,
   features: Features,
   at: number,
+  /** How long the input has been quiet; the sound is over, so the alert ends now. */
+  quietMs = 0,
 ): LiveReading | null {
   if (!previous) return null;
-  if (previous.status === "alert" && previous.alertUntil > at) {
+  const over = quietMs >= QUIET_END_MS;
+  if (previous.status === "alert" && previous.alertUntil > at && !over) {
     return { ...previous, at };
   }
   const expired = previous.status === "alert" || features.rms < SILENT_FLOOR_DB;
