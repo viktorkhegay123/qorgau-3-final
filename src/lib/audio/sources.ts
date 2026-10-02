@@ -1,5 +1,6 @@
 import type { Features } from "./features";
 import { tr } from "@/lib/i18n";
+import { micConstraints, type MicProcessing } from "./micdiag";
 import { getSensorContext, runSensor, type SensorHandle } from "./sensor";
 
 /**
@@ -22,16 +23,12 @@ export async function startMicrophone(
   deviceId: string,
   onFeatures: (features: Features) => void,
   onAudioPcm?: (pcm16k: Float32Array) => void,
-  tuning: { autoGain?: boolean; onGain?: (gainDb: number) => void } = {},
+  tuning: { autoGain?: boolean; onGain?: (gainDb: number) => void; processing?: MicProcessing } = {},
 ): Promise<SourceHandle> {
   let stream: MediaStream;
   try {
     stream = await navigator.mediaDevices.getUserMedia({
-      audio: {
-        echoCancellation: false,
-        noiseSuppression: false,
-        autoGainControl: false,
-      },
+      audio: micConstraints(tuning.processing ?? "raw"),
     });
   } catch {
     // В некоторых окружениях строгие ограничения отклоняются

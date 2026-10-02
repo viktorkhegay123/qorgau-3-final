@@ -8,6 +8,7 @@ import { useLang } from "@/context/LanguageContext";
 import { tr } from "@/lib/i18n";
 import { AudioDiagramModal } from "@/components/AudioDiagramModal";
 import { CalibrationRecorder } from "@/components/CalibrationRecorder";
+import { MicDiagnostics } from "@/components/MicDiagnostics";
 import { CameraPanel } from "@/components/CameraPanel";
 import {
   classifyAudioWithAi,
@@ -17,6 +18,7 @@ import {
 } from "@/lib/audio/aiClassifier";
 import type { PublishFeatures } from "@/hooks/useReadings";
 import { bandLabel } from "@/lib/audio/features";
+import { MIC_MODE_KEY, type MicProcessing } from "@/lib/audio/micdiag";
 import { playSample, startMicrophone, type SourceHandle } from "@/lib/audio/sources";
 import { withBasePath } from "@/lib/basePath";
 import { plural } from "@/lib/time";
@@ -236,6 +238,19 @@ export function SensorPanel({
   // Автоусиление микрофона ноутбука. Включено по умолчанию; выбор помнится.
   const [autoGain, setAutoGain] = useState(true);
   const [micGain, setMicGain] = useState(0);
+  // Обработка звука браузером: сырой звук (по умолчанию) или штатная обработка.
+  const [micMode, setMicMode] = useState<MicProcessing>("raw");
+  useEffect(() => {
+    try {
+      if (localStorage.getItem(MIC_MODE_KEY) === "browser") setMicMode("browser");
+    } catch {}
+  }, []);
+  const changeMicMode = (mode: MicProcessing) => {
+    setMicMode(mode);
+    try {
+      localStorage.setItem(MIC_MODE_KEY, mode);
+    } catch {}
+  };
   useEffect(() => {
     try {
       if (localStorage.getItem("qorgau.autogain.v1") === "off") setAutoGain(false);
@@ -400,7 +415,8 @@ export function SensorPanel({
           publish(targetId, "mic", features, { sensitivity });
         },
         (pcmChunk) => handleAudioPcm(targetId, "mic", pcmChunk),
-        { autoGain, onGain: setMicGain },
+        // Автоусиление сайта не нужно поверх автоусиления браузера.
+        { autoGain: autoGain && micMode === "raw", onGain: setMicGain, processing: micMode },
       );
       setMicOn(true);
     } catch (err) {
@@ -410,7 +426,7 @@ export function SensorPanel({
           : tr("Микрофон не открылся: {msg}", { msg: err instanceof Error ? err.message : String(err) }),
       );
     }
-  }, [sensorDeviceId, devices, stopMic, publish, handleAudioPcm, micOn, sensitivity, autoGain]);
+  }, [sensorDeviceId, devices, stopMic, publish, handleAudioPcm, micOn, sensitivity, autoGain, micMode]);
 
   const connectBoard = useCallback(async () => {
     setError(null);
@@ -660,6 +676,19 @@ export function SensorPanel({
               {micOn ? t("Выключить микрофон") : t("Микрофон ноутбука")}
             </button>
 
+            <label className="mt-2 flex items-center justify-between gap-2 text-[11px] text-muted">
+              <span>{t("Обработка звука")}</span>
+              <select
+                value={micMode}
+                onChange={(e) => changeMicMode(e.target.value as MicProcessing)}
+                disabled={micOn}
+                className="rounded-md bg-raised px-1.5 py-1 text-[11px] text-ink outline-none"
+              >
+                <option value="raw">{t("Сырой звук")}</option>
+                <option value="browser">{t("Обработка браузера")}</option>
+              </select>
+            </label>
+
             <label className="mt-2 flex cursor-pointer items-center justify-between gap-2 text-[11px] text-muted">
               <span className="flex items-center gap-2">
                 <input
@@ -681,6 +710,8 @@ export function SensorPanel({
               {t("Тихий микрофон ноутбука подтягивается до рабочего уровня. Применяется при включении микрофона.")}
             </p>
           </div>
+
+          <MicDiagnostics defaultMode={micMode} />
 
           {error && (
             <p className="mt-2.5 rounded-xl bg-alarm-soft px-3 py-2 text-[12px] leading-relaxed text-alarm">
