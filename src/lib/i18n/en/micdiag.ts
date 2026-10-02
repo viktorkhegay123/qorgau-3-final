@@ -31,6 +31,21 @@ export const MICDIAG: Record<string, string> = {
   "Большая постоянная составляющая.": "Large DC offset.",
   "Очень тихо: поднесите источник ближе или поднимите громкость входа в системе.":
     "Very quiet: move the source closer or raise the input volume in the system.",
+  "Первый запуск: нейросеть загружается один раз (около 16 МБ) и потом хранится в браузере. Пока отвечают быстрые правила.":
+    "First run: the neural network downloads once (about 16 MB) and is then kept in the browser. Until then the fast rules answer.",
+  "Нейросеть не загрузилась (нет интернета?). Работают быстрые правила — они менее точны.":
+    "The neural network did not load (no internet?). The fast rules are working; they are less accurate.",
+  "Переключить на быстрые правила (менее точны)": "Switch to the fast rules (less accurate)",
+  "Включить нейросеть: точнее отличает человека и собаку":
+    "Turn the neural network on: it tells a person and a dog apart more accurately",
+  "Нейросеть слышит «{label}» — ни человека, ни собаки": "The network hears “{label}”: neither a person nor a dog",
+  "Нейросеть YAMNet": "YAMNet neural network",
+  "Нейросеть": "Neural network",
+  "Быстрые правила": "Fast rules",
+  "⚡ Правила": "⚡ Rules",
+  "Нейросеть думает {ms} мс на ответ": "The network takes {ms} ms per answer",
+  "Нейросеть: ничего заметного": "Network: nothing notable",
+  "Нейросеть: «{label}» ({pct}%)": "Network: “{label}” ({pct}%)",
   "Фон тише −60 dBFS не получился: возможны наводки или шумное место.":
     "The background did not get quieter than −60 dBFS: possible interference or a noisy place.",
 };
