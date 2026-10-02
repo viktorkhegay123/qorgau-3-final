@@ -1,4 +1,5 @@
 import { AUDIO } from "./en/audio";
+import { CALIBRATION } from "./en/calibration";
 import { COMMON } from "./en/common";
 import { PAGES } from "./en/pages";
 import { SENSOR } from "./en/sensor";
@@ -11,5 +12,6 @@ export const EN: Record<string, string> = {
   ...COMMON,
   ...SENSOR,
   ...AUDIO,
+  ...CALIBRATION,
   ...PAGES,
 };

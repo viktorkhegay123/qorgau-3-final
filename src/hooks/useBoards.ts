@@ -37,6 +37,8 @@ export interface Board {
   mic: string | null;
   lora?: string | null;
   cam?: string | null;
+  /** Цифровое усиление микрофона в прошивке, дБ. */
+  gain?: number | null;
   camSnap?: {
     seq: number;
     bytes: number;
@@ -85,6 +87,11 @@ export interface BoardsResult {
   writeId: (key: string) => Promise<void>;
   /** Requests a snapshot from the board's OV7670 camera. */
   requestSnapshot: (key: string) => Promise<void>;
+  /**
+   * Записывает звук прямо с микрофона платы (для калибровки). Плата на время
+   * записи шлёт сырой звук вместо признаков. Возвращает 16-битные отсчёты, 16 кГц.
+   */
+  record: (key: string, seconds: number, onProgress?: (samples: number) => void) => Promise<Int16Array>;
 }
 
 const BINDINGS_KEY = "qorgau.bindings.v1";
@@ -124,10 +131,21 @@ function friendlyError(message: string): string {
   return message;
 }
 
+/** Идущая запись звука с платы: кадры копятся, пока не наберётся нужное число. */
+interface Recording {
+  chunks: Int16Array[];
+  samples: number;
+  target: number;
+  lastAt: number;
+  onProgress?: (samples: number) => void;
+  done: () => void;
+}
+
 interface Slot {
   board: Board;
   port: SerialPortLike;
   handle: SerialHandle | null;
+  recording?: Recording;
 }
 
 let slotCounter = 0;
@@ -188,6 +206,7 @@ function createSlotHandlers(
     slot.board.mic = hello.mic;
     if (hello.lora !== undefined) slot.board.lora = hello.lora;
     if (hello.cam !== undefined) slot.board.cam = hello.cam;
+    if (hello.gain !== undefined) slot.board.gain = hello.gain;
     identify(hello.boardId);
     flush();
   };
@@ -271,7 +290,17 @@ function createSlotHandlers(
     flush();
   };
 
-  return { onFrame, onHello, onGps, onCam, onError, onClose };
+  const onPcm = (pcm: Int16Array) => {
+    const rec = slot.recording;
+    if (!rec) return;
+    rec.chunks.push(pcm);
+    rec.samples += pcm.length;
+    rec.lastAt = Date.now();
+    rec.onProgress?.(rec.samples);
+    if (rec.samples >= rec.target) rec.done();
+  };
+
+  return { onFrame, onHello, onGps, onCam, onPcm, onError, onClose };
 }
 
 export function useBoards(options: BoardsOptions): BoardsResult {
@@ -496,8 +525,64 @@ export function useBoards(options: BoardsOptions): BoardsResult {
     [],
   );
 
+  const record = useCallback(
+    async (key: string, seconds: number, onProgress?: (samples: number) => void): Promise<Int16Array> => {
+      const slot = slots.current.get(key);
+      if (!slot?.handle) throw new Error(tr("Плата не подключена"));
+      if (slot.recording) throw new Error(tr("Запись уже идёт"));
+
+      const target = Math.round(seconds * 16000);
+      let timer = 0;
+      const finished = new Promise<void>((resolve, reject) => {
+        slot.recording = {
+          chunks: [],
+          samples: 0,
+          target,
+          lastAt: Date.now(),
+          onProgress,
+          done: resolve,
+        };
+        // Прошивка без записи (до 1.8) ничего не пришлёт: не ждём вечно.
+        timer = window.setInterval(() => {
+          const rec = slot.recording;
+          if (rec && Date.now() - rec.lastAt > 3000) {
+            reject(new Error(tr("Плата не присылает звук. Обновите прошивку до версии 1.8.")));
+          }
+        }, 500);
+      });
+
+      let rec: Recording | undefined;
+      try {
+        await slot.handle.send({ set: { stream: 1 } });
+        await finished;
+      } finally {
+        window.clearInterval(timer);
+        // Запись сбрасываем всегда, и при ошибке тоже: иначе «Запись уже идёт» навсегда.
+        // Присваивание идёт из колбэка датчика, TS этого не видит — поэтому приведение типа.
+        rec = slot.recording as Recording | undefined;
+        slot.recording = undefined;
+        try {
+          await slot.handle?.send({ set: { stream: 0 } });
+        } catch {
+          // Порт уже закрыт: плата сама остановит поток через минуту.
+        }
+      }
+
+      const out = new Int16Array(Math.min(rec?.samples ?? 0, target));
+      let at = 0;
+      for (const chunk of rec?.chunks ?? []) {
+        const room = out.length - at;
+        if (room <= 0) break;
+        out.set(chunk.subarray(0, room), at);
+        at += Math.min(chunk.length, room);
+      }
+      return out;
+    },
+    [],
+  );
+
   return useMemo(
-    () => ({ boards, supported, connect, disconnect, retry, bind, writeId, requestSnapshot }),
-    [boards, supported, connect, disconnect, retry, bind, writeId, requestSnapshot],
+    () => ({ boards, supported, connect, disconnect, retry, bind, writeId, requestSnapshot, record }),
+    [boards, supported, connect, disconnect, retry, bind, writeId, requestSnapshot, record],
   );
 }
