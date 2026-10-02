@@ -1,4 +1,5 @@
 import { parseFeatures, type Features } from "./features";
+import { decodeBase64Pcm } from "./recording";
 import { parseLoraPacket, loraPacketToBoardFrame } from "@/lib/lora/packet";
 import { tr } from "@/lib/i18n";
 import { SOUND_CLASSES, type SoundClass } from "@/lib/types";
@@ -114,6 +115,8 @@ export interface BoardHello {
   mic: string | null;
   lora?: string | null;
   cam?: string | null;
+  /** Цифровое усиление микрофона в прошивке, дБ; null у прошивок без него. */
+  gain?: number | null;
 }
 
 /** Where the board is, as far as its GPS module can tell. */
@@ -160,6 +163,8 @@ export interface SerialOptions {
   onHello?: (hello: BoardHello) => void;
   onGps?: (gps: BoardGps) => void;
   onCam?: (cam: BoardCam) => void;
+  /** Кадр сырого звука (режим записи для калибровки), 16 бит, 16 кГц. */
+  onPcm?: (pcm: Int16Array) => void;
   onError?: (message: string) => void;
   onClose?: () => void;
 }
@@ -310,6 +315,16 @@ function handleLine(line: string, options: SerialOptions): void {
     return;
   }
 
+  // Сырой звук: идёт только пока сайт записывает для калибровки.
+  if (typeof packet.pcm === "string") {
+    try {
+      options.onPcm?.(decodeBase64Pcm(packet.pcm));
+    } catch {
+      // Повреждённый кадр — пропускаем, запись переживёт.
+    }
+    return;
+  }
+
   if (packet.hello === "qorgau") {
     options.onHello?.({
       boardId: idOf(packet),
@@ -317,6 +332,7 @@ function handleLine(line: string, options: SerialOptions): void {
       mic: typeof packet.mic === "string" ? packet.mic : null,
       lora: typeof packet.lora === "string" ? packet.lora : null,
       cam: typeof packet.cam === "string" ? packet.cam : null,
+      gain: typeof packet.gain === "number" ? packet.gain : null,
     });
     return;
   }

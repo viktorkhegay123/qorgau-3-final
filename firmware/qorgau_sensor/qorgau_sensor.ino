@@ -93,7 +93,7 @@
 
 // ─────────────────────────── Настройки ───────────────────────────
 
-#define FW_VERSION  "1.7"   // 1.7: LoRa и камера убраны, пины микрофона 14/15/16
+#define FW_VERSION  "1.8"   // 1.8: усиление микрофона, DC-фильтр, запись звука для калибровки
 #define DEFAULT_ID  "QRG-001"   // ID до того, как сайт запишет свой
 
 // ── Пины микрофона INMP441 ─────────────────────────────────────────
@@ -101,6 +101,17 @@
 #define PIN_BCLK    14          // SCK на модуле микрофона
 #define PIN_LRCL    15          // WS
 #define PIN_DOUT    16          // SD
+
+// ── Калибровка микрофона ───────────────────────────────────────────
+// INMP441 заметно тише тех записей, на которых подбирались пороги: обычная
+// речь у него около −55 dBFS, а классификатору нужно от −46 и громче — ниже
+// тревога просто не поднимается. MIC_GAIN_DB — цифровое усиление перед расчётом
+// признаков. Нужное число покажет сайт: панель «Датчики» → «Запись для
+// калибровки» (по записи рекомендует усиление) или `npm run check-wav`.
+// 0 — без усиления. Слишком много тоже плохо: очень громкий лай путается с выстрелом.
+#define MIC_GAIN_DB  0.0f
+// Убирает постоянную составляющую (однополюсный фильтр, срез около 13 Гц).
+#define MIC_DC_BLOCK 1
 
 // Встроенный RGB-светодиод (WS2812). На ESP32-S3-DevKitC-1 это GPIO48, на
 // части плат — GPIO38. -1 — не использовать. Зелёный — безопасно, красный —
@@ -147,6 +158,10 @@
 static int32_t rawBuf[FRAME_LEN * 2];  // сырые 32-битные слова из I2S, два слота вперемешку
 static int     micSlot = -1;           // в каком слоте живёт микрофон; -1 — ещё не нашли
 static float   frame[FRAME_LEN];       // они же в диапазоне -1..1
+static int16_t pcmRaw[FRAME_LEN];      // сырой кадр для записи: до усиления и DC-фильтра
+static bool    streamPcm = false;      // включает сайт командой {"set":{"stream":1}}
+static uint32_t streamUntilMs = 0;     // сам выключится, если сайт «забыл» остановить
+static float   dcPrevIn = 0.0f, dcPrevOut = 0.0f;
 static float   fftRe[FFT_SIZE];
 static float   fftIm[FFT_SIZE];
 static float   spectrum[FFT_SIZE / 2];
@@ -512,8 +527,21 @@ static bool readFrame() {
 
   // INMP441 отдаёт 24 бита, выровненных влево в 32-битном слове.
   // Сдвиг на 8 даёт знаковое 24-битное число, делим на 2^23.
+  const float gain = powf(10.0f, (float)(MIC_GAIN_DB) / 20.0f);
   for (int i = 0; i < FRAME_LEN; i++) {
-    frame[i] = (float)(rawBuf[i * 2 + slot] >> 8) / 8388608.0f;
+    const int32_t word = rawBuf[i * 2 + slot];
+    if (streamPcm) pcmRaw[i] = (int16_t)(word >> 16);   // те же 24 бита, срезанные до 16
+    float x = (float)(word >> 8) / 8388608.0f;
+#if MIC_DC_BLOCK
+    const float y = x - dcPrevIn + 0.995f * dcPrevOut;
+    dcPrevIn = x;
+    dcPrevOut = y;
+    x = y;
+#endif
+    x *= gain;
+    if (x > 1.0f) x = 1.0f;
+    else if (x < -1.0f) x = -1.0f;
+    frame[i] = x;
   }
   return true;
 }
@@ -660,8 +688,39 @@ static void saveCachedGps(double lat, double lng, float alt) {
 
 /** Так плата представляется: при старте и по запросу сайта. */
 static void printHello() {
-  Serial.printf("{\"hello\":\"qorgau\",\"fw\":\"%s\",\"id\":\"%s\",\"mic\":\"%s\"}\n",
-                FW_VERSION, deviceId, micStatus);
+  Serial.printf("{\"hello\":\"qorgau\",\"fw\":\"%s\",\"id\":\"%s\",\"mic\":\"%s\",\"gain\":%.1f}\n",
+                FW_VERSION, deviceId, micStatus, (double)(MIC_GAIN_DB));
+}
+
+// ──────────────── Запись звука для калибровки ────────────────────
+// Сайт просит поток командой {"set":{"stream":1}}: плата вместо признаков
+// шлёт сырой звук (16 бит, 16 кГц) строками {"pcm":"<base64>"}, по кадру в
+// 64 мс. Из этого сайт собирает WAV и считает, насколько усилить микрофон.
+static const char B64_ALPHABET[] =
+    "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+
+static void sendPcmFrame() {
+  const uint8_t *bytes = (const uint8_t *)pcmRaw;     // ESP32 — little-endian
+  const size_t total = FRAME_LEN * sizeof(int16_t);
+  char out[256];
+  size_t o = 0;
+  Serial.print("{\"pcm\":\"");
+  for (size_t i = 0; i < total; i += 3) {
+    const uint32_t b0 = bytes[i];
+    const uint32_t b1 = (i + 1 < total) ? bytes[i + 1] : 0;
+    const uint32_t b2 = (i + 2 < total) ? bytes[i + 2] : 0;
+    const uint32_t v = (b0 << 16) | (b1 << 8) | b2;
+    out[o++] = B64_ALPHABET[(v >> 18) & 63];
+    out[o++] = B64_ALPHABET[(v >> 12) & 63];
+    out[o++] = (i + 1 < total) ? B64_ALPHABET[(v >> 6) & 63] : '=';
+    out[o++] = (i + 2 < total) ? B64_ALPHABET[v & 63] : '=';
+    if (o == sizeof(out)) {
+      Serial.write((const uint8_t *)out, o);
+      o = 0;
+    }
+  }
+  if (o > 0) Serial.write((const uint8_t *)out, o);
+  Serial.print("\"}\n");
 }
 
 /**
@@ -671,6 +730,14 @@ static void printHello() {
 static void handleCommand(const char *line) {
   if (strstr(line, "\"get\"") && strstr(line, "\"hello\"")) {
     printHello();
+    return;
+  }
+
+  if (strstr(line, "\"stream\"")) {
+    const bool on = strstr(line, "\"stream\":1") || strstr(line, "\"stream\": 1") ||
+                    strstr(line, "\"stream\":true");
+    streamPcm = on;
+    streamUntilMs = on ? millis() + 70000UL : 0;   // запись длится не дольше минуты
     return;
   }
 
@@ -1343,6 +1410,16 @@ void loop() {
   reportGps();
   pollBattery();
   if (!readFrame()) return;
+
+  // Идёт запись для калибровки: вместо признаков — сырой звук.
+  if (streamPcm) {
+    if ((int32_t)(millis() - streamUntilMs) >= 0) {
+      streamPcm = false;                    // сайт не остановил — останавливаемся сами
+    } else {
+      sendPcmFrame();
+      return;
+    }
+  }
 
   // ── громкость и резкость нарастания ──
   float rms = toDb(computeRms(frame, FRAME_LEN));

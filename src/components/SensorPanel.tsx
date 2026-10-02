@@ -7,6 +7,7 @@ import { AudioVisualizer } from "@/components/AudioVisualizer";
 import { useLang } from "@/context/LanguageContext";
 import { tr } from "@/lib/i18n";
 import { AudioDiagramModal } from "@/components/AudioDiagramModal";
+import { CalibrationRecorder } from "@/components/CalibrationRecorder";
 import { CameraPanel } from "@/components/CameraPanel";
 import {
   classifyAudioWithAi,
@@ -541,6 +542,8 @@ export function SensorPanel({
               ? t("Выбрать порт нужно один раз. Дальше плата подключается сама, как только её воткнули, и находит своё устройство по ID.")
               : t("Web Serial есть только в Chrome и Edge.")}
           </p>
+
+          {boards.boards.some((b) => b.state === "listening") && <CalibrationRecorder boards={boards} />}
 
           {/* ── The laptop's own sound ─────────────────────────────── */}
           <div className="mt-4 border-t border-edge pt-3">
