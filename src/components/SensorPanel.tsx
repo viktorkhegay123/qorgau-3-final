@@ -11,11 +11,11 @@ import { CalibrationRecorder } from "@/components/CalibrationRecorder";
 import { MicDiagnostics } from "@/components/MicDiagnostics";
 import { CameraPanel } from "@/components/CameraPanel";
 import {
-  classifyAudioWithAi,
-  loadAiClassifier,
-  isAiModelReady,
-  type AiVerdict,
-} from "@/lib/audio/aiClassifier";
+  YAMNET_WINDOW_SAMPLES,
+  classifyYamnet,
+  loadYamnet,
+  isYamnetReady,
+} from "@/lib/audio/yamnet";
 import type { PublishFeatures } from "@/hooks/useReadings";
 import { bandLabel } from "@/lib/audio/features";
 import { MIC_MODE_KEY, type MicProcessing } from "@/lib/audio/micdiag";
@@ -278,25 +278,29 @@ export function SensorPanel({
     }
   }, []);
 
-  const [aiMode, setAiMode] = useState(false);
+  // Laptop microphone: the neural net (person / dog / other noise) is the default.
+  const [aiMode, setAiMode] = useState(true);
+  const aiModeRef = useRef(true);
+  const [aiMs, setAiMs] = useState<number | null>(null);
+  useEffect(() => {
+    aiModeRef.current = aiMode;
+  }, [aiMode]);
   const [aiLoading, setAiLoading] = useState(false);
   const [aiProgressText, setAiProgressText] = useState<string | null>(null);
 
   const micRef = useRef<SourceHandle | null>(null);
   const sampleRef = useRef<SourceHandle | null>(null);
-  const pcmBufferRef = useRef<Float32Array>(new Float32Array(16000));
+  const pcmBufferRef = useRef<Float32Array>(new Float32Array(YAMNET_WINDOW_SAMPLES));
   const pcmHeadRef = useRef<number>(0);
   const lastAiInferenceRef = useRef<number>(0);
   const aiRunningRef = useRef<boolean>(false);
   const latestFeaturesRef = useRef<Record<string, any>>({});
 
   useEffect(() => {
-    if (aiMode && !isAiModelReady()) {
+    if (aiMode && micOn && !isYamnetReady()) {
       setAiLoading(true);
-      loadAiClassifier((info) => {
-        if (info && typeof info.progress === "number") {
-          setAiProgressText(tr("Загрузка нейросети ИИ: {n}%", { n: Math.round(info.progress) }));
-        }
+      loadYamnet((percent) => {
+        setAiProgressText(tr("Загрузка нейросети ИИ: {n}%", { n: percent }));
       })
         .then(() => {
           setAiLoading(false);
@@ -307,11 +311,12 @@ export function SensorPanel({
           setAiProgressText(null);
         });
     }
-  }, [aiMode]);
+  }, [aiMode, micOn]);
 
   const handleAudioPcm = useCallback(
     async (deviceId: string, source: "mic" | "sample", pcmChunk: Float32Array) => {
-      if (!aiMode) return;
+      // The net is only for the laptop microphone; test sounds use the rules.
+      if (!aiMode || source !== "mic") return;
 
       const buf = pcmBufferRef.current;
       let head = pcmHeadRef.current;
@@ -324,7 +329,7 @@ export function SensorPanel({
       if (aiRunningRef.current) return;
 
       const now = Date.now();
-      if (now - lastAiInferenceRef.current < 1200) return;
+      if (now - lastAiInferenceRef.current < 600) return;
       lastAiInferenceRef.current = now;
 
       const linear = new Float32Array(buf.length);
@@ -340,7 +345,9 @@ export function SensorPanel({
 
       aiRunningRef.current = true;
       try {
-        const verdict = await classifyAudioWithAi(linear);
+        const startedAt = performance.now();
+        const verdict = await classifyYamnet(linear);
+        setAiMs(Math.round(performance.now() - startedAt));
         if (verdict && latestFeaturesRef.current[deviceId]) {
           publish(deviceId, source, latestFeaturesRef.current[deviceId], {
             ai: verdict,
@@ -413,7 +420,10 @@ export function SensorPanel({
         targetId,
         (features) => {
           latestFeaturesRef.current[targetId] = features;
-          publish(targetId, "mic", features, { sensitivity });
+          publish(targetId, "mic", features, {
+            sensitivity,
+            aiOwned: aiModeRef.current && isYamnetReady(),
+          });
         },
         (pcmChunk) => handleAudioPcm(targetId, "mic", pcmChunk),
         // Автоусиление сайта не нужно поверх автоусиления браузера.
@@ -600,11 +610,11 @@ export function SensorPanel({
                 <span className="text-[12px] font-medium text-ink flex items-center gap-1.5">
                   {aiMode ? (
                     <>
-                      <span className="text-accent">🧠</span> {t("Нейросеть AST")}
+                      <span className="text-accent">🧠</span> {t("Нейросеть YAMNet")}
                     </>
                   ) : (
                     <>
-                      <span className="text-accent">⚡</span> {t("DSP Движок (ESP32)")}
+                      <span className="text-accent">⚡</span> {t("Быстрые правила")}
                     </>
                   )}
                 </span>
@@ -623,11 +633,27 @@ export function SensorPanel({
                     ? "bg-accent text-white shadow-sm"
                     : "bg-subtle text-muted hover:text-ink"
                 }`}
-                title={aiMode ? t("Переключить на быстрый процессор DSP") : t("Включить экспериментальную нейросеть AST")}
+                title={aiMode ? t("Переключить на быстрые правила (менее точны)") : t("Включить нейросеть: точнее отличает человека и собаку")}
               >
-                {aiMode ? t("ИИ (Тяжёлый)") : t("⚡ Быстрый DSP")}
+                {aiMode ? t("Нейросеть") : t("⚡ Правила")}
               </button>
             </div>
+
+            {aiMode && aiLoading && (
+              <p className="mb-2 text-[11px] leading-relaxed text-muted">
+                {t("Первый запуск: нейросеть загружается один раз (около 16 МБ) и потом хранится в браузере. Пока отвечают быстрые правила.")}
+              </p>
+            )}
+            {aiMode && micOn && aiMs !== null && (
+              <p className="mb-2 text-[11px] text-faint">
+                {t("Нейросеть думает {ms} мс на ответ", { ms: aiMs })}
+              </p>
+            )}
+            {aiMode && !aiLoading && micOn && !isYamnetReady() && (
+              <p className="mb-2 text-[11px] leading-relaxed text-alarm">
+                {t("Нейросеть не загрузилась (нет интернета?). Работают быстрые правила — они менее точны.")}
+              </p>
+            )}
 
             {/* Sensitivity selector: Room (noise filter) / Balanced / Outdoor */}
             <div className="mb-2 rounded-xl bg-raised p-2 border border-edge/60">

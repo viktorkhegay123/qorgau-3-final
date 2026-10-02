@@ -30,6 +30,8 @@ const sweep = args.includes("--sweep");
 const verbose = args.includes("--verbose");
 const sensitivity = args.flatMap((a, i) => (a === "--sens" ? [args[i + 1]] : []))[0] ?? "room";
 const extraDirs = args.flatMap((a, i) => (a === "--dir" ? [args[i + 1]] : []));
+const subsetFile = args.flatMap((a, i) => (a === "--subset" ? [args[i + 1]] : []))[0] ?? null;
+const subset = subsetFile ? new Set(JSON.parse(readFileSync(subsetFile, "utf8")).map((r) => `${r.name}|${r.variant}`)) : null;
 const minLevel = Number(args.flatMap((a, i) => (a === "--min-level" ? [args[i + 1]] : []))[0] ?? -50);
 
 function truthOf(file) {
@@ -96,6 +98,7 @@ for (const file of files) {
   const truth = truthOf(file);
   STRESS.forEach((variant, vi) => {
     if (extraDirs.some((d) => file.startsWith(path.resolve(d))) && vi > 0) return;
+    if (subset && !subset.has(`${path.relative(ROOT, file)}|${variant.name}`)) return;
     const samples = variant.apply(audio, vi);
     const extractor = new FeatureExtractor(RATE);
     const listening = new ListeningWindow();

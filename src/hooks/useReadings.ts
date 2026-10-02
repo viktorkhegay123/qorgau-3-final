@@ -15,6 +15,7 @@ import {
   type SummaryMap,
 } from "@/lib/live/history";
 import {
+  carryVerdict,
   makeReading,
   mergeReading,
   type BoardOpinion,
@@ -32,6 +33,8 @@ export interface PublishExtras {
   ai?: AiVerdict | null;
   /** Sensitivity profile: room noise filter, balanced, or outdoor. */
   sensitivity?: SensitivityMode;
+  /** The neural net owns the verdict: this frame only refreshes level and spectrum. */
+  aiOwned?: boolean;
 }
 
 export type PublishFeatures = (
@@ -125,20 +128,25 @@ export function useReadings(): ReadingsResult {
       const window = (windows.current[deviceId] ??= new ListeningWindow());
       const chosenSensitivity =
         extras?.sensitivity ?? (source === "mic" ? sensitivityRef.current : "balanced");
-      const merged = mergeReading(
-        previous,
-        makeReading(
-          deviceId,
-          source,
-          features,
-          window.push(features),
-          extras?.battery ?? null,
-          extras?.board ?? null,
-          Date.now(),
-          extras?.ai ?? null,
-          chosenSensitivity,
-        ),
-      );
+      const now = Date.now();
+      const windowNow = window.push(features);
+      const carried = extras?.aiOwned ? carryVerdict(previous, features, now) : null;
+      const merged =
+        carried ??
+        mergeReading(
+          previous,
+          makeReading(
+            deviceId,
+            source,
+            features,
+            windowNow,
+            extras?.battery ?? null,
+            extras?.board ?? null,
+            now,
+            extras?.ai ?? null,
+            chosenSensitivity,
+          ),
+        );
       latest.current = { ...latest.current, [deviceId]: merged };
       setReadings(latest.current);
 

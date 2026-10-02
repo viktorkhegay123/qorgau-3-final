@@ -339,6 +339,47 @@ export function makeReading(
   };
 }
 
+/**
+ * While the neural net owns the verdict (laptop microphone), the per-frame
+ * features only refresh the level meter and the spectrum. The verdict itself
+ * is whatever the net last said, kept until its hold runs out — frame-level
+ * rules must not overwrite it a moment later.
+ *
+ * Returns null before the net has said anything: the caller then falls back to
+ * the rules, so the first seconds are not blind.
+ */
+export function carryVerdict(
+  previous: LiveReading | undefined,
+  features: Features,
+  at: number,
+): LiveReading | null {
+  if (!previous) return null;
+  if (previous.status === "alert" && previous.alertUntil > at) {
+    return { ...previous, at };
+  }
+  const expired = previous.status === "alert" || features.rms < SILENT_FLOOR_DB;
+  const calm = {} as Classification;
+  for (const name of SOUND_CLASSES) calm[name] = name === "other" ? 100 : 0;
+  return {
+    ...previous,
+    at,
+    status: "online",
+    soundType: null,
+    alertUntil: 0,
+    candidate: null,
+    streak: 0,
+    rms: features.rms,
+    bands: features.bands,
+    features,
+    ...(expired
+      ? { classification: calm, top: "other" as SoundClass, topValue: 100, reasons: [] }
+      : {}),
+  };
+}
+
+/** Below this the microphone hears nothing: any earlier verdict is stale. */
+const SILENT_FLOOR_DB = -55;
+
 /** The reading as an alert: latched, labelled, held. */
 function promote(reading: LiveReading, at: number): LiveReading {
   return {
