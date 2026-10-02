@@ -1,7 +1,7 @@
 import { FeatureExtractor } from "./features";
 import { ListeningWindow } from "./window";
-import { makeReading, mergeReading, type LiveReading } from "@/lib/live/readings";
-import { SOUND_CLASSES, type SoundClass } from "@/lib/types";
+import { makeReading, mergeReading, type LiveReading, type SensitivityMode } from "@/lib/live/readings";
+import { SOUND_CLASSES, type ReadingSource, type SoundClass } from "@/lib/types";
 
 /**
  * Запись звука с платы и всё, что с ней делают: разобрать, измерить, сказать,
@@ -179,7 +179,12 @@ export interface Heard {
  * громкости. Именно по тревогам судит сайт: в речи и лае много пауз, и
  * «чаще всего тишина» ничего не говорит о том, поднимется ли тревога.
  */
-export function hear(samples: Int16Array, gainDb: number = 0): Heard {
+export function hear(
+  samples: Int16Array,
+  gainDb: number = 0,
+  source: ReadingSource = "esp32",
+  sensitivity: SensitivityMode = "balanced",
+): Heard {
   const k = Math.pow(10, gainDb / 20);
   const extractor = new FeatureExtractor(RECORD_RATE);
   const window = new ListeningWindow();
@@ -198,7 +203,7 @@ export function hear(samples: Int16Array, gainDb: number = 0): Heard {
     const w = window.push(features);
     const reading = mergeReading(
       previous,
-      makeReading("record", "esp32", features, w, null, null, now, null, "balanced"),
+      makeReading("record", source, features, w, null, null, now, null, sensitivity),
     );
     previous = reading;
     now += 64;

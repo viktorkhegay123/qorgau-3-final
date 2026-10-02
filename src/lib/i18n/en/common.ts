@@ -59,6 +59,8 @@ export const COMMON: Record<string, string> = {
   "Бензопила": "Chainsaw",
   "Выстрел": "Gunshot",
   "Тишина": "Silence",
+  "Посторонний шум": "Other noise",
+  "фон, тишина, всё остальное": "background, silence, everything else",
   "листва, ветер, вода, дождь": "leaves, wind, water, rain",
   "птичье пение, крики зверей": "birdsong, animal calls",
   "голос, речь, смех, кашель": "voice, speech, laughter, coughing",

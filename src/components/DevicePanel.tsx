@@ -9,6 +9,7 @@ import type { Board } from "@/hooks/useBoards";
 import { formatClock, formatRelativeTime, plural } from "@/lib/time";
 import {
   SAFETY_LABELS,
+  MIC_CLASSES,
   SOUND_CLASSES,
   SOUND_CLASS_LABELS,
   SOUND_SAFETY,
@@ -64,13 +65,16 @@ function ConfidenceBar({ label, value, lead }: { label: string; value: number; l
 function ClassificationSection({
   classification,
   stale,
+  simple,
 }: {
   classification: Classification;
   stale: boolean;
+  /** Laptop microphone: only a person, a dog or other noise. */
+  simple: boolean;
 }) {
   const { t } = useLang();
   // Strongest class first; it is the one that earns the accent colour.
-  const ranked = [...SOUND_CLASSES].sort((a, b) => classification[b] - classification[a]);
+  const ranked = [...(simple ? MIC_CLASSES : SOUND_CLASSES)].sort((a, b) => classification[b] - classification[a]);
   const leader = ranked[0];
 
   return (
@@ -498,7 +502,11 @@ export function DevicePanel({
           )}
 
           {shown.classification && (
-            <ClassificationSection classification={shown.classification} stale={offline} />
+            <ClassificationSection
+              classification={shown.classification}
+              stale={offline}
+              simple={shown.live?.source === "mic"}
+            />
           )}
 
           {events.length > 0 && (
