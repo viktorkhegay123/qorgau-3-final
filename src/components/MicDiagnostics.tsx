@@ -130,8 +130,8 @@ export function MicDiagnostics({ defaultMode }: { defaultMode: MicProcessing }) 
 
       const stats = pcmStats(pcm);
       const gain = recommendGainDb(stats);
-      const before = hear(pcm, 0);
-      const after = gain > 0 ? hear(pcm, gain) : before;
+      const before = hear(pcm, 0, "mic", "room");
+      const after = gain > 0 ? hear(pcm, gain, "mic", "room") : before;
 
       if (urlRef.current) URL.revokeObjectURL(urlRef.current);
       const url = URL.createObjectURL(new Blob([encodeWav(pcm)], { type: "audio/wav" }));

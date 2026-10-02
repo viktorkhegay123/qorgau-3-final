@@ -24,6 +24,7 @@ import { withBasePath } from "@/lib/basePath";
 import { plural } from "@/lib/time";
 import {
   SAFETY_LABELS,
+  MIC_CLASSES,
   SOUND_CLASSES,
   SOUND_CLASS_LABELS,
   SOUND_SAFETY,
@@ -786,11 +787,11 @@ export function SensorPanel({
           {/* All six classes */}
           {live && classification && (
             <ul className="mt-3 space-y-1.5">
-              {[...SOUND_CLASSES]
+              {[...(micOn ? MIC_CLASSES : SOUND_CLASSES)]
                 .sort((a, b) => classification[b] - classification[a])
                 .map((name) => (
                   <li key={name} className="flex items-center gap-2.5">
-                    <span className="w-[74px] shrink-0 text-[12px] text-muted">
+                    <span className="w-[104px] shrink-0 text-[12px] text-muted">
                       {SOUND_CLASS_LABELS[name]}
                     </span>
                     <span className="h-1.5 flex-1 overflow-hidden rounded-full bg-raised">

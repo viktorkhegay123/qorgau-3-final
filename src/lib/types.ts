@@ -48,9 +48,12 @@ export const SOUND_CLASS_LABELS: Record<SoundClass, string> = {
     return tr("Выстрел");
   },
   get other() {
-    return tr("Тишина");
+    return tr("Посторонний шум");
   },
 };
+
+/** The laptop microphone tells only these three apart; the rest is noise. */
+export const MIC_CLASSES: readonly SoundClass[] = ["voice", "dog", "other"];
 
 /** A word more about each class, for tooltips and the about page. */
 export const SOUND_CLASS_HINTS: Record<SoundClass, string> = {
@@ -76,7 +79,7 @@ export const SOUND_CLASS_HINTS: Record<SoundClass, string> = {
     return tr("выстрел, браконьеры");
   },
   get other() {
-    return tr("фон, ничего заметного");
+    return tr("фон, тишина, всё остальное");
   },
 };
 

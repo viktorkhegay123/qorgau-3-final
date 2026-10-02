@@ -221,4 +221,28 @@ console.log("\nTest 8: laptop microphone diagnostics");
   console.log(`  ✓ 48 kHz -> 16 kHz keeps the level; the spectrum report tells hum (${low.lowPercent}% low) from a high tone (${high.highPercent}% high); raw vs browser constraints differ`);
 }
 
+// --- Laptop microphone: person / dog / other noise only ----------------------------
+console.log("\nTest 9: laptop microphone tells only a person, a dog or other noise");
+{
+  const pcm = (name) => {
+    const wav = decodeWav(readFileSync(new URL(`../public/audio/${name}`, import.meta.url)));
+    const x = resample(wav.samples, wav.rate, RECORD_RATE);
+    return Int16Array.from(x, (v) => Math.max(-32768, Math.min(32767, Math.round(v * 32768))));
+  };
+  const heardAs = (name) => hear(pcm(name), 0, "mic", "room");
+
+  assert.deepEqual(heardAs("real-voice-01.wav").alerts.map((a) => a.sound), ["voice"], "speech is a person");
+  assert.deepEqual(heardAs("voice-demo.wav").alerts.map((a) => a.sound), ["voice"], "demo speech is a person");
+  assert.ok(heardAs("real-dog-bark-01.wav").alerts.some((a) => a.sound === "dog"), "a bark is a dog");
+
+  for (const name of ["real-chainsaw-01.wav", "real-vehicle-01.wav", "real-gunshot-01.wav", "real-bird-01.wav", "real-nature-rain-01.wav"]) {
+    const h = heardAs(name);
+    for (const a of h.alerts) {
+      assert.ok(a.sound === "voice" || a.sound === "dog", `${name}: only person/dog may alert, got ${a.sound}`);
+    }
+    assert.ok(["voice", "dog", "other"].includes(h.dominant), `${name}: dominant ${h.dominant}`);
+  }
+  console.log("  ✓ speech -> person, bark -> dog; a chainsaw, engine, shot, birds and rain never come out as anything but person/dog/other");
+}
+
 console.log("\nALL RECORDING TESTS PASSED ✓");

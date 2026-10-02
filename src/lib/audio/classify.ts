@@ -284,6 +284,38 @@ export function classify(w: WindowFeatures): Classification {
   return roundTo100(percents);
 }
 
+/**
+ * Упрощённый ответ для микрофона ноутбука: человек, собака или посторонний шум.
+ * Всё остальное (бензопила, мотор, выстрел, природа, птицы, тишина) сворачивается
+ * в «посторонний шум»: на микрофоне ноутбука эти различия всё равно не
+ * удаются, а голос, принятый за бензопилу, был главной ошибкой.
+ *
+ * «Шум» получает не сумму процентов шести классов (она почти всегда перевесила
+ * бы голос), а процент самого сильного из них. Множители в `SIMPLE_TUNING`
+ * показывают, насколько голос и собака выигрывают у шума при равенстве.
+ */
+export const SIMPLE_TUNING = { voice: 2, dog: 1.5 };
+
+export function classifySimple(w: WindowFeatures): Classification {
+  const full = classify(w);
+  let noise = full.other;
+  for (const name of SOUND_CLASSES) {
+    if (name !== "voice" && name !== "dog") noise = Math.max(noise, full[name]);
+  }
+  const scores = {
+    voice: full.voice * SIMPLE_TUNING.voice,
+    dog: full.dog * SIMPLE_TUNING.dog,
+    other: noise,
+  };
+  const sum = scores.voice + scores.dog + scores.other || 1;
+  const out = {} as Classification;
+  for (const name of SOUND_CLASSES) out[name] = 0;
+  out.voice = (scores.voice * 100) / sum;
+  out.dog = (scores.dog * 100) / sum;
+  out.other = (scores.other * 100) / sum;
+  return roundTo100(out);
+}
+
 /** Округление по наибольшему остатку: полоски в интерфейсе всегда дают 100. */
 function roundTo100(values: Record<SoundClass, number>): Classification {
   const floors = {} as Record<SoundClass, number>;

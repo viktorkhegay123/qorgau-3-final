@@ -1,8 +1,9 @@
-import { classify, explain, isAlertClass } from "@/lib/audio/classify";
+import { classify, classifySimple, explain, isAlertClass } from "@/lib/audio/classify";
 import type { AiVerdict } from "@/lib/audio/aiClassifier";
 import type { Features } from "@/lib/audio/features";
 import type { WindowFeatures } from "@/lib/audio/window";
 import {
+  SOUND_CLASSES,
   SOUND_CLASS_LABELS,
   topSoundClass,
   type Classification,
@@ -203,6 +204,17 @@ export interface BoardOpinion {
   danger: boolean;
 }
 
+/** The neural net's verdict reduced to person / dog / other noise. */
+function simplifyAi(ai: AiVerdict): AiVerdict {
+  if (ai.top === "voice" || ai.top === "dog") return ai;
+  const classification = {} as Classification;
+  for (const name of SOUND_CLASSES) classification[name] = 0;
+  classification.voice = ai.classification.voice;
+  classification.dog = ai.classification.dog;
+  classification.other = 100 - classification.voice - classification.dog;
+  return { ...ai, classification, top: "other", topValue: classification.other, danger: false };
+}
+
 /**
  * Classifies one frame of features into a reading.
  *
@@ -224,6 +236,9 @@ export function makeReading(
   const effectiveSensitivity: SensitivityMode =
     sensitivity ?? (source === "mic" ? "room" : "balanced");
   const cfg = SENSITIVITY_CONFIGS[effectiveSensitivity];
+
+  // The laptop microphone only tells a person, a dog or other noise apart.
+  if (ai && source === "mic") ai = simplifyAi(ai);
 
   if (ai) {
     const isDanger = ai.danger || isAlertClass(ai.top);
@@ -249,7 +264,7 @@ export function makeReading(
     };
   }
 
-  const classification = classify(window);
+  const classification = source === "mic" ? classifySimple(window) : classify(window);
   const top = topSoundClass(classification);
 
   // topSoundClass only returns null for a null classification, which classify()
