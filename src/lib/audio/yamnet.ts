@@ -10,7 +10,9 @@
 
 import { withBasePath } from "@/lib/basePath";
 import type { AiVerdict } from "./aiClassifier";
-import { threeFromAst, verdictFromThree } from "./aiThree";
+import { threeFromAst, verdictFromHead, verdictFromThree } from "./aiThree";
+import { EMBEDDING_SIZE, predictHead } from "./head";
+import { getActiveHead } from "./headStore";
 
 /** Сколько звука отдаём модели за раз: две секунды дали лучшие цифры, чем одну. */
 export const YAMNET_WINDOW_SAMPLES = 32000;
@@ -107,6 +109,38 @@ export function loadYamnet(onProgress?: (percent: number) => void): Promise<Load
  * или посторонний шум. `audio` — 16 кГц, мягче 2 с дополняется тишиной.
  */
 export async function classifyYamnet(audio: Float32Array): Promise<AiVerdict | null> {
+  const out = await runYamnet(audio);
+  if (!out) return null;
+  // Если вы обучили сайт на своих звуках, решает ваша «голова»; иначе — готовые пороги.
+  const head = getActiveHead();
+  if (head) return verdictFromHead(predictHead(head, out.embedding), head.classes);
+  return verdictFromThree(threeFromAst(out.top), out.top);
+}
+
+export interface YamnetOutput {
+  /** «Отпечаток» звука: 1024 числа, среднее по кадрам модели. */
+  embedding: Float32Array;
+  /** Самые сильные классы AudioSet с оценками. */
+  top: [string, number][];
+}
+
+let queue: Promise<unknown> = Promise.resolve();
+
+/**
+ * Один прогон модели: и оценки классов, и отпечаток звука. Прогоны идут строго
+ * по очереди: сессия модели не любит, когда её запускают одновременно (живой
+ * микрофон и запись для обучения могут попасть в одну секунду).
+ */
+export function runYamnet(audio: Float32Array): Promise<YamnetOutput | null> {
+  const next = queue.then(
+    () => runYamnetNow(audio),
+    () => runYamnetNow(audio),
+  );
+  queue = next.catch(() => undefined);
+  return next;
+}
+
+async function runYamnetNow(audio: Float32Array): Promise<YamnetOutput | null> {
   try {
     const m = await loadYamnet();
     const wave =
@@ -115,9 +149,14 @@ export async function classifyYamnet(audio: Float32Array): Promise<AiVerdict | n
         : Float32Array.from([...new Float32Array(15600 - audio.length), ...audio]);
     const out = await m.session.run({ waveform: new m.ort.Tensor("float32", wave, [wave.length]) });
     const scores = out[m.session.outputNames[0]];
-    const classCount = scores.dims[1];
-    const top = topFromScores(scores.data, scores.dims[0], classCount, m.names);
-    return verdictFromThree(threeFromAst(top), top);
+    const top = topFromScores(scores.data, scores.dims[0], scores.dims[1], m.names);
+    const emb = out[m.session.outputNames[1]];
+    const frames = emb.dims[0];
+    const embedding = new Float32Array(EMBEDDING_SIZE);
+    for (let f = 0; f < frames; f += 1) {
+      for (let i = 0; i < EMBEDDING_SIZE; i += 1) embedding[i] += emb.data[f * EMBEDDING_SIZE + i] / frames;
+    }
+    return { embedding, top };
   } catch (err) {
     console.error("[QORGAU] YAMNet inference error:", err);
     return null;

@@ -1,6 +1,7 @@
 import { AUDIO } from "./en/audio";
 import { CALIBRATION } from "./en/calibration";
 import { MICDIAG } from "./en/micdiag";
+import { TRAIN } from "./en/train";
 import { COMMON } from "./en/common";
 import { PAGES } from "./en/pages";
 import { SENSOR } from "./en/sensor";
@@ -15,5 +16,6 @@ export const EN: Record<string, string> = {
   ...AUDIO,
   ...CALIBRATION,
   ...MICDIAG,
+  ...TRAIN,
   ...PAGES,
 };
