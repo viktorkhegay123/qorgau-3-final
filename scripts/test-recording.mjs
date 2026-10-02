@@ -192,4 +192,33 @@ for (const level of [-40, -25, -14]) {
 }
 console.log("  ✓ chainsaw, vehicle and rain starting abruptly raise no gunshot; the real gunshot alerts at -40, -25 and -14 dBFS");
 
+// --- 8. Laptop microphone diagnostics: resampling and spectrum report --------------------------
+console.log("\nTest 8: laptop microphone diagnostics");
+{
+  const { downsampleTo16k, floatToInt16, describeSpectrum, micConstraints } = await import("../src/lib/audio/micdiag.ts");
+
+  const tone48 = (hz, db, seconds = 3) => {
+    const n = 48000 * seconds;
+    const amp = Math.pow(10, db / 20) * Math.SQRT2;
+    return Float32Array.from({ length: n }, (_, i) => amp * Math.sin((2 * Math.PI * hz * i) / 48000));
+  };
+
+  const down = downsampleTo16k(tone48(500, -20), 48000);
+  assert.equal(down.length, 48000, "3 s at 48 kHz -> 3 s at 16 kHz");
+  const s = pcmStats(floatToInt16(down));
+  assert.ok(Math.abs(s.rmsDb - -20) < 1.5, `level survives resampling: ${s.rmsDb.toFixed(1)}`);
+  assert.equal(downsampleTo16k(Float32Array.of(0.5, -0.5), 16000).length, 2, "16 kHz input is passed through");
+
+  const low = describeSpectrum(floatToInt16(downsampleTo16k(tone48(100, -25), 48000)));
+  assert.ok(low.lowPercent >= 80 && low.highPercent <= 5, `a 100 Hz hum is low-frequency: ${JSON.stringify(low)}`);
+  const high = describeSpectrum(floatToInt16(downsampleTo16k(tone48(3000, -25), 48000)));
+  assert.ok(high.highPercent >= 80 && high.lowPercent <= 5, `a 3 kHz tone is high-frequency: ${JSON.stringify(high)}`);
+
+  assert.equal(micConstraints("raw").noiseSuppression, false);
+  assert.equal(micConstraints("raw").autoGainControl, false);
+  assert.equal(micConstraints("browser").noiseSuppression, true);
+  assert.equal(micConstraints("browser").autoGainControl, true);
+  console.log(`  ✓ 48 kHz -> 16 kHz keeps the level; the spectrum report tells hum (${low.lowPercent}% low) from a high tone (${high.highPercent}% high); raw vs browser constraints differ`);
+}
+
 console.log("\nALL RECORDING TESTS PASSED ✓");
