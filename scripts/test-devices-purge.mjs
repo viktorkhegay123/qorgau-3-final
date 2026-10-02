@@ -327,6 +327,18 @@ assert.equal(loadedCorrupted?.length, 1);
 assert.equal(loadedCorrupted[0].id, "QRG-001");
 console.log("  ✓ Corrupted serial IDs QRG--001 and QRG-CRES purged cleanly, authentic QRG-001 preserved");
 
+// --- TEST 18: A user's own device named like the laptop microphone survives ---
+console.log("\nTest 18: A device the user named \"Микрофон ноутбука\" is not purged");
+mockStorage.clear();
+saveDevices([
+  { id: "QRG-001", name: "Микрофон ноутбука", lat: 43.25, lng: 76.85, createdAt: Date.now(), origin: "manual", followGps: false },
+  { id: "QRG-002", name: "Ноутбук", lat: 43.26, lng: 76.86, createdAt: Date.now(), origin: "manual", followGps: false },
+]);
+const keptLaptop = loadDevices();
+assert.equal(keptLaptop?.length, 2, "both user devices survive a reload");
+assert.deepEqual(keptLaptop.map((d) => d.name), ["Микрофон ноутбука", "Ноутбук"]);
+console.log("  ✓ it used to be deleted on every load, which left the microphone button disabled");
+
 console.log("\nALL TESTS PASSED SUCCESSFULLY! ✓");
 
 

@@ -30,8 +30,12 @@ export const LEGACY_FAKE_NAMES = new Set([
   "Проходное ущелье",
   "Камера наблюдения (пост 1)",
   "Камера наблюдения",
-  "Микрофон ноутбука",
 ]);
+
+// "Микрофон ноутбука" is deliberately NOT in this list: it is what a user naturally
+// calls the device the laptop microphone reports as, and the old seeded fake of that
+// name is already caught by its MIC-001 id. Purging by that name silently deleted the
+// user's own device, which disabled the microphone button.
 
 export const LEGACY_FAKE_IDS = new Set([
   "QRG-001",
@@ -151,7 +155,6 @@ export function isLegacyFakeDevice(record: {
       "проходное ущелье",
       "проходное",
       "камера наблюдения",
-      "микрофон ноутбука",
       "гордонбек",
       "кордонбек",
     ];

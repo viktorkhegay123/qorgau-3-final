@@ -45,6 +45,9 @@ export const MICDIAG: Record<string, string> = {
   "⚡ Правила": "⚡ Rules",
   "Микрофон перегружен: {pct}% звука упирается в потолок, из-за этого голос искажается и определяется хуже. Уменьшите громкость микрофона в системе (Windows: Параметры → Система → Звук → Ввод, поставьте около 40–50 %, отключите «Усиление микрофона»).":
     "The microphone is overloaded: {pct}% of the sound hits the ceiling, which distorts the voice and makes it harder to recognise. Lower the microphone volume in the system (Windows: Settings → System → Sound → Input, set it to about 40–50 %, turn off “Microphone boost”).",
+  "Ноутбук": "Laptop",
+  "Добавлено устройство «Ноутбук»": "Added the device “Laptop”",
+  "Микрофон ноутбука отчитывается от него. Перетащите его на карте, куда нужно.": "The laptop microphone reports as this device. Drag it on the map to where you want it.",
   "Нейросеть думает {ms} мс на ответ": "The network takes {ms} ms per answer",
   "Нейросеть: ничего заметного": "Network: nothing notable",
   "Нейросеть: «{label}» ({pct}%)": "Network: “{label}” ({pct}%)",
