@@ -35,6 +35,8 @@ export interface PublishExtras {
   sensitivity?: SensitivityMode;
   /** The neural net owns the verdict: this frame only refreshes level and spectrum. */
   aiOwned?: boolean;
+  /** How long the input has been quiet, ms: the sound is over. */
+  quietMs?: number;
 }
 
 export type PublishFeatures = (
@@ -130,7 +132,7 @@ export function useReadings(): ReadingsResult {
         extras?.sensitivity ?? (source === "mic" ? sensitivityRef.current : "balanced");
       const now = Date.now();
       const windowNow = window.push(features);
-      const carried = extras?.aiOwned ? carryVerdict(previous, features, now) : null;
+      const carried = extras?.aiOwned ? carryVerdict(previous, features, now, extras?.quietMs ?? 0) : null;
       const merged =
         carried ??
         mergeReading(

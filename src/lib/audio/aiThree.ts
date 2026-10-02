@@ -92,6 +92,11 @@ export function scoreToPercent(score: number): number {
   return Math.min(99, Math.round((100 * score) / (score + 0.1)));
 }
 
+/** «Ничего не слышно»: на тишину нейросеть не спрашиваем и тревогу не поднимаем. */
+export function quietVerdict(): AiVerdict {
+  return verdictFromThree({ top: "other", score: 0, label: "" }, []);
+}
+
 /** Готовый вердикт для сайта: те же поля, что у восьмиклассного ответа AST. */
 export function verdictFromThree(
   v: ThreeVerdict,

@@ -18,6 +18,8 @@ import {
 } from "@/lib/audio/yamnet";
 import type { PublishFeatures } from "@/hooks/useReadings";
 import { bandLabel } from "@/lib/audio/features";
+import { QUIET_ASK_MS, QuietTracker } from "@/lib/audio/endpoint";
+import { quietVerdict } from "@/lib/audio/aiThree";
 import { MIC_MODE_KEY, type MicProcessing } from "@/lib/audio/micdiag";
 import { playSample, startMicrophone, type SourceHandle } from "@/lib/audio/sources";
 import { withBasePath } from "@/lib/basePath";
@@ -281,6 +283,7 @@ export function SensorPanel({
   // Laptop microphone: the neural net (person / dog / other noise) is the default.
   const [aiMode, setAiMode] = useState(true);
   const aiModeRef = useRef(true);
+  const quietRef = useRef(new QuietTracker());
   const [aiMs, setAiMs] = useState<number | null>(null);
   useEffect(() => {
     aiModeRef.current = aiMode;
@@ -329,7 +332,7 @@ export function SensorPanel({
       if (aiRunningRef.current) return;
 
       const now = Date.now();
-      if (now - lastAiInferenceRef.current < 600) return;
+      if (now - lastAiInferenceRef.current < 300) return;
       lastAiInferenceRef.current = now;
 
       const linear = new Float32Array(buf.length);
@@ -346,7 +349,9 @@ export function SensorPanel({
       aiRunningRef.current = true;
       try {
         const startedAt = performance.now();
-        const verdict = await classifyYamnet(linear);
+        // On silence the net is not asked: the sound is over and nothing may alert.
+        const verdict =
+          quietRef.current.quietMs >= QUIET_ASK_MS ? quietVerdict() : await classifyYamnet(linear);
         setAiMs(Math.round(performance.now() - startedAt));
         if (verdict && latestFeaturesRef.current[deviceId]) {
           publish(deviceId, source, latestFeaturesRef.current[deviceId], {
@@ -415,14 +420,17 @@ export function SensorPanel({
       setError(tr("Выберите устройство для передачи звука микрофона."));
       return;
     }
+    quietRef.current.reset();
     try {
       micRef.current = await startMicrophone(
         targetId,
         (features) => {
           latestFeaturesRef.current[targetId] = features;
+          const quietMs = quietRef.current.push(features.rms, 64);
           publish(targetId, "mic", features, {
             sensitivity,
             aiOwned: aiModeRef.current && isYamnetReady(),
+            quietMs,
           });
         },
         (pcmChunk) => handleAudioPcm(targetId, "mic", pcmChunk),
