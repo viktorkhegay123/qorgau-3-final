@@ -19,6 +19,7 @@ import {
 import type { PublishFeatures } from "@/hooks/useReadings";
 import { bandLabel } from "@/lib/audio/features";
 import { QUIET_ASK_MS, QuietTracker } from "@/lib/audio/endpoint";
+import { OVERLOAD_CLEAR_PERCENT, OVERLOAD_WARN_PERCENT } from "@/lib/audio/overload";
 import { quietVerdict } from "@/lib/audio/aiThree";
 import { MIC_MODE_KEY, type MicProcessing } from "@/lib/audio/micdiag";
 import { playSample, startMicrophone, type SourceHandle } from "@/lib/audio/sources";
@@ -241,6 +242,16 @@ export function SensorPanel({
   // Автоусиление микрофона ноутбука. Включено по умолчанию; выбор помнится.
   const [autoGain, setAutoGain] = useState(true);
   const [micGain, setMicGain] = useState(0);
+  const [overloadPct, setOverloadPct] = useState<number | null>(null);
+  const overloadedRef = useRef(false);
+  const onClipping = useCallback((percent: number) => {
+    // С запасом на мигание: включается с 2 %, выключается ниже 0,5 %.
+    const was = overloadedRef.current;
+    const now = was ? percent >= OVERLOAD_CLEAR_PERCENT : percent >= OVERLOAD_WARN_PERCENT;
+    overloadedRef.current = now;
+    if (now) setOverloadPct(Math.round(percent * 10) / 10);
+    else if (was) setOverloadPct(null);
+  }, []);
   // Обработка звука браузером: сырой звук (по умолчанию) или штатная обработка.
   const [micMode, setMicMode] = useState<MicProcessing>("raw");
   useEffect(() => {
@@ -421,6 +432,8 @@ export function SensorPanel({
       return;
     }
     quietRef.current.reset();
+    overloadedRef.current = false;
+    setOverloadPct(null);
     try {
       micRef.current = await startMicrophone(
         targetId,
@@ -435,7 +448,7 @@ export function SensorPanel({
         },
         (pcmChunk) => handleAudioPcm(targetId, "mic", pcmChunk),
         // Автоусиление сайта не нужно поверх автоусиления браузера.
-        { autoGain: autoGain && micMode === "raw", onGain: setMicGain, processing: micMode },
+        { autoGain: autoGain && micMode === "raw", onGain: setMicGain, onClipping, processing: micMode },
       );
       setMicOn(true);
     } catch (err) {
@@ -445,7 +458,7 @@ export function SensorPanel({
           : tr("Микрофон не открылся: {msg}", { msg: err instanceof Error ? err.message : String(err) }),
       );
     }
-  }, [sensorDeviceId, devices, stopMic, publish, handleAudioPcm, micOn, sensitivity, autoGain, micMode]);
+  }, [sensorDeviceId, devices, stopMic, publish, handleAudioPcm, micOn, sensitivity, autoGain, micMode, onClipping]);
 
   const connectBoard = useCallback(async () => {
     setError(null);
@@ -745,6 +758,12 @@ export function SensorPanel({
               {t("Тихий микрофон ноутбука подтягивается до рабочего уровня. Применяется при включении микрофона.")}
             </p>
           </div>
+
+          {micOn && overloadPct !== null && (
+            <p className="mt-2.5 rounded-xl bg-alarm-soft px-3 py-2 text-[12px] leading-relaxed text-alarm">
+              {t("Микрофон перегружен: {pct}% звука упирается в потолок, из-за этого голос искажается и определяется хуже. Уменьшите громкость микрофона в системе (Windows: Параметры → Система → Звук → Ввод, поставьте около 40–50 %, отключите «Усиление микрофона»).", { pct: overloadPct })}
+            </p>
+          )}
 
           <MicDiagnostics defaultMode={micMode} />
 

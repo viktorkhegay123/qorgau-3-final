@@ -1,6 +1,7 @@
 import { AutoGain, loadStoredGain, saveStoredGain } from "./autogain";
 import { startCapture, type Capture } from "./capture";
 import { FeatureExtractor, type Features } from "./features";
+import { OverloadTracker } from "./overload";
 import { StreamResampler } from "./resample";
 import type { ReadingSource } from "@/lib/types";
 
@@ -34,6 +35,8 @@ export interface SensorOptions {
   autoGain?: boolean;
   /** Текущее усиление, дБ: для показа на панели. */
   onGain?: (gainDb: number) => void;
+  /** Доля обрезанных (упёршихся в потолок) отсчётов за последнюю секунду, %. */
+  onClipping?: (percent: number) => void;
 }
 
 /**
@@ -122,6 +125,7 @@ export function runSensor(
   let queued = 0;
   const frame = new Float32Array(FRAME_SAMPLES);
   const extractor = new FeatureExtractor(SENSOR_RATE);
+  const overload = new OverloadTracker();
   const agc = options.autoGain ? new AutoGain(loadStoredGain()) : null;
   // Первые кадры микрофона — прогрев потока: в буфере нули, и скачок от нуля к
   // шуму комнаты выглядит как удар. Для файлов это не нужно: их начало настоящее.
@@ -142,6 +146,7 @@ export function runSensor(
       // Раз в ~5 секунд запоминаем усиление, пока оно подтверждено настоящим звуком.
       if (ticks % 80 === 0 && agc.hasEvidence) saveStoredGain(gain);
     }
+    options.onClipping?.(overload.push(frame));
     options.onFeatures(extractor.extract(frame));
     if (options.onAudioPcm) {
       options.onAudioPcm(frame);
