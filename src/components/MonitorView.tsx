@@ -136,6 +136,27 @@ export function MonitorView() {
     [store],
   );
 
+  // The laptop microphone must work on a fresh browser too: with no device on the
+  // map it makes one for itself, at the middle of the view, named "Laptop".
+  const ensureLaptopDevice = useCallback((): string => {
+    const existing = store.records[0];
+    if (existing) return existing.id;
+    const at = viewCenter();
+    const record = store.add({
+      id: store.suggestId(),
+      name: tr("Ноутбук"),
+      lat: at.lat,
+      lng: at.lng,
+      origin: "manual",
+    });
+    setSensorDeviceId(record.id);
+    setNotice({
+      title: tr("Добавлено устройство «Ноутбук»"),
+      text: tr("Микрофон ноутбука отчитывается от него. Перетащите его на карте, куда нужно."),
+    });
+    return record.id;
+  }, [store, viewCenter]);
+
   const hasDevice = useCallback(
     (id: string) => store.has(id),
     [store],
@@ -434,6 +455,7 @@ export function MonitorView() {
               onMicChange={setMicOn}
               sensitivity={sensitivity}
               onSensitivityChange={setSensitivity}
+              onEnsureDevice={ensureLaptopDevice}
             />
           )}
 

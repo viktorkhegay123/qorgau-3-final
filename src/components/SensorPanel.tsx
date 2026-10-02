@@ -69,6 +69,11 @@ interface SensorPanelProps {
   onMicChange: (on: boolean) => void;
   sensitivity?: SensitivityMode;
   onSensitivityChange?: (mode: SensitivityMode) => void;
+  /**
+   * The laptop microphone needs a device to report as. When the map has none,
+   * this makes one and returns its id, so the button never sits dead.
+   */
+  onEnsureDevice?: () => string | null;
 }
 
 const buttonClass =
@@ -237,6 +242,7 @@ export function SensorPanel({
   onMicChange,
   sensitivity = "room",
   onSensitivityChange,
+  onEnsureDevice,
 }: SensorPanelProps) {
   const [micOn, setMicOn] = useState(false);
   // Автоусиление микрофона ноутбука. Включено по умолчанию; выбор помнится.
@@ -422,11 +428,12 @@ export function SensorPanel({
       stopMic();
       return;
     }
-    if (devices.length === 0) {
+    let targetId: string | undefined = sensorDeviceId || devices[0]?.id;
+    if (!targetId && onEnsureDevice) targetId = onEnsureDevice() ?? undefined;
+    if (!targetId && devices.length === 0) {
       setError(tr("Сначала добавьте устройство на карте, нажав кнопку «+» или «Добавить устройство»."));
       return;
     }
-    const targetId = sensorDeviceId || devices[0]?.id;
     if (!targetId) {
       setError(tr("Выберите устройство для передачи звука микрофона."));
       return;
@@ -458,7 +465,7 @@ export function SensorPanel({
           : tr("Микрофон не открылся: {msg}", { msg: err instanceof Error ? err.message : String(err) }),
       );
     }
-  }, [sensorDeviceId, devices, stopMic, publish, handleAudioPcm, micOn, sensitivity, autoGain, micMode, onClipping]);
+  }, [sensorDeviceId, devices, stopMic, publish, handleAudioPcm, micOn, sensitivity, autoGain, micMode, onClipping, onEnsureDevice]);
 
   const connectBoard = useCallback(async () => {
     setError(null);
@@ -715,8 +722,8 @@ export function SensorPanel({
             <button
               type="button"
               onClick={() => void toggleMic()}
-              disabled={connecting || devices.length === 0}
-              title={devices.length === 0 ? t("Сначала добавьте устройство на карте") : undefined}
+              disabled={connecting || (devices.length === 0 && !onEnsureDevice)}
+              title={devices.length === 0 && !onEnsureDevice ? t("Сначала добавьте устройство на карте") : undefined}
               className={`${buttonClass} w-full ${
                 micOn ? "bg-accent text-white" : "bg-raised text-ink hover:bg-raised/70"
               }`}
