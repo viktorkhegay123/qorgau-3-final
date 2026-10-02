@@ -1,25 +1,15 @@
 import { BAND_COUNT, BAND_EDGES, FeatureExtractor, bandLabel } from "./features";
 import { RECORD_FRAME, RECORD_RATE } from "./recording";
+import { resampleTo16k } from "./resample";
 
 /**
  * Диагностика микрофона ноутбука: что именно браузер отдаёт сайту.
  * Чистые функции — их можно проверить без браузера.
  */
 
-/** Пересчёт на 16 кГц усреднением, как в sensor.ts: заодно фильтр от наложения частот. */
+/** Пересчёт на 16 кГц тем же фильтром, что и на сайте (см. resample.ts). */
 export function downsampleTo16k(samples: Float32Array, rate: number): Float32Array {
-  if (rate === RECORD_RATE) return Float32Array.from(samples);
-  const step = rate / RECORD_RATE;
-  const n = Math.floor(samples.length / step);
-  const out = new Float32Array(n);
-  for (let i = 0; i < n; i += 1) {
-    const from = Math.floor(i * step);
-    const to = Math.min(samples.length, Math.max(from + 1, Math.floor((i + 1) * step)));
-    let sum = 0;
-    for (let j = from; j < to; j += 1) sum += samples[j];
-    out[i] = sum / (to - from);
-  }
-  return out;
+  return resampleTo16k(samples, rate, RECORD_RATE);
 }
 
 export function floatToInt16(samples: Float32Array): Int16Array {
