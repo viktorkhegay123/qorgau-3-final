@@ -38,7 +38,7 @@ export const MICDIAG: Record<string, string> = {
   "Переключить на быстрые правила (менее точны)": "Switch to the fast rules (less accurate)",
   "Включить нейросеть: точнее отличает человека и собаку":
     "Turn the neural network on: it tells a person and a dog apart more accurately",
-  "Нейросеть слышит «{label}» — ни человека, ни собаки, ни птиц": "The network hears “{label}”: no person, dog or bird",
+  "Нейросеть слышит «{label}» — ничего из того, что ищет сайт": "The network hears “{label}”: nothing the site looks for",
   "Нейросеть YAMNet": "YAMNet neural network",
   "Нейросеть": "Neural network",
   "Быстрые правила": "Fast rules",

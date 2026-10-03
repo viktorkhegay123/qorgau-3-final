@@ -31,7 +31,7 @@ import { decodeWav, resample } from "./lib/wav.mjs";
 
 register("./lib/ts-hooks.mjs", import.meta.url);
 const { hybridVerdict, newGates, quietVerdict } = await import("../src/lib/audio/aiThree.ts");
-const { LiveVerdict, BirdHold, BIRD_TUNING, birdEvidence } = await import("../src/lib/audio/streamVerdict.ts");
+const { LiveVerdict, BirdHold, FRAME_TUNING, frameEvidence } = await import("../src/lib/audio/streamVerdict.ts");
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
 const CACHE = path.join(ROOT, "corpus-cache");
@@ -64,8 +64,16 @@ async function collect() {
       { kind: "voice-coughing", dir: "corpus/voice-coughing" },
       { kind: "voice-crying", dir: "corpus/voice-crying" },
     ].map((s) => ({ ...s, variants: [0, 2] })),
+    // Выстрелы (UrbanSound8K), бензопила и машины: по сколько записей брать — limit.
+    machines: [
+      { kind: "gunshot", dir: "corpus-ext/us8k/gun_shot", variants: [0, 2], limit: 50 },
+      { kind: "chainsaw", dir: "corpus/chainsaw", variants: [0, 2], limit: 24 },
+      { kind: "vehicle", dir: "corpus/vehicle-engine", variants: [0, 2], limit: 24 },
+      { kind: "vehicle", dir: "corpus-ext/us8k/engine_idling", variants: [0, 2], limit: 24 },
+    ],
     others: [
-      "corpus/chainsaw", "corpus/vehicle-engine", "corpus/gunshot-fireworks", "corpus/nature-rain", "corpus/nature-wind",
+      "corpus-ext/us8k/drilling", "corpus-ext/us8k/jackhammer", "corpus-ext/us8k/car_horn",
+      "corpus/gunshot-fireworks", "corpus/nature-rain", "corpus/nature-wind",
       "corpus/nature-thunder", "corpus/nature-drops", "corpus/nature-water", "corpus/nature-waves", "corpus/nature-fire",
       "corpus/animal-crickets", "corpus/animal-insects", "corpus/animal-frog",
       "corpus-dog/neg-car_horn", "corpus-dog/neg-cat", "corpus-dog/neg-clapping", "corpus-dog/neg-cow", "corpus-dog/neg-door_wood_knock",
@@ -88,7 +96,7 @@ async function collect() {
 
   const birdHeads = new Map();
   const birdHeadFor = (fold) => {
-    if (!birdHeads.has(fold)) birdHeads.set(fold, JSON.parse(readFileSync(path.join(CACHE, `head-onset2-f${fold}-e60-l0.001.json`), "utf8")));
+    if (!birdHeads.has(fold)) birdHeads.set(fold, JSON.parse(readFileSync(path.join(CACHE, `head-mach2-f${fold}-e60-l0.001.json`), "utf8")));
     return birdHeads.get(fold);
   };
   const FRAME = 1024;
@@ -97,7 +105,7 @@ async function collect() {
   // Как браузер: с фильтром от наложения (resample.ts). --resampler linear — как готовились обучающие данные.
   const { resampleTo16k } = await import("../src/lib/audio/resample.ts");
   const toRate = (w) => (arg("--resampler", "aa") === "linear" ? resample(w.samples, w.rate, RATE) : resampleTo16k(w.samples, w.rate, RATE));
-  const finalBirdHead = JSON.parse(readFileSync(path.join(ROOT, "public/models/head-birds.json"), "utf8"));
+  const finalBirdHead = JSON.parse(readFileSync(path.join(ROOT, "public/models/head-frame.json"), "utf8"));
   const decoded = new Map();
   for (const [n, { kind, file, variant, piece }] of mine.entries()) {
     if (!decoded.has(file)) {
@@ -176,8 +184,8 @@ async function collect() {
         const o = hybridVerdict(oldHead, out, d.gates, now);
         const tick = [now, 0, o.top, o.topValue];
         if (d === sched.live) {
-          const e = birdEvidence(birdHead, out.last);
-          tick.push(e.label, round(e.probability), round(e.bird), round(e.voice), round(e.dog));
+          const e = frameEvidence(birdHead, out.last);
+          tick.push(e.label, round(e.probability), round(e.bird), round(e.voice), round(e.dog), round(e.gun), round(e.saw), round(e.car));
         }
         d.ticks.push(tick);
       }
@@ -265,7 +273,7 @@ function replayRaw(row, mode, tuning) {
     const slowOld = mode === "live300";
     let k = 0;
     const live = new LiveVerdict(oldHead, oldHead, tuning);
-    for (const [now, quiet, top, topValue, label, probability, bird, voice, dog] of row.live) {
+    for (const [now, quiet, top, topValue, label, probability, bird, voice, dog, gun = 0, saw = 0, car = 0] of row.live) {
       let old = quiet ? null : { top, topValue };
       if (slowOld) {
         old = null;
@@ -274,19 +282,23 @@ function replayRaw(row, mode, tuning) {
           k += 1;
         }
       }
-      const v = quiet ? live.quietTick(now) : live.step(old, { label, probability, bird, voice, dog, birdLabel: "Bird" }, now);
+      const v = quiet ? live.quietTick(now) : live.step(old, { label, probability, bird, voice, dog, gun, saw, car, birdLabel: "Bird", gunLabel: "Gunshot, gunfire", sawLabel: "Chainsaw", carLabel: "Vehicle" }, now);
       show.push([(now + row.thinkMs) / 1000, v.top, v.topValue]);
     }
   }
   return show;
 }
 
+const ALARM = new Set(["dog", "voice", "gunshot", "chainsaw", "vehicle"]);
+
 function report() {
-  const tuning = { ...BIRD_TUNING };
+  const tuning = structuredClone(FRAME_TUNING);
   for (const kv of arg("--tune", "").split(",").filter(Boolean)) {
     const [k, v] = kv.split("=");
-    if (!(k in tuning)) throw new Error(`нет настройки ${k}`);
-    tuning[k] = Number(v);
+    const [a, b] = k.split(".");
+    const target = b ? tuning.machines[a] : tuning;
+    if (!target || !((b ?? a) in target)) throw new Error(`нет настройки ${k}`);
+    target[b ?? a] = Number(v);
   }
   const rows = readdirSync(CACHE)
     .filter((f) => /^sim-.*\.json$/.test(f) && f.includes(arg("--only", "")))
@@ -320,7 +332,7 @@ function report() {
         const right = c === target;
         if (target !== "other" && right && first === null && t <= r.end + 0.5) first = t - r.onset;
         const inSound = t <= r.end + 0.3;
-        if (inSound && (target === "other" ? c !== "other" : target === "animal" ? c === "dog" || c === "voice" : c === "animal" || (c !== target && c !== "other"))) wrong = true;
+        if (inSound && (target === "other" ? c !== "other" : target === "animal" ? ALARM.has(c) : c !== target && c !== "other")) wrong = true;
         if (target === "other" && c === "animal") birdsFalse += 0.02;
         if (first !== null && t <= r.end) {
           n += 1;

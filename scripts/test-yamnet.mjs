@@ -10,7 +10,7 @@ const { parseYamnetOutput, topFromScores, YAMNET_WINDOW_SAMPLES } = await import
 const { LiveVerdict } = await import("../src/lib/audio/streamVerdict.ts");
 const { threeFromAst, hybridVerdict, DogGate } = await import("../src/lib/audio/aiThree.ts");
 const defaultHead = JSON.parse(readFileSync(new URL("head-default.json", new URL("../public/models/", import.meta.url)), "utf8"));
-const birdHead = JSON.parse(readFileSync(new URL("head-birds.json", new URL("../public/models/", import.meta.url)), "utf8"));
+const frameHead = JSON.parse(readFileSync(new URL("head-frame.json", new URL("../public/models/", import.meta.url)), "utf8"));
 
 console.log("Running YAMNet model tests (the file the site ships)...\n");
 
@@ -111,7 +111,7 @@ async function live(name) {
   const pre = 32000;
   const x = new Float32Array(pre + sound.length + 24000);
   x.set(sound, pre);
-  const decider = new LiveVerdict(defaultHead, birdHead);
+  const decider = new LiveVerdict(defaultHead, frameHead);
   const first = {};
   const seen = [];
   for (let end = 16000; end <= x.length; end += 2560) {
@@ -161,5 +161,29 @@ for (const name of ["real-vehicle-01.wav", "real-nature-rain-01.wav", "real-natu
 // не птичий путь и было до него. Здесь проверяем только, что птиц нет.
 assert.ok(!(await live("real-chainsaw-01.wav")).seen.includes("animal"), "a chainsaw is not a bird");
 console.log("  ✓ bark is not a bird; engine/rain/wind/quiet: no birds and no person/dog; chainsaw: no birds");
+
+console.log("\nTest 4: gunshot, chainsaw and a car (real demo recordings), as the site decides");
+{
+  const share = (seen, cls) => seen.filter((x) => x === cls).length / seen.length;
+  const saw = await live("real-chainsaw-01.wav");
+  assert.ok(saw.first.chainsaw !== undefined && saw.first.chainsaw <= 1.5, `a real chainsaw is named within 1.5 s, got ${saw.first.chainsaw}`);
+  const sawRun = saw.seen.slice(saw.seen.indexOf("chainsaw"));
+  assert.ok(share(sawRun, "chainsaw") >= 0.85, `...and stays a chainsaw: ${sawRun}`);
+  console.log(`  ✓ real-chainsaw-01.wav: бензопила через ${saw.first.chainsaw.toFixed(2)} с, потом держится ${Math.round(100 * share(sawRun, "chainsaw"))}%`);
+  const shot = await live("real-gunshot-01.wav");
+  assert.ok(shot.first.gunshot !== undefined && shot.first.gunshot <= 0.8, `a real gunshot is named within 0.8 s, got ${shot.first.gunshot}`);
+  console.log(`  ✓ real-gunshot-01.wav: выстрел через ${shot.first.gunshot.toFixed(2)} с`);
+  const car = await live("real-vehicle-01.wav");
+  assert.ok(car.first.vehicle !== undefined && car.first.vehicle <= 1.5, `a real car is named within 1.5 s, got ${car.first.vehicle}`);
+  assert.ok(!car.seen.includes("chainsaw") && !car.seen.includes("gunshot"), `a car is not a chainsaw or a gunshot: ${car.seen}`);
+  console.log(`  ✓ real-vehicle-01.wav: машина через ${car.first.vehicle.toFixed(2)} с`);
+  for (const name of ["real-nature-rain-01.wav", "real-nature-wind-01.wav", "quiet-demo.wav", "real-voice-01.wav"]) {
+    const { seen } = await live(name);
+    assert.ok(!seen.includes("chainsaw") && !seen.includes("gunshot"), `${name}: no chainsaw or gunshot: ${seen}`);
+  }
+  assert.ok(!(await live("real-dog-bark-01.wav")).seen.includes("chainsaw"), "a bark is not a chainsaw");
+  assert.ok(!(await live("real-bird-01.wav")).seen.some((x) => ["chainsaw", "gunshot", "vehicle"].includes(x)), "birdsong is not a machine");
+  console.log("  ✓ rain, wind, quiet, speech, a bark and birdsong never come out as a chainsaw or a gunshot");
+}
 
 console.log("\nALL YAMNET MODEL TESTS PASSED ✓");

@@ -1,6 +1,7 @@
 # Neural network for the laptop microphone
 
-The laptop microphone answers with three classes: **person**, **dog**, **other noise**.
+The laptop microphone answers with seven classes: **person**, **dog**, **birds** (no alarm), **gunshot**,
+**chainsaw**, **car** and **other noise**.
 Frame-by-frame rules (`src/lib/audio/classify.ts`) are only a fallback, used while the
 network downloads or if it cannot load. Boards keep the rule classifier: they send
 features, not sound.
@@ -121,7 +122,7 @@ raise a short dog alert (about 1.5 % of bird windows).
 The 2 s window averages its frames, which smears a 0.2 s chirp: the name came late and the first frame
 of a song was sometimes heard as a person. Birds are now decided separately on the **last full frame**
 of the model (0.975 s, `parseYamnetOutput` → `out.last`) at every poll (~0.2 s), by its own head
-`public/models/head-birds.json` (`src/lib/audio/streamVerdict.ts`, `LiveVerdict`). Dog and person stay
+`public/models/head-frame.json` (`src/lib/audio/streamVerdict.ts`, `LiveVerdict`). Dog and person stay
 on the 2 s window, decided at their old pace (every 0.3 s), so their alarms did not change.
 
 - The bird head was trained on last-frame fingerprints of ESC-50 *and* on "background → sound →
@@ -155,3 +156,47 @@ vireo) is named in 0.4–0.6 s. It is slower (1.5–2.3 s) when the 2 s window f
 "dog"/"person" at the start of a song: that alarm is held on screen for 0.7–1.5 s (`readings.ts`) and
 hides the birds. This happens on the current site too; `threatConfirmBirdish` (off by default) asks such
 alarms to repeat, at the cost of slower real alarms.
+
+## Gunshot, chainsaw and car
+
+The same fast path (last model frame, every poll) now also names a **gunshot**, a **chainsaw** and a **car**,
+with an alarm. `head-frame.json` has seven classes; `FrameDecider` decides per frame, `LiveVerdict` combines it
+with the 2 s window (person / dog) as before.
+
+Data (not committed, CC BY-NC / CC licences; `scripts/fetch-us8k.py`, `scripts/fetch-fsd50k.py`,
+`scripts/convert-flac.mjs`): ESC-50 chainsaw (40) and engines (40); UrbanSound8K gun shots (374), engine idling
+(220) and hard negatives (drilling, jackhammer, car horn); FSD50K gunshots (235) and vehicles (400, other kinds:
+motorcycles, trucks, passing cars). Every recording is also played as "background -> sound -> background" so the
+head knows how a sound starts. Folds for the cross-validation come from the source (ESC-50 fold, UrbanSound8K fold,
+FSD50K id), so no recording is seen in training and test.
+
+How it decides (all numbers measured, `scripts/eval-bird-stream.mjs --sweeps`):
+
+- **Chainsaw.** The head says "chainsaw" at 0.6 (keeps it at 0.4 for 2 s) when AudioSet hears *any* machine
+  (>= 0.05) - AudioSet often calls a chainsaw "Vehicle" or "Power tool", not "Chainsaw", so requiring the
+  chainsaw label alone blocked the head's right answer (found 90 % -> 100 %, held 69 % -> 88 %). A head at 0.9
+  or more names it even without that evidence (the first frames of a sound): delay median 0.54 -> 0.38 s. The
+  class is held 1 s when the head blinks while the saw revs (held 88 % -> 97 %, flickers 1.1 -> 0.2 per recording).
+- **Gunshot.** Head >= 0.8 and AudioSet hears a machine/explosion >= 0.15; no hold here, `readings.ts` keeps the
+  alarm 4 s and the silence after a shot does not end it.
+- **Car.** Same as the chainsaw (head 0.6, any machine, hold 1 s).
+- A second machine class replaces the first only with 0.85 once the first was heard 3 times within 2 s (a saw does
+  not jump to a car and back). A sure person/dog (>= 90 %) beats a machine unless the frame is clearly the machine.
+
+Measured (cross-validation, "as is" / far / through a speaker, 90 chainsaw, 660 gunshot, 390 car recordings):
+
+| | found | delay, median / 90 % | held while it sounds | flickers per recording |
+|---|---|---|---|---|
+| chainsaw | 100 % | 0.38 / 1.17 s | 97 % | 0.17 |
+| gunshot | 97 % | 0.21 / 0.54 s | 88 % | 0.53 |
+| car (engines) | 88 % | 0.85 / 2.5 s | 90 % | 0.34 |
+
+False alarms on forest-like sounds (wind, rain, thunder, water, fire, insects, birds, animals, footsteps, knocks,
+sirens; 828 recordings): chainsaw 0.03 s, gunshot 0.10 s, car 0.06 s per recording. Fireworks and clapping are
+named a gunshot (they are close to one by sound), a drill is named a chainsaw and a jackhammer a car.
+
+Independent checks (recordings that no head saw): a public-domain recording of a Druzhba chainsaw at work (48 s,
+Wikimedia Commons) is named a chainsaw 0.33 s after the sound starts, held 96 % of the time, 2 drop-outs;
+FSD50K gunshots (other microphones and guns) are found in 92 % (96 % clean) in 0.21 s.
+Known weak spot: cars of kinds not in the training (motorcycles, trucks) are found in only 56 % by a head that
+did not see them; the next head is trained on them too.
