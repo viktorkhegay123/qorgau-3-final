@@ -473,7 +473,7 @@ export function DevicePanel({
                 title={t("Звуковой поток · {name}", { name: shown.name })}
                 height={110}
                 showControls={true}
-                defaultMode="combo"
+                defaultMode="spectrogram"
                 compact={true}
               />
             </div>

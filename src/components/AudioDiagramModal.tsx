@@ -28,7 +28,7 @@ export function AudioDiagramModal({
 }: AudioDiagramModalProps) {
   const { t } = useLang();
   const deviceName = deviceNameProp ?? t("Текущий датчик");
-  const [modalMode] = useState<VisualizerMode>("combo");
+  const [modalMode] = useState<VisualizerMode>("spectrogram");
   const modalRef = useRef<HTMLDivElement | null>(null);
 
   // Close on Escape key

@@ -847,9 +847,9 @@ export function SensorPanel({
                 live={live}
                 classification={classification}
                 title={target?.name ?? t("Аудио-осциллограф")}
-                height={125}
+                height={150}
                 showControls={true}
-                defaultMode="combo"
+                defaultMode="spectrogram"
                 onExpand={() => setModalOpen(true)}
               />
             </div>

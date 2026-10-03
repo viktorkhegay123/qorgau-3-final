@@ -1,22 +1,42 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState, useId } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { useLang } from "@/context/LanguageContext";
 import { subscribeAnalyser } from "@/lib/audio/sensor";
 import {
+  CLASS_COLORS,
+  COLORMAP,
+  FREQ_TICKS_HZ,
+  buildRowMap,
+  colorIndex,
+  dbToFraction,
+  formatHz,
+  fractionToFreq,
+  freqToFraction,
+  rowValue,
+  rowsFromBands,
+  type RowMap,
+} from "@/lib/audio/spectrogram";
+import {
+  SOUND_CLASSES,
   SOUND_CLASS_LABELS,
   SOUND_SAFETY,
   topSoundClass,
   type Classification,
   type LiveInfo,
+  type SoundClass,
 } from "@/lib/types";
 
-export type VisualizerMode = "waveform" | "spectrum" | "waterfall" | "combo";
+/**
+ * Спектрограмма — что звучало за последние 10 секунд (частота по вертикали, громкость цветом),
+ * Спектр — что звучит сейчас, Уровень — громкость во времени, окрашенная в цвет того, что услышал сайт.
+ */
+export type VisualizerMode = "spectrogram" | "spectrum" | "level";
 
 export interface AudioVisualizerProps {
   /** Live sound information from current device */
   live?: LiveInfo | null;
-  /** Classification of the sound (to adapt color theme for alarms) */
+  /** Classification of the sound (colors the timeline and the class chip) */
   classification?: Classification | null;
   /** Optional custom title */
   title?: string;
@@ -24,108 +44,48 @@ export interface AudioVisualizerProps {
   defaultMode?: VisualizerMode;
   /** Height in pixels of the canvas area */
   height?: number;
-  /** Whether to show mode tabs, gain booster, and freeze controls */
+  /** Whether to show mode tabs, sensitivity and freeze controls */
   showControls?: boolean;
-  /** Callback to trigger the expanded cinema modal */
+  /** Callback to trigger the expanded modal */
   onExpand?: () => void;
   /** Extra CSS classes */
   className?: string;
-  /** Compact rendering without large margins */
+  /** Compact rendering: fewer labels */
   compact?: boolean;
 }
 
-// 256-color thermal heatmap palette for the Spectrogram Waterfall
-export const WATERFALL_LUT: [number, number, number][] = (() => {
-  const lut: [number, number, number][] = new Array(256);
-  for (let i = 0; i < 256; i++) {
-    const t = i / 255;
-    let r = 0;
-    let g = 0;
-    let b = 0;
-    if (t < 0.15) {
-      // Dark navy to deep indigo
-      const f = t / 0.15;
-      r = Math.round(10 * f);
-      g = Math.round(14 * f);
-      b = Math.round(45 * f);
-    } else if (t < 0.35) {
-      // Indigo to violet / cyan
-      const f = (t - 0.15) / 0.2;
-      r = Math.round(10 + 30 * f);
-      g = Math.round(14 + 140 * f);
-      b = Math.round(45 + 190 * f);
-    } else if (t < 0.6) {
-      // Cyan to vibrant emerald green (#35D07F)
-      const f = (t - 0.35) / 0.25;
-      r = Math.round(40 + 13 * f);
-      g = Math.round(154 + 54 * f);
-      b = Math.round(235 - 108 * f);
-    } else if (t < 0.85) {
-      // Emerald green to bright yellow/amber (#FFD166)
-      const f = (t - 0.6) / 0.25;
-      r = Math.round(53 + 202 * f);
-      g = Math.round(208 + 1 * f);
-      b = Math.round(127 - 25 * f);
-    } else {
-      // Amber to intense white-hot coral (#FF4B2B to #FFFFFF)
-      const f = (t - 0.85) / 0.15;
-      r = Math.round(255);
-      g = Math.round(209 + 46 * f);
-      b = Math.round(102 + 153 * f);
-    }
-    lut[i] = [r, g, b];
-  }
-  return lut;
-})();
+const WINDOW_S = 10;
+const COL_HZ = 40;
+const COLS = WINDOW_S * COL_HZ;
+const ROWS = 160;
+const BG = "#161618";
+const NO_CLASS = 255;
 
-export const FREQ_TICKS = [
-  { label: "60", xPct: 0.05 },
-  { label: "125", xPct: 0.16 },
-  { label: "250", xPct: 0.29 },
-  { label: "500", xPct: 0.43 },
-  { label: "1k", xPct: 0.58 },
-  { label: "2k", xPct: 0.72 },
-  { label: "4k", xPct: 0.85 },
-  { label: "8k", xPct: 0.96 },
-];
+const AXIS_W = 36;
+const PAD_R = 10;
+const PAD_T = 8;
+const STRIP_H = 5;
+const FOOT_H = 18;
 
-/**
- * Finds the trigger offset in a time-domain buffer using a Schmitt trigger with
- * hysteresis around the signal's DC midpoint. Prevents trigger chatter and jitter.
- */
-export function findTriggerOffset(
-  buffer: Uint8Array,
-  searchLimit = 512,
-  hysteresis = 4,
-): number {
-  // Estimate DC bias from the first 256 samples
-  let sum = 0;
-  const dcSamples = Math.min(256, buffer.length);
-  for (let i = 0; i < dcSamples; i++) {
-    sum += buffer[i];
-  }
-  const mid = sum / dcSamples;
-  const lowThresh = mid - hysteresis;
-  const highThresh = mid + hysteresis;
+const TEXT = "rgba(255, 255, 255, 0.5)";
+const GRID = "rgba(255, 255, 255, 0.07)";
+const FONT = "10px -apple-system, BlinkMacSystemFont, 'SF Pro Text', Inter, sans-serif";
 
-  let armed = false;
-  for (let i = 0; i < searchLimit && i + 1 < buffer.length; i++) {
-    if (!armed) {
-      if (buffer[i] < lowThresh) {
-        armed = true;
-      }
-    } else if (buffer[i] >= mid && buffer[i + 1] > highThresh) {
-      return i;
-    }
-  }
-  return 0;
-}
+/** Громкая сторона графика «Спектр»: от −100 до −30 дБ анализатора, поэтому подписи сетки считаем из байта. */
+const BYTE_FLOOR = 40;
+const dbToByte = (db: number) => ((db + 100) / 70) * 255;
+const byteToFraction = (v: number, gain: number) => Math.min(1, Math.max(0, ((v - BYTE_FLOOR) / (255 - BYTE_FLOOR)) * gain));
+
+const hexToRgba = (hex: string, alpha: number) => {
+  const n = parseInt(hex.slice(1), 16);
+  return `rgba(${(n >> 16) & 255}, ${(n >> 8) & 255}, ${n & 255}, ${alpha})`;
+};
 
 export function AudioVisualizer({
   live,
   classification,
   title,
-  defaultMode = "combo",
+  defaultMode = "spectrogram",
   height = 140,
   showControls = true,
   onExpand,
@@ -135,7 +95,6 @@ export function AudioVisualizer({
   const [mode, setMode] = useState<VisualizerMode>(defaultMode);
   const [gain, setGain] = useState<number>(1);
   const [frozen, setFrozen] = useState<boolean>(false);
-  const [fps, setFps] = useState<number>(60);
   const [liveRmsDb, setLiveRmsDb] = useState<number | null>(null);
   const [analyserActive, setAnalyserActive] = useState<boolean>(false);
   const headingId = useId();
@@ -143,554 +102,511 @@ export function AudioVisualizer({
 
   const containerRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
-  const waterfallCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const analyserRef = useRef<AnalyserNode | null>(null);
 
-  const activeAnalyserRef = useRef<AnalyserNode | null>(null);
   const liveRef = useRef<LiveInfo | null | undefined>(live);
   liveRef.current = live;
-
-  const gainRef = useRef(gain);
-  gainRef.current = gain;
-
-  const frozenRef = useRef(frozen);
-  frozenRef.current = frozen;
-
   const modeRef = useRef(mode);
   modeRef.current = mode;
-
+  const frozenRef = useRef(frozen);
+  frozenRef.current = frozen;
   const compactRef = useRef(compact);
   compactRef.current = compact;
+  const gainRef = useRef(gain);
+  gainRef.current = gain;
+  const repaintRef = useRef(false);
+  const labelsRef = useRef({ now: "", seconds: (n: number) => `${n}`, quiet: "", hz: "" });
+  labelsRef.current = {
+    now: t("сейчас"),
+    seconds: (n: number) => t("{n} с", { n }),
+    quiet: t("Включите микрофон или проиграйте звук"),
+    hz: t("Гц"),
+  };
 
-  // Determine alert status to switch visualizer theme dynamically
+  // Что сейчас услышал сайт: цвет ленты, метка в углу.
   const top = topSoundClass(classification ?? null);
-  const isDanger = Boolean(top && SOUND_SAFETY[top.name] === "danger" && top.value >= 40);
-  const isDangerRef = useRef(isDanger);
-  isDangerRef.current = isDanger;
+  const topClass: SoundClass | null = top && top.name !== "other" && top.value >= 40 ? top.name : null;
+  const classRef = useRef<{ index: number; conf: number }>({ index: NO_CLASS, conf: 0 });
+  classRef.current = {
+    index: topClass ? SOUND_CLASSES.indexOf(topClass) : NO_CLASS,
+    conf: top ? Math.min(100, top.value) : 0,
+  };
+  const topClassRef = useRef<SoundClass | null>(topClass);
+  topClassRef.current = topClass;
+  const isDanger = Boolean(topClass && SOUND_SAFETY[topClass] === "danger");
 
-  // Spectrum peak-hold state (32 bars maximum)
-  const peakHoldRef = useRef<Float32Array>(new Float32Array(32));
-  const peakVelRef = useRef<Float32Array>(new Float32Array(32));
-  const peakHoldTimerRef = useRef<Float32Array>(new Float32Array(32));
-  const smoothBarsRef = useRef<Float32Array>(new Float32Array(32));
+  const hoverRef = useRef<{ x: number; y: number } | null>(null);
 
-  // Pre-allocated buffers to prevent GC thrashing at 60 FPS
-  const sliceImageDataRef = useRef<{ width: number; imgData: ImageData } | null>(null);
-
-  // Subscribe to live Web Audio AnalyserNode (microphone, audio samples)
   useEffect(() => {
     const unsubscribe = subscribeAnalyser((node) => {
-      activeAnalyserRef.current = node;
+      analyserRef.current = node;
       setAnalyserActive(Boolean(node));
     });
     return unsubscribe;
   }, []);
 
-  // Main rendering loop at 60 FPS with power conservation
+  // Чувствительность поменялась: перекрашиваем уже нарисованную историю.
+  useEffect(() => {
+    repaintRef.current = true;
+  }, [gain]);
+
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
-
     const ctx = canvas.getContext("2d", { alpha: false });
     if (!ctx) return;
+
+    // История: кольцо из COLS столбцов. `head` — куда пишем следующий (он же самый старый).
+    const raw = new Uint8Array(COLS * ROWS); // значения строк 0..255, чтобы перекрашивать при смене чувствительности
+    const rmsHist = new Float32Array(COLS).fill(-100);
+    const peakHist = new Float32Array(COLS).fill(-100);
+    const classHist = new Uint8Array(COLS).fill(NO_CLASS);
+    const confHist = new Uint8Array(COLS);
+    let head = 0;
+
+    const spec = document.createElement("canvas");
+    spec.width = COLS;
+    spec.height = ROWS;
+    const specCtx = spec.getContext("2d");
+    if (!specCtx) return;
+    const specImg = specCtx.createImageData(COLS, ROWS);
+    const pixels = new Uint32Array(specImg.data.buffer);
+    const bgPixel = (255 << 24) | (COLORMAP[0][2] << 16) | (COLORMAP[0][1] << 8) | COLORMAP[0][0];
+    pixels.fill(bgPixel);
+
+    const smooth = new Float32Array(ROWS);
+    const peaks = new Float32Array(ROWS);
+    const column = new Float32Array(ROWS);
+    let rowMap: RowMap | null = null;
+    let mapKey = "";
+    let freqBytes = new Uint8Array(512);
+    let timeBytes = new Uint8Array(1024);
+    let rmsNow = -100;
+
+    const paintColumn = (i: number, g: number) => {
+      for (let r = 0; r < ROWS; r += 1) {
+        const [cr, cg, cb] = COLORMAP[colorIndex(raw[i * ROWS + r], g)];
+        pixels[(ROWS - 1 - r) * COLS + i] = (255 << 24) | (cb << 16) | (cg << 8) | cr;
+      }
+    };
+    const paintAll = () => {
+      for (let i = 0; i < COLS; i += 1) paintColumn(i, gainRef.current);
+      specCtx.putImageData(specImg, 0, 0);
+    };
+
+    /** Один столбец данных: строки спектра, громкость и пик. null — звука нет. */
+    const acquire = (now: number): { rms: number; peak: number } | null => {
+      const analyser = analyserRef.current;
+      const info = liveRef.current;
+      if (analyser && info?.source !== "esp32") {
+        const key = `${analyser.context.sampleRate}/${analyser.fftSize}`;
+        if (key !== mapKey || !rowMap) {
+          rowMap = buildRowMap(ROWS, analyser.context.sampleRate, analyser.fftSize);
+          mapKey = key;
+          freqBytes = new Uint8Array(analyser.frequencyBinCount);
+          timeBytes = new Uint8Array(analyser.fftSize);
+        }
+        analyser.getByteFrequencyData(freqBytes);
+        analyser.getByteTimeDomainData(timeBytes);
+        for (let r = 0; r < ROWS; r += 1) column[r] = rowValue(freqBytes, rowMap, r);
+        let sum = 0;
+        let peak = 0;
+        for (let i = 0; i < timeBytes.length; i += 1) {
+          const s = (timeBytes[i] - 128) / 128;
+          sum += s * s;
+          if (Math.abs(s) > peak) peak = Math.abs(s);
+        }
+        const rms = Math.sqrt(sum / timeBytes.length);
+        return { rms: rms > 1e-4 ? 20 * Math.log10(rms) : -100, peak: peak > 1e-4 ? 20 * Math.log10(peak) : -100 };
+      }
+      if (info && info.source === "esp32" && now - info.at < 2800) {
+        if (!rowMap || mapKey !== "esp") {
+          rowMap = buildRowMap(ROWS, 16000, 1024);
+          mapKey = "esp";
+        }
+        column.set(rowsFromBands(info.bands, info.rms, rowMap));
+        return { rms: info.rms, peak: Math.min(0, info.rms + 8) };
+      }
+      return null;
+    };
+
+    let hasAudio = false;
+    const pushColumn = (now: number) => {
+      const got = acquire(now);
+      hasAudio = got !== null;
+      if (!got) return false;
+      for (let r = 0; r < ROWS; r += 1) {
+        const v = column[r];
+        raw[head * ROWS + r] = v;
+        smooth[r] += (v - smooth[r]) * 0.4;
+        // Пик держится и медленно оседает: видно, где был максимум.
+        peaks[r] = Math.max(smooth[r], peaks[r] - 0.9);
+      }
+      paintColumn(head, gainRef.current);
+      // Громкость на графике: быстрая атака, плавный спад (шумовые провалы не рвут «крышу»).
+      const prev = rmsHist[(head + COLS - 1) % COLS];
+      rmsHist[head] = prev <= -99 || got.rms > prev ? got.rms : prev + (got.rms - prev) * 0.4;
+      peakHist[head] = got.peak;
+      classHist[head] = classRef.current.index;
+      confHist[head] = classRef.current.conf;
+      rmsNow = got.rms;
+      head = (head + 1) % COLS;
+      return true;
+    };
 
     let animId = 0;
     let isVisible = true;
     let isTabActive = typeof document !== "undefined" ? !document.hidden : true;
-    let lastTime = performance.now();
-    let frameCount = 0;
-    let lastFpsUpdate = lastTime;
-    let lastRmsStateUpdate = lastTime;
+    let last = performance.now();
+    let acc = 0;
+    let lastRmsState = 0;
 
-    // Buffers for Web Audio
-    const timeDomainBuffer = new Uint8Array(1024);
-    const freqDataBuffer = new Uint8Array(512);
+    const render = (now: number) => {
+      animId = requestAnimationFrame(render);
+      const dt = Math.min((now - last) / 1000, 0.1);
+      last = now;
 
-    // Prepare offscreen waterfall canvas
-    if (!waterfallCanvasRef.current) {
-      waterfallCanvasRef.current = document.createElement("canvas");
-    }
-    const offCanvas = waterfallCanvasRef.current;
-    const offCtx = offCanvas.getContext("2d");
+      const dpr = window.devicePixelRatio || 1;
+      const w = canvas.clientWidth || 300;
+      const h = canvas.clientHeight || height;
+      if (canvas.width !== Math.floor(w * dpr) || canvas.height !== Math.floor(h * dpr)) {
+        canvas.width = Math.floor(w * dpr);
+        canvas.height = Math.floor(h * dpr);
+      }
 
-    let synthPhase = 0;
+      const isFrozen = frozenRef.current;
+      let pushed = false;
+      if (!isFrozen) {
+        acc += dt * COL_HZ;
+        let guard = 0;
+        while (acc >= 1 && guard < 8) {
+          acc -= 1;
+          guard += 1;
+          if (pushColumn(now)) pushed = true;
+        }
+        if (acc > 1) acc = 0;
+      }
+      if (repaintRef.current) {
+        repaintRef.current = false;
+        paintAll();
+      } else if (pushed) {
+        specCtx.putImageData(specImg, 0, 0);
+      }
+      if (now - lastRmsState >= 200) {
+        lastRmsState = now;
+        setLiveRmsDb(hasAudio && rmsNow > -95 ? Math.round(rmsNow) : null);
+      }
 
-    const startLoop = () => {
+      const curMode = modeRef.current;
+      const g = gainRef.current;
+      const compactMode = compactRef.current;
+      const frac = isFrozen || !hasAudio ? 0 : Math.min(1, acc);
+
+      ctx.save();
+      ctx.scale(dpr, dpr);
+      ctx.fillStyle = BG;
+      ctx.fillRect(0, 0, w, h);
+      ctx.font = FONT;
+
+      // Разметка: слева подписи, снизу подписи времени/частоты и лента классов.
+      const x0 = AXIS_W;
+      const y0 = PAD_T;
+      const pw = Math.max(40, w - AXIS_W - PAD_R);
+      const strip = curMode === "spectrogram" ? STRIP_H + 4 : 0;
+      const ph = Math.max(30, h - PAD_T - FOOT_H - strip);
+      const colW = pw / COLS;
+      const yOfFreq = (hz: number) => y0 + ph * (1 - freqToFraction(hz));
+      const xOfFreq = (hz: number) => x0 + pw * freqToFraction(hz);
+      const color = topClassRef.current ? CLASS_COLORS[topClassRef.current] : CLASS_COLORS.animal;
+      const L = labelsRef.current;
+
+      // Рамка графика.
+      ctx.fillStyle = "rgba(255, 255, 255, 0.02)";
+      ctx.fillRect(x0, y0, pw, ph);
+
+      const drawTimeAxis = () => {
+        ctx.fillStyle = TEXT;
+        ctx.textBaseline = "alphabetic";
+        const y = h - 5;
+        for (const s of [10, 5, 0]) {
+          const x = x0 + pw * (1 - s / WINDOW_S);
+          ctx.textAlign = s === 10 ? "left" : s === 0 ? "right" : "center";
+          ctx.fillText(s === 0 ? L.now : L.seconds(-s), x, y);
+          ctx.fillStyle = GRID;
+          ctx.fillRect(Math.min(x0 + pw - 1, Math.max(x0, x)), y0, 1, ph);
+          ctx.fillStyle = TEXT;
+        }
+      };
+
+      if (curMode === "spectrogram") {
+        ctx.save();
+        ctx.beginPath();
+        ctx.rect(x0, y0, pw, ph);
+        ctx.clip();
+        ctx.imageSmoothingEnabled = true;
+        ctx.imageSmoothingQuality = "high";
+        const offset = -frac * colW;
+        ctx.drawImage(spec, head, 0, COLS - head, ROWS, x0 + offset, y0, (COLS - head) * colW, ph);
+        if (head > 0) ctx.drawImage(spec, 0, 0, head, ROWS, x0 + offset + (COLS - head) * colW, y0, head * colW, ph);
+        // Сетка частот поверх картинки: еле заметная.
+        ctx.fillStyle = GRID;
+        for (const hz of FREQ_TICKS_HZ) ctx.fillRect(x0, Math.round(yOfFreq(hz)), pw, 1);
+        ctx.restore();
+
+        ctx.fillStyle = TEXT;
+        ctx.textAlign = "right";
+        ctx.textBaseline = "middle";
+        for (const hz of FREQ_TICKS_HZ) {
+          if (compactMode && (hz === 125 || hz === 4000)) continue;
+          ctx.fillText(formatHz(hz), x0 - 6, yOfFreq(hz));
+        }
+
+        // Лента классов: что слышал сайт, в цвете класса. «Шум» не рисуем: важно только значимое.
+        const sy = y0 + ph + 4;
+        let runStart = -1;
+        let runClass = NO_CLASS;
+        let runConf = 0;
+        const flush = (endCol: number) => {
+          if (runStart < 0 || runClass === NO_CLASS) return;
+          ctx.fillStyle = hexToRgba(CLASS_COLORS[SOUND_CLASSES[runClass]], 0.45 + 0.55 * (runConf / 100));
+          const sx = x0 + (runStart - frac) * colW;
+          const ex = x0 + (endCol - frac) * colW;
+          const left = Math.max(x0, sx);
+          const width = Math.min(x0 + pw, ex) - left;
+          if (width <= 0) return;
+          ctx.beginPath();
+          if (typeof ctx.roundRect === "function") ctx.roundRect(left, sy, width, STRIP_H, 2.5);
+          else ctx.rect(left, sy, width, STRIP_H);
+          ctx.fill();
+        };
+        for (let k = 0; k < COLS; k += 1) {
+          const i = (head + k) % COLS;
+          const c = classHist[i];
+          if (c !== runClass) {
+            flush(k);
+            runStart = k;
+            runClass = c;
+            runConf = 0;
+          }
+          runConf = Math.max(runConf, confHist[i]);
+        }
+        flush(COLS);
+        drawTimeAxis();
+      } else if (curMode === "level") {
+        const yOfDb = (db: number) => y0 + ph * (1 - dbToFraction(db));
+        ctx.fillStyle = TEXT;
+        ctx.textAlign = "right";
+        ctx.textBaseline = "middle";
+        for (const db of [-60, -40, -20]) {
+          ctx.fillStyle = GRID;
+          ctx.fillRect(x0, Math.round(yOfDb(db)), pw, 1);
+          ctx.fillStyle = TEXT;
+          ctx.fillText(`${db}`, x0 - 6, yOfDb(db));
+        }
+        ctx.save();
+        ctx.beginPath();
+        ctx.rect(x0, y0, pw, ph);
+        ctx.clip();
+        const bottom = y0 + ph;
+        for (let k = 0; k < COLS; k += 1) {
+          const i = (head + k) % COLS;
+          if (rmsHist[i] <= -99) continue;
+          const x = x0 + (k - frac) * colW;
+          const c = classHist[i];
+          ctx.fillStyle = c === NO_CLASS ? "rgba(255, 255, 255, 0.16)" : hexToRgba(CLASS_COLORS[SOUND_CLASSES[c]], 0.9);
+          const yr = yOfDb(rmsHist[i]);
+          ctx.fillRect(x, yr, colW + 0.6, bottom - yr);
+          ctx.fillStyle = "rgba(255, 255, 255, 0.35)";
+          // Пик — только настоящий всплеск (резко выше средней громкости), иначе шум даёт сплошную линию.
+          if (peakHist[i] - rmsHist[i] > 14) ctx.fillRect(x, yOfDb(peakHist[i]), colW + 0.6, 1.5);
+        }
+        ctx.restore();
+        drawTimeAxis();
+      } else {
+        // Спектр: кривая «что звучит сейчас» на логарифмической оси частот.
+        const bottom = y0 + ph;
+        ctx.fillStyle = TEXT;
+        ctx.textAlign = "right";
+        ctx.textBaseline = "middle";
+        for (const db of [-80, -60, -40]) {
+          const f = byteToFraction(dbToByte(db), g);
+          if (f <= 0.02 || f >= 0.98) continue;
+          const y = bottom - ph * f;
+          ctx.fillStyle = GRID;
+          ctx.fillRect(x0, Math.round(y), pw, 1);
+          ctx.fillStyle = TEXT;
+          ctx.fillText(`${db}`, x0 - 6, y);
+        }
+        ctx.textAlign = "center";
+        ctx.textBaseline = "alphabetic";
+        for (const hz of FREQ_TICKS_HZ) {
+          const x = xOfFreq(hz);
+          ctx.fillStyle = GRID;
+          ctx.fillRect(Math.round(x), y0, 1, ph);
+          ctx.fillStyle = TEXT;
+          ctx.textAlign = hz === 8000 ? "right" : "center";
+          ctx.fillText(formatHz(hz), hz === 8000 ? x0 + pw : x, h - 5);
+        }
+        const pts: [number, number][] = [];
+        for (let r = 0; r < ROWS; r += 1) {
+          pts.push([x0 + (pw * r) / (ROWS - 1), bottom - ph * byteToFraction(smooth[r], g)]);
+        }
+        const curve = new Path2D();
+        curve.moveTo(pts[0][0], pts[0][1]);
+        for (let i = 1; i < pts.length - 1; i += 1) {
+          const mx = (pts[i][0] + pts[i + 1][0]) / 2;
+          const my = (pts[i][1] + pts[i + 1][1]) / 2;
+          curve.quadraticCurveTo(pts[i][0], pts[i][1], mx, my);
+        }
+        curve.lineTo(pts[pts.length - 1][0], pts[pts.length - 1][1]);
+        const area = new Path2D(curve);
+        area.lineTo(x0 + pw, bottom);
+        area.lineTo(x0, bottom);
+        area.closePath();
+        const fill = ctx.createLinearGradient(0, y0, 0, bottom);
+        fill.addColorStop(0, hexToRgba(color, 0.5));
+        fill.addColorStop(1, hexToRgba(color, 0.02));
+        ctx.fillStyle = fill;
+        ctx.fill(area);
+        // Пик за последние секунды: тонкая пунктирная линия.
+        ctx.save();
+        ctx.setLineDash([2, 3]);
+        ctx.strokeStyle = "rgba(255, 255, 255, 0.3)";
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        for (let r = 0; r < ROWS; r += 1) {
+          const x = x0 + (pw * r) / (ROWS - 1);
+          const y = bottom - ph * byteToFraction(peaks[r], g);
+          if (r === 0) ctx.moveTo(x, y);
+          else ctx.lineTo(x, y);
+        }
+        ctx.stroke();
+        ctx.restore();
+        ctx.lineWidth = 1.6;
+        ctx.lineJoin = "round";
+        ctx.strokeStyle = color;
+        ctx.stroke(curve);
+      }
+
+      if (!hasAudio) {
+        ctx.fillStyle = "rgba(255, 255, 255, 0.4)";
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.font = "11px -apple-system, BlinkMacSystemFont, 'SF Pro Text', Inter, sans-serif";
+        ctx.fillText(L.quiet, x0 + pw / 2, y0 + ph / 2);
+        ctx.font = FONT;
+      }
+
+      // Курсор: частота (и время) под указателем.
+      const hover = hoverRef.current;
+      if (hover && hover.x >= x0 && hover.x <= x0 + pw && hover.y >= y0 && hover.y <= y0 + ph) {
+        ctx.strokeStyle = "rgba(255, 255, 255, 0.35)";
+        ctx.lineWidth = 1;
+        ctx.setLineDash([3, 3]);
+        ctx.beginPath();
+        let label: string;
+        if (curMode === "spectrogram") {
+          ctx.moveTo(x0, hover.y);
+          ctx.lineTo(x0 + pw, hover.y);
+          const hz = fractionToFreq(1 - (hover.y - y0) / ph);
+          label = `${formatHz(hz)} ${L.hz}`;
+        } else if (curMode === "spectrum") {
+          ctx.moveTo(hover.x, y0);
+          ctx.lineTo(hover.x, y0 + ph);
+          label = `${formatHz(fractionToFreq((hover.x - x0) / pw))} ${L.hz}`;
+        } else {
+          ctx.moveTo(hover.x, y0);
+          ctx.lineTo(hover.x, y0 + ph);
+          const sec = ((x0 + pw - hover.x) / pw) * WINDOW_S;
+          label = L.seconds(-Math.round(sec * 10) / 10);
+        }
+        ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.textBaseline = "middle";
+        const tw = ctx.measureText(label).width + 10;
+        const lx = Math.min(x0 + pw - tw, Math.max(x0, curMode === "spectrogram" ? x0 + pw - tw - 4 : hover.x + 6));
+        const ly = Math.min(y0 + ph - 9, Math.max(y0 + 9, curMode === "spectrogram" ? hover.y : y0 + 12));
+        ctx.fillStyle = "rgba(0, 0, 0, 0.65)";
+        ctx.beginPath();
+        if (typeof ctx.roundRect === "function") ctx.roundRect(lx, ly - 8, tw, 16, 5);
+        else ctx.rect(lx, ly - 8, tw, 16);
+        ctx.fill();
+        ctx.fillStyle = "rgba(255, 255, 255, 0.9)";
+        ctx.textAlign = "left";
+        ctx.fillText(label, lx + 5, ly);
+      }
+      ctx.restore();
+    };
+
+    const start = () => {
       if (!animId) {
-        lastTime = performance.now();
+        last = performance.now();
         animId = requestAnimationFrame(render);
       }
     };
-
-    const stopLoop = () => {
+    const stop = () => {
       if (animId) {
         cancelAnimationFrame(animId);
         animId = 0;
       }
     };
-
-    // Modern Web Guidance: Efficient Background Processing
-    // Pause rendering when tab is hidden or element is scrolled outside viewport
-    const handleVisibilityChange = () => {
+    const onVisibility = () => {
       isTabActive = !document.hidden;
-      if (isTabActive && isVisible) {
-        startLoop();
-      } else {
-        stopLoop();
-      }
+      if (isTabActive && isVisible) start();
+      else stop();
     };
-    document.addEventListener("visibilitychange", handleVisibilityChange);
-
+    document.addEventListener("visibilitychange", onVisibility);
     let observer: IntersectionObserver | null = null;
     if (typeof IntersectionObserver !== "undefined" && containerRef.current) {
       observer = new IntersectionObserver(
         (entries) => {
-          const entry = entries[0];
-          isVisible = Boolean(entry?.isIntersecting);
-          if (isVisible && isTabActive) {
-            startLoop();
-          } else {
-            stopLoop();
-          }
+          isVisible = Boolean(entries[0]?.isIntersecting);
+          if (isVisible && isTabActive) start();
+          else stop();
         },
         { rootMargin: "100px" },
       );
       observer.observe(containerRef.current);
     }
-
-    const render = (now: number) => {
-      animId = requestAnimationFrame(render);
-
-      // Measure FPS
-      frameCount++;
-      if (now - lastFpsUpdate >= 1000) {
-        setFps(Math.round((frameCount * 1000) / (now - lastFpsUpdate)));
-        frameCount = 0;
-        lastFpsUpdate = now;
-      }
-      const dt = Math.min((now - lastTime) / 1000, 0.1);
-      lastTime = now;
-
-      // Handle Resize / High-DPI
-      const dpr = typeof window !== "undefined" ? window.devicePixelRatio || 1 : 1;
-      const displayWidth = canvas.clientWidth || 300;
-      const displayHeight = canvas.clientHeight || height;
-      const targetWidth = Math.floor(displayWidth * dpr);
-      const targetHeight = Math.floor(displayHeight * dpr);
-
-      if (canvas.width !== targetWidth || canvas.height !== targetHeight) {
-        canvas.width = targetWidth;
-        canvas.height = targetHeight;
-
-        if (offCanvas) {
-          // Preserve previous waterfall content across resize instead of wiping black
-          if (offCanvas.width > 0 && offCanvas.height > 0 && offCtx) {
-            const tempCanvas = document.createElement("canvas");
-            tempCanvas.width = offCanvas.width;
-            tempCanvas.height = offCanvas.height;
-            const tempCtx = tempCanvas.getContext("2d");
-            if (tempCtx) {
-              tempCtx.drawImage(offCanvas, 0, 0);
-              offCanvas.width = targetWidth;
-              offCanvas.height = targetHeight;
-              offCtx.fillStyle = "#161618";
-              offCtx.fillRect(0, 0, targetWidth, targetHeight);
-              offCtx.drawImage(tempCanvas, 0, 0, targetWidth, targetHeight);
-            } else {
-              offCanvas.width = targetWidth;
-              offCanvas.height = targetHeight;
-            }
-          } else {
-            offCanvas.width = targetWidth;
-            offCanvas.height = targetHeight;
-            if (offCtx) {
-              offCtx.fillStyle = "#161618";
-              offCtx.fillRect(0, 0, targetWidth, targetHeight);
-            }
-          }
-        }
-      }
-
-      const w = displayWidth;
-      const h = displayHeight;
-
-      ctx.save();
-      ctx.scale(dpr, dpr);
-
-      // Dark futuristic background
-      ctx.fillStyle = "#161618";
-      ctx.fillRect(0, 0, w, h);
-
-      // Draw oscilloscope reticle / grid
-      ctx.lineWidth = 0.5;
-      const gridY = [0.15, 0.35, 0.5, 0.65, 0.85];
-      for (const gy of gridY) {
-        ctx.beginPath();
-        if (gy === 0.5) {
-          ctx.setLineDash([3, 4]);
-          ctx.strokeStyle = "rgba(255, 255, 255, 0.12)";
-        } else {
-          ctx.setLineDash([]);
-          ctx.strokeStyle = "rgba(255, 255, 255, 0.04)";
-        }
-        ctx.moveTo(0, h * gy);
-        ctx.lineTo(w, h * gy);
-        ctx.stroke();
-      }
-      ctx.setLineDash([]);
-
-      const curMode = modeRef.current;
-      const curGain = gainRef.current;
-      const isFrozen = frozenRef.current;
-      const analyser = activeAnalyserRef.current;
-      const curLive = liveRef.current;
-      const dangerActive = isDangerRef.current;
-      const isCompact = compactRef.current;
-
-      const isEspDevice = curLive?.source === "esp32";
-      const hasDirectAudio = Boolean(analyser) && !isEspDevice;
-      const hasEspAudio = Boolean(isEspDevice && curLive && now - curLive.at < 2800);
-      const hasAudio = hasDirectAudio || hasEspAudio;
-
-      // Acquire audio data
-      if (!isFrozen) {
-        if (hasDirectAudio && analyser) {
-          analyser.getByteTimeDomainData(timeDomainBuffer);
-          analyser.getByteFrequencyData(freqDataBuffer);
-        } else if (hasEspAudio && curLive) {
-          // Accurate additive acoustic synthesis from ESP32 16 bands + RMS
-          synthPhase += dt * 16;
-          const rmsClamped = Math.max(-90, Math.min(0, curLive.rms));
-          const rmsLinear = Math.pow(10, rmsClamped / 20); // Accurate acoustical dBFS -> linear
-
-          // 16 band approximate center frequencies (Hz) normalized
-          const bandCenters = [
-            70, 95, 130, 180, 250, 350, 500, 700,
-            1000, 1400, 2000, 2800, 4000, 5500, 6800, 7800
-          ];
-
-          for (let i = 0; i < 1024; i++) {
-            const t = i / 1024;
-            let val = 0;
-            const bands = curLive.bands;
-            for (let b = 0; b < bands.length; b++) {
-              const harmonicRatio = (bandCenters[b] || (b + 1) * 200) / 70;
-              val += Math.sin(t * Math.PI * 2 * (harmonicRatio % 32 + 1) + synthPhase * (b + 1) * 0.3) * (bands[b] ?? 0);
-            }
-            const norm = Math.max(-1, Math.min(1, val * rmsLinear * 22));
-            timeDomainBuffer[i] = Math.round(128 + norm * 120);
-          }
-
-          // Directly interpolate 16 log bands to the 512 frequency buffer for waterfall
-          for (let i = 0; i < 512; i++) {
-            const bandFloat = (i / 512) * 15;
-            const bLow = Math.floor(bandFloat);
-            const bHigh = Math.min(15, bLow + 1);
-            const frac = bandFloat - bLow;
-            const energy = ((curLive.bands[bLow] ?? 0) * (1 - frac) + (curLive.bands[bHigh] ?? 0) * frac);
-            freqDataBuffer[i] = Math.min(255, Math.round(energy * rmsLinear * 255 * 24));
-          }
-        } else {
-          // Ambient quiet baseline with subtle resting breath
-          synthPhase += dt * 1.5;
-          const ambientWave = Math.sin(synthPhase) * 1.2;
-          for (let i = 0; i < 1024; i++) {
-            const microNoise = (Math.random() - 0.5) * 1.0;
-            timeDomainBuffer[i] = Math.round(128 + ambientWave + microNoise);
-          }
-          freqDataBuffer.fill(0);
-        }
-      }
-
-      // Compute instantaneous RMS level directly from timeDomainBuffer for zero-latency 60 FPS meter
-      if (now - lastRmsStateUpdate >= 120) {
-        lastRmsStateUpdate = now;
-        let sumSq = 0;
-        for (let i = 0; i < 1024; i++) {
-          const norm = (timeDomainBuffer[i] - 128) / 128;
-          sumSq += norm * norm;
-        }
-        const calcRms = Math.sqrt(sumSq / 1024);
-        const calcDb = calcRms > 1e-4 ? 20 * Math.log10(calcRms) : -95;
-        setLiveRmsDb(Math.round(calcDb));
-      }
-
-      // Dynamic color theme
-      const primaryColor = dangerActive ? "#E8705F" : "#35D07F";
-      const secondaryColor = dangerActive ? "#FF416C" : "#00F2FE";
-      const glowColor = dangerActive ? "rgba(232, 112, 95, 0.45)" : "rgba(53, 208, 127, 0.45)";
-
-      // ── 1. WATERFALL MODE ──────────────────────────────────────────
-      if (curMode === "waterfall" && offCanvas && offCtx) {
-        if (!isFrozen && hasAudio) {
-          // Scroll offscreen buffer down by 2px
-          offCtx.drawImage(
-            offCanvas,
-            0, 0, offCanvas.width, offCanvas.height - 2,
-            0, 2, offCanvas.width, offCanvas.height - 2
-          );
-
-          // Reuse slice ImageData to prevent garbage collection frame drops
-          const reqWidth = offCanvas.width;
-          if (
-            !sliceImageDataRef.current ||
-            sliceImageDataRef.current.width !== reqWidth
-          ) {
-            sliceImageDataRef.current = {
-              width: reqWidth,
-              imgData: offCtx.createImageData(reqWidth, 2),
-            };
-          }
-          const imgData = sliceImageDataRef.current.imgData;
-          const data = imgData.data;
-          const numPixels = reqWidth;
-
-          for (let x = 0; x < numPixels; x++) {
-            // For direct Web Audio FFT, apply logarithmic frequency mapping
-            // For ESP32 (already log bands), map linearly across the frequency buffer
-            const freqFrac = isEspDevice ? x / numPixels : Math.pow(x / numPixels, 1.8);
-            const freqIdx = Math.min(511, Math.max(0, Math.floor(freqFrac * 512)));
-            const rawVal = freqDataBuffer[freqIdx] ?? 0;
-            const boosted = Math.min(255, Math.round(rawVal * curGain));
-            const [cr, cg, cb] = WATERFALL_LUT[boosted] ?? [0, 0, 0];
-
-            for (let row = 0; row < 2; row++) {
-              const pIdx = (row * numPixels + x) * 4;
-              data[pIdx] = cr;
-              data[pIdx + 1] = cg;
-              data[pIdx + 2] = cb;
-              data[pIdx + 3] = 255;
-            }
-          }
-          offCtx.putImageData(imgData, 0, 0);
-        }
-
-        // Draw offscreen waterfall onto canvas
-        ctx.drawImage(offCanvas, 0, 0, w, h);
-
-        // Overlay subtle grid border
-        ctx.strokeStyle = "rgba(255, 255, 255, 0.08)";
-        ctx.strokeRect(0, 0, w, h);
-      }
-
-      // ── 2. SPECTRUM / COMBO BARS ──────────────────────────────────
-      if (curMode === "spectrum" || curMode === "combo") {
-        const numBars = isCompact ? 16 : 24;
-        const barGap = 3;
-        const totalGap = barGap * (numBars - 1);
-        const barWidth = Math.max(2, (w - 16 - totalGap) / numBars);
-        const startX = 8;
-        const maxBarHeight = h - 28;
-
-        const smoothBars = smoothBarsRef.current;
-        const peakHold = peakHoldRef.current;
-        const peakVel = peakVelRef.current;
-        const peakTimer = peakHoldTimerRef.current;
-
-        for (let b = 0; b < numBars; b++) {
-          let targetEnergy = 0;
-
-          if (isEspDevice && curLive) {
-            // ESP32: Interpolate 16 log bands directly across visualizer bars without double-log warping
-            const bandFloat = (b / (numBars - 1)) * 15;
-            const bLow = Math.floor(bandFloat);
-            const bHigh = Math.min(15, bLow + 1);
-            const frac = bandFloat - bLow;
-            const val = (curLive.bands[bLow] ?? 0) * (1 - frac) + (curLive.bands[bHigh] ?? 0) * frac;
-            const rmsLinear = Math.pow(10, Math.max(-90, curLive.rms) / 20);
-            targetEnergy = Math.min(255, val * rmsLinear * 255 * 18);
-          } else {
-            // Web Audio: Logarithmic grouping of linear FFT bins, skipping bin 0 (DC noise)
-            const lowFrac = Math.pow(b / numBars, 2.0);
-            const highFrac = Math.pow((b + 1) / numBars, 2.0);
-            const lowBin = Math.max(1, Math.floor(lowFrac * 511) + 1);
-            const highBin = Math.min(511, Math.max(lowBin + 1, Math.floor(highFrac * 511) + 1));
-
-            let maxVal = 0;
-            for (let k = lowBin; k <= highBin; k++) {
-              if (freqDataBuffer[k] > maxVal) maxVal = freqDataBuffer[k];
-            }
-            targetEnergy = maxVal;
-          }
-
-          // Apply gain and spring smoothing
-          const targetHeight = Math.min(maxBarHeight, (targetEnergy / 255) * maxBarHeight * curGain);
-          smoothBars[b] += (targetHeight - smoothBars[b]) * 0.35;
-          const curBarH = Math.max(2, smoothBars[b]);
-
-          // Professional peak hold physics: hold delay timer before ballistic fall
-          if (curBarH >= peakHold[b]) {
-            peakHold[b] = curBarH;
-            peakVel[b] = 0;
-            peakTimer[b] = 0.35; // Hold peak cap for 350ms before falling
-          } else {
-            if (peakTimer[b] > 0) {
-              peakTimer[b] -= dt;
-            } else {
-              peakVel[b] += 9.8 * dt * 22;
-              peakHold[b] = Math.max(2, peakHold[b] - peakVel[b] * dt * 18);
-            }
-          }
-
-          const bx = startX + b * (barWidth + barGap);
-          const by = h - 18 - curBarH;
-
-          // Vertical gradient for bars
-          const barGrad = ctx.createLinearGradient(0, by, 0, h - 18);
-          if (curMode === "combo") {
-            barGrad.addColorStop(
-              0,
-              dangerActive ? "rgba(232, 112, 95, 0.75)" : "rgba(53, 208, 127, 0.75)",
-            );
-            barGrad.addColorStop(1, "rgba(0, 242, 254, 0.12)");
-          } else {
-            barGrad.addColorStop(0, primaryColor);
-            barGrad.addColorStop(0.6, secondaryColor);
-            barGrad.addColorStop(1, "rgba(30, 30, 35, 0.35)");
-          }
-
-          ctx.fillStyle = barGrad;
-          if (typeof ctx.roundRect === "function") {
-            ctx.beginPath();
-            ctx.roundRect(bx, by, barWidth, curBarH, [2, 2, 0, 0]);
-            ctx.fill();
-          } else {
-            ctx.fillRect(bx, by, barWidth, curBarH);
-          }
-
-          // Floating Peak Cap
-          const pY = Math.max(2, h - 18 - peakHold[b]);
-          ctx.fillStyle = dangerActive ? "#FF4B2B" : "#A6FFCB";
-          ctx.fillRect(bx, pY - 2, barWidth, 2);
-        }
-      }
-
-      // ── 3. WAVEFORM / OSCILLOSCOPE ────────────────────────────────
-      if (curMode === "waveform" || curMode === "combo") {
-        // Trigger stabilization: Schmitt trigger hysteresis around DC midpoint
-        const triggerOffset = findTriggerOffset(timeDomainBuffer, 512, 3);
-
-        const wavePoints = 512;
-        const centerY = h * 0.48;
-        // Vertically clamp max amplitude so gain boost never spills out of canvas
-        const maxAmp = Math.min(h * 0.46, h * 0.42 * curGain);
-
-        // Build distinct Path2D for wave line and area fill
-        const wavePath = new Path2D();
-        const fillPath = new Path2D();
-
-        for (let i = 0; i < wavePoints; i++) {
-          const sample = (timeDomainBuffer[triggerOffset + i] ?? 128) - 128;
-          const norm = Math.max(-1, Math.min(1, sample / 128));
-          const x = (i / (wavePoints - 1)) * w;
-          const y = centerY - norm * maxAmp;
-
-          if (i === 0) {
-            wavePath.moveTo(x, y);
-            fillPath.moveTo(x, y);
-          } else {
-            wavePath.lineTo(x, y);
-            fillPath.lineTo(x, y);
-          }
-        }
-
-        // Translucent area fill under wave (only in pure waveform mode)
-        // Kept on separate fillPath to guarantee no horizontal stroke leak
-        if (curMode === "waveform") {
-          fillPath.lineTo(w, centerY);
-          fillPath.lineTo(0, centerY);
-          fillPath.closePath();
-
-          ctx.save();
-          const fillGrad = ctx.createLinearGradient(0, centerY - maxAmp, 0, centerY + maxAmp);
-          fillGrad.addColorStop(
-            0,
-            dangerActive ? "rgba(232, 112, 95, 0.20)" : "rgba(53, 208, 127, 0.20)",
-          );
-          fillGrad.addColorStop(0.5, "rgba(0, 242, 254, 0.04)");
-          fillGrad.addColorStop(
-            1,
-            dangerActive ? "rgba(232, 112, 95, 0.20)" : "rgba(53, 208, 127, 0.20)",
-          );
-          ctx.fillStyle = fillGrad;
-          ctx.fill(fillPath);
-          ctx.restore();
-        }
-
-        // Phosphor glow pass
-        ctx.save();
-        ctx.lineWidth = curMode === "combo" ? 2.5 : 3.0;
-        ctx.strokeStyle = glowColor;
-        ctx.shadowBlur = 12;
-        ctx.shadowColor = primaryColor;
-        ctx.stroke(wavePath);
-
-        // Sharp core neon stroke
-        const waveGrad = ctx.createLinearGradient(0, 0, w, 0);
-        waveGrad.addColorStop(0, secondaryColor);
-        waveGrad.addColorStop(1, primaryColor);
-        ctx.lineWidth = 1.5;
-        ctx.strokeStyle = waveGrad;
-        ctx.shadowBlur = 0;
-        ctx.stroke(wavePath);
-        ctx.restore();
-      }
-
-      // Frequency axis labels at the bottom
-      if (curMode !== "waveform") {
-        ctx.font = "9px -apple-system, BlinkMacSystemFont, 'SF Pro Text', sans-serif";
-        ctx.fillStyle = "rgba(255, 255, 255, 0.35)";
-        ctx.textAlign = "center";
-        for (const tick of FREQ_TICKS) {
-          ctx.fillText(tick.label, w * tick.xPct, h - 5);
-        }
-      }
-
-      // Oscilloscope scale markings (+1.0 / 0 / -1.0)
-      if (curMode === "waveform") {
-        ctx.font = "8px monospace";
-        ctx.fillStyle = "rgba(255, 255, 255, 0.3)";
-        ctx.textAlign = "left";
-        ctx.fillText("+1.0", 4, 12);
-        ctx.fillText(" 0.0", 4, h * 0.48 + 3);
-        ctx.fillText("-1.0", 4, h - 8);
-      }
-
-      ctx.restore();
-    };
-
-    startLoop();
-
+    start();
     return () => {
-      stopLoop();
-      document.removeEventListener("visibilitychange", handleVisibilityChange);
-      if (observer) observer.disconnect();
+      stop();
+      document.removeEventListener("visibilitychange", onVisibility);
+      observer?.disconnect();
     };
+    // `t` меняет язык подписей на лету, но они читаются из ref: график не пересоздаём.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [height]);
 
-  const toggleGain = useCallback(() => {
-    setGain((prev) => (prev === 1 ? 2 : prev === 2 ? 4 : 1));
+  const onPointerMove = useCallback((event: React.PointerEvent<HTMLCanvasElement>) => {
+    const rect = event.currentTarget.getBoundingClientRect();
+    hoverRef.current = { x: event.clientX - rect.left, y: event.clientY - rect.top };
+  }, []);
+  const onPointerLeave = useCallback(() => {
+    hoverRef.current = null;
   }, []);
 
-  const toggleFreeze = useCallback(() => {
-    setFrozen((prev) => !prev);
-  }, []);
+  const cycleGain = useCallback(() => setGain((g) => (g === 1 ? 2 : g === 2 ? 4 : 1)), []);
+  const toggleFreeze = useCallback(() => setFrozen((f) => !f), []);
 
-  // Compute live audio status badge
   const isEsp = live?.source === "esp32";
-  const sourceLabel = isEsp
-    ? "ESP32 · USB"
-    : analyserActive
-      ? t("В эфире · Web Audio")
-      : live && Date.now() - live.at < 3000
-        ? t("Датчик")
-        : t("Ожидание звука");
-
-  const displayDb =
-    liveRmsDb !== null && liveRmsDb > -90
-      ? `${liveRmsDb} dBFS`
-      : live?.rms !== undefined && live.rms > -95
-        ? `${live.rms.toFixed(0)} dBFS`
-        : "— dB";
+  const db = liveRmsDb !== null ? liveRmsDb : live?.rms !== undefined && live.rms > -95 ? Math.round(live.rms) : null;
+  const level = db !== null ? `${String(db).replace("-", "−")} dB` : "";
+  const sourceLabel = frozen
+    ? t("ЗАМОРОЖЕНО")
+    : isEsp
+      ? `ESP32${level ? ` · ${level}` : ""}`
+      : analyserActive
+        ? level || t("В эфире")
+        : live && Date.now() - live.at < 3000
+          ? t("Датчик")
+          : t("Ожидание звука");
+  const online = analyserActive || Boolean(live && Date.now() - live.at < 3000);
+  const MODES: { id: VisualizerMode; label: string }[] = [
+    { id: "spectrogram", label: t("Спектрограмма") },
+    { id: "spectrum", label: t("Спектр") },
+    { id: "level", label: t("Уровень") },
+  ];
 
   return (
     <div
@@ -700,131 +616,101 @@ export function AudioVisualizer({
       className={`relative overflow-hidden rounded-2xl border border-edge/60 bg-surface/90 shadow-card ${className}`}
     >
       <span id={headingId} className="sr-only">
-        {title ?? t("Реальный аудио-график и осциллограф")}
+        {title ?? t("Аудио-осциллограф")}
       </span>
 
-      {/* Header bar with controls */}
       {showControls && (
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-edge/60 px-3.5 py-2">
-          <div className="flex items-center gap-2">
-            <span
-              className={`h-2 w-2 shrink-0 rounded-full transition-colors ${
-                analyserActive || (live && Date.now() - live.at < 3000)
-                  ? isDanger
-                    ? "animate-pulse bg-alarm"
-                    : "animate-pulse bg-accent"
-                  : "bg-faint"
-              }`}
-            />
-            <span className="text-[12px] font-medium text-ink">
-              {title ?? t("Аудио-осциллограф")}
-            </span>
-            <span className="rounded bg-subtle px-1.5 py-0.5 text-[10px] font-mono text-faint">
-              {sourceLabel}
-            </span>
-          </div>
-
-          <div className="flex items-center gap-1.5">
-            {/* Mode segmented control */}
-            <div className="flex rounded-lg bg-raised p-0.5 text-[11px]">
-              {(
-                [
-                  { id: "combo", label: t("Комбо") },
-                  { id: "waveform", label: t("Волна") },
-                  { id: "spectrum", label: t("Спектр") },
-                  { id: "waterfall", label: t("Водопад") },
-                ] as const
-              ).map((tab) => (
-                <button
-                  key={tab.id}
-                  type="button"
-                  onClick={() => setMode(tab.id)}
-                  className={`rounded-md px-2 py-1 font-medium transition-all ${
-                    mode === tab.id
-                      ? "bg-surface text-ink shadow-sm"
-                      : "text-muted hover:text-ink"
-                  }`}
-                >
-                  {tab.label}
-                </button>
-              ))}
+        <div className="px-3.5 pb-2.5 pt-2.5">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex min-w-0 items-center gap-2">
+              <span
+                className={`h-2 w-2 shrink-0 rounded-full ${online ? (isDanger ? "animate-pulse bg-alarm" : "bg-accent") : "bg-faint"}`}
+              />
+              <span className="truncate text-[12px] font-medium text-ink">{title ?? t("Аудио-осциллограф")}</span>
+              <span
+                className={`shrink-0 rounded px-1.5 py-0.5 font-mono text-[10px] tabular-nums ${
+                  frozen ? "bg-warn/20 font-semibold text-warn" : "bg-subtle text-faint"
+                }`}
+              >
+                {sourceLabel}
+              </span>
             </div>
-
-            {/* Gain toggle */}
-            <button
-              type="button"
-              onClick={toggleGain}
-              title={t("Усиление сигнала (Gain boost)")}
-              className={`rounded-lg px-2 py-1 text-[11px] font-mono font-medium transition-all ${
-                gain > 1
-                  ? "bg-accent text-white shadow-sm"
-                  : "bg-raised text-muted hover:text-ink"
-              }`}
-            >
-              x{gain}
-            </button>
-
-            {/* Freeze button */}
-            <button
-              type="button"
-              onClick={toggleFreeze}
-              title={frozen ? t("Возобновить") : t("Заморозить кадр")}
-              className={`rounded-lg px-2 py-1 text-[11px] font-medium transition-all ${
-                frozen
-                  ? "bg-warn text-white shadow-sm"
-                  : "bg-raised text-muted hover:text-ink"
-              }`}
-            >
-              {frozen ? "▶" : "⏸"}
-            </button>
-
-            {/* Expand / Fullscreen button */}
-            {onExpand && (
+            <div className="flex shrink-0 items-center gap-1.5">
               <button
                 type="button"
-                onClick={onExpand}
-                aria-label={t("Развернуть график на весь экран")}
-                title={t("Развернуть в детальный монитор")}
-                className="flex h-6 w-6 items-center justify-center rounded-lg bg-raised text-muted transition-all hover:bg-subtle hover:text-ink active:scale-90"
+                onClick={cycleGain}
+                title={t("Чувствительность графика ×{n}", { n: gain })}
+                className={`rounded-lg px-2 py-1 font-mono text-[11px] font-medium transition-colors ${
+                  gain > 1 ? "bg-accent text-white" : "bg-raised text-muted hover:text-ink"
+                }`}
               >
-                <svg width="12" height="12" viewBox="0 0 16 16" fill="currentColor">
-                  <path d="M1.5 1a.5.5 0 0 0-.5.5v4a.5.5 0 0 0 1 0V2.5h3a.5.5 0 0 0 0-1h-3.5zm13 0h-3.5a.5.5 0 0 0 0 1h3v3a.5.5 0 0 0 1 0v-4a.5.5 0 0 0-.5-.5zM2 10.5a.5.5 0 0 0-1 0v4a.5.5 0 0 0 .5.5h4a.5.5 0 0 0 0-1H2.5v-3a.5.5 0 0 0-.5-.5zm13 0a.5.5 0 0 0-.5.5v3h-3a.5.5 0 0 0 0 1h4a.5.5 0 0 0 .5-.5v-4a.5.5 0 0 0-.5-.5z" />
-                </svg>
+                ×{gain}
               </button>
-            )}
+              <button
+                type="button"
+                onClick={toggleFreeze}
+                aria-pressed={frozen}
+                title={frozen ? t("Возобновить") : t("Заморозить кадр")}
+                className={`rounded-lg px-2 py-1 text-[11px] font-medium transition-colors ${
+                  frozen ? "bg-warn text-white" : "bg-raised text-muted hover:text-ink"
+                }`}
+              >
+                {frozen ? "▶" : "⏸"}
+              </button>
+              {onExpand && (
+                <button
+                  type="button"
+                  onClick={onExpand}
+                  aria-label={t("Развернуть график на весь экран")}
+                  title={t("Развернуть в детальный монитор")}
+                  className="flex h-[26px] w-[26px] items-center justify-center rounded-lg bg-raised text-muted transition-colors hover:bg-subtle hover:text-ink"
+                >
+                  <svg width="12" height="12" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
+                    <path d="M1.5 1a.5.5 0 0 0-.5.5v4a.5.5 0 0 0 1 0V2.5h3a.5.5 0 0 0 0-1h-3.5zm13 0h-3.5a.5.5 0 0 0 0 1h3v3a.5.5 0 0 0 1 0v-4a.5.5 0 0 0-.5-.5zM2 10.5a.5.5 0 0 0-1 0v4a.5.5 0 0 0 .5.5h4a.5.5 0 0 0 0-1H2.5v-3a.5.5 0 0 0-.5-.5zm13 0a.5.5 0 0 0-.5.5v3h-3a.5.5 0 0 0 0 1h4a.5.5 0 0 0 .5-.5v-4a.5.5 0 0 0-.5-.5z" />
+                  </svg>
+                </button>
+              )}
+            </div>
+          </div>
+          <div role="tablist" aria-label={t("Вид графика")} className="mt-2 grid grid-cols-[1.45fr_1fr_1fr] rounded-lg bg-raised p-0.5 text-[11px]">
+            {MODES.map((tab) => (
+              <button
+                key={tab.id}
+                type="button"
+                role="tab"
+                aria-selected={mode === tab.id}
+                onClick={() => setMode(tab.id)}
+                className={`truncate rounded-md px-2 py-1 font-medium transition-colors ${
+                  mode === tab.id ? "bg-surface text-ink shadow-sm" : "text-muted hover:text-ink"
+                }`}
+              >
+                {tab.label}
+              </button>
+            ))}
           </div>
         </div>
       )}
 
-      {/* Main Canvas rendering area */}
-      <div
-        style={{ height }}
-        className="relative w-full cursor-crosshair select-none bg-[#161618]"
-      >
+      <div style={{ height }} className="relative w-full select-none bg-[#161618]">
         <canvas
           ref={canvasRef}
-          className="absolute inset-0 block h-full w-full"
+          onPointerMove={onPointerMove}
+          onPointerLeave={onPointerLeave}
+          className="absolute inset-0 block h-full w-full cursor-crosshair"
           aria-label={t("Аудио осциллограмма и частотная диаграмма")}
         />
 
-        {/* Live telemetry overlay badges */}
-        <div className="pointer-events-none absolute bottom-1.5 left-2.5 flex items-center gap-2 text-[10px] font-mono text-faint">
-          <span className="tabular-nums">{displayDb}</span>
-          <span>·</span>
-          <span className="tabular-nums">{fps} FPS</span>
-          {frozen && (
-            <span className="rounded bg-warn/20 px-1 py-0.2 text-[9px] font-bold text-warn">
-              {t("ЗАМОРОЖЕНО")}
-            </span>
-          )}
-        </div>
-
-        {/* Dynamic Class label indicator if danger */}
-        {isDanger && top && (
-          <div className="pointer-events-none absolute right-2.5 top-2 flex items-center gap-1.5 rounded-full bg-alarm/20 px-2 py-0.5 text-[11px] font-medium text-alarm backdrop-blur-md">
-            <span className="inline-block h-1.5 w-1.5 rounded-full bg-alarm animate-ping" />
+        {topClass && (
+          <div
+            className="pointer-events-none absolute left-[42px] top-2 flex items-center gap-1.5 rounded-full bg-black/55 px-2.5 py-1 text-[11px] font-medium text-white backdrop-blur-md"
+            style={{ boxShadow: `inset 0 0 0 1px ${CLASS_COLORS[topClass]}55` }}
+          >
+            <span
+              className={`inline-block h-1.5 w-1.5 rounded-full ${isDanger ? "animate-pulse" : ""}`}
+              style={{ background: CLASS_COLORS[topClass] }}
+            />
             <span>
-              {SOUND_CLASS_LABELS[top.name]} · {top.value}%
+              {SOUND_CLASS_LABELS[topClass]} · {top?.value}%
             </span>
           </div>
         )}
