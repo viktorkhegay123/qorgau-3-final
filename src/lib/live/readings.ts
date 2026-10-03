@@ -216,7 +216,7 @@ export interface BoardOpinion {
 
 /** The neural net's verdict reduced to person / dog / other noise. */
 function simplifyAi(ai: AiVerdict): AiVerdict {
-  if (ai.top === "voice" || ai.top === "dog") return ai;
+  if (ai.top === "voice" || ai.top === "dog" || ai.top === "animal") return ai;
   const classification = {} as Classification;
   for (const name of SOUND_CLASSES) classification[name] = 0;
   classification.voice = ai.classification.voice;

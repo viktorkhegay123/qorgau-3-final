@@ -22,7 +22,9 @@ export const TRAIN: Record<string, string> = {
     "Recordings: {n}. 15–30 seconds per sound is enough, but the more varied the better.",
   "Сначала включите «Микрофон ноутбука» и дождитесь, пока загрузится нейросеть.":
     "First turn on the laptop microphone and wait for the neural network to load.",
-  "Нет записей для: {names}. Запишите каждый из трёх звуков.": "No recordings for: {names}. Record each of the three sounds.",
+  "Нет записей для: {names}. Запишите эти звуки.": "No recordings for: {names}. Record these sounds.",
+  "Необязательно: пение и крики птиц (видео, динамик). Тревоги не будет, сайт просто назовёт их.":
+    "Optional: bird song and calls (a video, a speaker). There is no alarm, the site just names them.",
   "Проверить честно пока нельзя: запишите каждый звук минимум дважды, в разное время. Обучение всё равно выполнено на всех записях.":
     "An honest check is not possible yet: record each sound at least twice, at different times. The training was still done on all the recordings.",
   "Готово: обучено на {n} отрезках.": "Done: trained on {n} segments.",

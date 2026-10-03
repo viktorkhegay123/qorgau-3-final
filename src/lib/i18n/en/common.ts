@@ -53,6 +53,7 @@ export const COMMON: Record<string, string> = {
   // Sound classes
   "Природа": "Nature",
   "Птицы, звери": "Birds, animals",
+  "Птицы": "Birds",
   "Человек": "Person",
   "Собака": "Dog",
   "Транспорт": "Vehicle",

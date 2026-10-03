@@ -95,3 +95,63 @@ head learned to tell apart from animals; clear speech is rescued by the threshol
 dogs, mostly large and loud, so on your own dog and microphone the numbers will differ: record your
 dog with **Teach the site your sounds** to adapt it.
 
+## Birds
+
+Birds are the fourth sound of the laptop microphone: they are **named, with no alarm** (the class is
+`animal`, shown as "Birds"; nothing is written to the incident log). The default head has four
+classes and was trained with all 160 ESC-50 bird recordings (`scripts/fetch-bird-corpus.mjs`: chirping
+birds, crow, hen, rooster). Cross-validation over the ESC-50 folds (`scripts/eval-head-cv.mjs`,
+window level, 11 881 windows):
+
+| | built-in thresholds | default head |
+|---|---|---|
+| person | 87 % | 87 % |
+| dog | 83 % | 93 % |
+| birds | 88 % | 90 % |
+| other sounds without a false alarm | 81 % | 86 % |
+
+Two rules came from measurements: the head sometimes calls whistling a person, so birds win when the
+thresholds see them clearly stronger than speech (score >= 0.75); and birds are held on the display for
+1.5 s between phrases (`BirdGate`, enter 0.6 / keep 0.35). A bird *call* heard first as a dog can still
+raise a short dog alert (about 1.5 % of bird windows).
+
+
+### Birds without delay (last frame)
+
+The 2 s window averages its frames, which smears a 0.2 s chirp: the name came late and the first frame
+of a song was sometimes heard as a person. Birds are now decided separately on the **last full frame**
+of the model (0.975 s, `parseYamnetOutput` → `out.last`) at every poll (~0.2 s), by its own head
+`public/models/head-birds.json` (`src/lib/audio/streamVerdict.ts`, `LiveVerdict`). Dog and person stay
+on the 2 s window, decided at their old pace (every 0.3 s), so their alarms did not change.
+
+- The bird head was trained on last-frame fingerprints of ESC-50 *and* on "background → sound →
+  background" streams (`scripts/build-bird-streams.mjs`), so it knows the very start of a sound —
+  including the start of engines, rain, cats and other sounds that are *not* birds.
+- Birds are named only if AudioSet itself hears a bird in that frame (score >= 0.05): on near-silence
+  the head alone confidently says "birds".
+- A sure person/dog (>= 90 %) beats birds, unless the bird head is sure (>= 0.9) and AudioSet hears a
+  bird stronger than a voice or a dog in the frame (a bird whistle the window takes for a person).
+  An unsure person/dog right after birds does not interrupt them.
+- In the browser ort-web transfers the input buffer to the model worker (proxy mode): the window
+  length must be read **before** `session.run`, otherwise "last" becomes the oldest frame.
+
+Measured (cross-validation over ESC-50 folds, `scripts/eval-bird-stream.mjs --modes site2s,live`,
+120 chirping streams "forest noise → birds → noise"; the old head saw these recordings, so its numbers
+are optimistic):
+
+| chirping birds | before (2 s window) | now |
+|---|---|---|
+| found | 90 % | 92 % |
+| delay, median / 90 % | 0.60 / 1.56 s | 0.38 / 1.17 s |
+| name held while birds sing | 96 % | 98 % |
+| flickers per stream | 0.14 | 0.11 |
+| birds taken for a person/dog | 7 % | 3 % |
+| false "Birds" on 828 other-sound streams | 13 % | 10 % |
+
+The browser path itself (auto-gain, quiet detector, 2 s buffer, display hold of alarms) is replayed by
+`scripts/sim-mic-streams.mjs` (`--collect`, then report). Real Chrome with a fake microphone on six
+species no head has seen (Wikimedia Commons, `corpus-ext/`, not committed): clean song (tit, nightingale,
+vireo) is named in 0.4–0.6 s. It is slower (1.5–2.3 s) when the 2 s window first raises a false
+"dog"/"person" at the start of a song: that alarm is held on screen for 0.7–1.5 s (`readings.ts`) and
+hides the birds. This happens on the current site too; `threatConfirmBirdish` (off by default) asks such
+alarms to repeat, at the cost of slower real alarms.

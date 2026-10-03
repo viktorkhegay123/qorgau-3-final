@@ -10,12 +10,17 @@
 
 import { withBasePath } from "@/lib/basePath";
 import type { AiVerdict } from "./aiClassifier";
-import { DogGate, hybridVerdict, threeFromAst, verdictFromHead, verdictFromThree } from "./aiThree";
+import { hybridVerdict, newGates, quietVerdict, threeFromAst, verdictFromHead, verdictFromThree } from "./aiThree";
 import { EMBEDDING_SIZE, predictHead, type Head } from "./head";
 import { getActiveHead } from "./headStore";
+import { BirdHold, LiveVerdict } from "./streamVerdict";
 
 /** Сколько звука отдаём модели за раз: две секунды дали лучшие цифры, чем одну. */
 export const YAMNET_WINDOW_SAMPLES = 32000;
+
+/** Кадр модели: 15 600 отсчётов (0,975 с), шаг между кадрами 7 680 (0,48 с). */
+export const YAMNET_PATCH_SAMPLES = 15600;
+export const YAMNET_HOP_SAMPLES = 7680;
 
 /** Ответ модели → пары [название, оценка] самых сильных классов. */
 export function topFromScores(
@@ -44,6 +49,8 @@ interface Loaded {
   names: string[];
   /** Голова по умолчанию (человек / собака / шум); null, если не загрузилась. */
   defaultHead: Head | null;
+  /** Голова по последнему кадру для птиц (head-birds.json); null, если не загрузилась. */
+  birdHead: Head | null;
 }
 
 let loaded: Loaded | null = null;
@@ -93,16 +100,20 @@ export function loadYamnet(onProgress?: (percent: number) => void): Promise<Load
       ort.env.wasm.numThreads = 1;
       // В отдельном потоке: ответ модели не задерживает кадры звука и интерфейс.
       ort.env.wasm.proxy = true;
-      const [model, names, defaultHead] = await Promise.all([
+      const optionalHead = (file: string) =>
+        fetch(withBasePath(`/models/${file}`))
+          .then((r) => (r.ok ? (r.json() as Promise<Head>) : null))
+          .catch(() => null);
+      const [model, names, defaultHead, birdHead] = await Promise.all([
         download(withBasePath("/models/yamnet.onnx"), onProgress),
         fetch(withBasePath("/models/yamnet-classes.json")).then((r) => r.json() as Promise<string[]>),
-        // Не обязательна: без неё работают готовые пороги.
-        fetch(withBasePath("/models/head-default.json"))
-          .then((r) => (r.ok ? (r.json() as Promise<Head>) : null))
-          .catch(() => null),
+        // Не обязательны: без них работают готовые пороги.
+        optionalHead("head-default.json"),
+        optionalHead("head-birds.json"),
       ]);
       const session = await ort.InferenceSession.create(model, { executionProviders: ["wasm"] });
-      loaded = { session, ort, names, defaultHead } as unknown as Loaded;
+      loaded = { session, ort, names, defaultHead, birdHead } as unknown as Loaded;
+      live = defaultHead && birdHead ? new LiveVerdict(defaultHead, birdHead) : null;
       loadError = null;
       return loaded;
     } catch (err) {
@@ -116,27 +127,48 @@ export function loadYamnet(onProgress?: (percent: number) => void): Promise<Load
 }
 
 /**
- * Микрофон ноутбука: что слышно в последних двух секундах — человек, собака
- * или посторонний шум. `audio` — 16 кГц, мягче 2 с дополняется тишиной.
+ * Микрофон ноутбука: что слышно в последних двух секундах — человек, собака, птицы или
+ * посторонний шум. `audio` — 16 кГц, мягче 2 с дополняется тишиной.
  */
 export async function classifyYamnet(audio: Float32Array): Promise<AiVerdict | null> {
   const out = await runYamnet(audio);
   if (!out) return null;
-  // Если вы обучили сайт на своих звуках, решает ваша «голова»; иначе — готовые пороги.
+  const now = Date.now();
+  // Если вы обучили сайт на своих звуках, решает ваша «голова»; иначе — готовые.
   const head = getActiveHead();
-  if (head) return verdictFromHead(predictHead(head, out.embedding), head.classes);
-  // Иначе — голова по умолчанию (она точнее готовых порогов на собаке), а без неё пороги.
-  if (loaded?.defaultHead) return hybridVerdict(loaded.defaultHead, out, dogGate, Date.now());
-  return verdictFromThree(threeFromAst(out.top), out.top);
+  if (head) return hold.apply(verdictFromHead(predictHead(head, out.embedding), head.classes), now);
+  // Встроенные головы: прежний путь (окно 2 с) для собаки и человека + быстрый путь для птиц.
+  if (live) return live.push(out, out.last, now);
+  // Без птичьей головы: голова по умолчанию (точнее готовых порогов на собаке), а без неё пороги.
+  if (loaded?.defaultHead) return hold.apply(hybridVerdict(loaded.defaultHead, out, gates, now), now);
+  return hold.apply(verdictFromThree(threeFromAst(out.top), out.top), now);
 }
 
-const dogGate = new DogGate();
+/** Тишина: звук кончился, но название «Птицы» ещё держится, а тревоги не поднимаются. */
+export function quietYamnetVerdict(): AiVerdict {
+  const now = Date.now();
+  return live ? live.quietTick(now) : hold.apply(quietVerdict(), now);
+}
+
+/** Начать с чистого листа: память ворот и удержания не должна переходить из прошлого включения микрофона. */
+export function resetYamnetState(): void {
+  gates.dog.reset();
+  gates.animal.reset();
+  hold.reset();
+  live?.reset();
+}
+
+const gates = newGates();
+const hold = new BirdHold();
+let live: LiveVerdict | null = null;
 
 export interface YamnetOutput {
   /** «Отпечаток» звука: 1024 числа, среднее по кадрам модели. */
   embedding: Float32Array;
   /** Самые сильные классы AudioSet с оценками. */
   top: [string, number][];
+  /** То же по последнему ПОЛНОМУ кадру модели (0,975 с): ему не мешает усреднение по всему окну. */
+  last: { embedding: Float32Array; top: [string, number][] };
 }
 
 let queue: Promise<unknown> = Promise.resolve();
@@ -155,23 +187,50 @@ export function runYamnet(audio: Float32Array): Promise<YamnetOutput | null> {
   return next;
 }
 
+interface ModelTensor {
+  data: ArrayLike<number>;
+  dims: readonly number[];
+}
+
+/**
+ * Ответ модели на окно → среднее по кадрам (как раньше) и последний ПОЛНЫЙ кадр. Последний
+ * кадр модели неполный (дополнен нулями), поэтому берём предпоследний, если окно длиннее кадра.
+ * Чистая функция: её же проверяет scripts/test-yamnet.mjs на настоящей модели.
+ */
+export function parseYamnetOutput(
+  scores: ModelTensor,
+  emb: ModelTensor,
+  waveLength: number,
+  names: readonly string[],
+): YamnetOutput {
+  const top = topFromScores(scores.data, scores.dims[0], scores.dims[1], names);
+  const frames = emb.dims[0];
+  const embedding = new Float32Array(EMBEDDING_SIZE);
+  for (let f = 0; f < frames; f += 1) {
+    for (let i = 0; i < EMBEDDING_SIZE; i += 1) embedding[i] += emb.data[f * EMBEDDING_SIZE + i] / frames;
+  }
+  const lastIndex = Math.min(frames - 1, Math.max(0, Math.floor((waveLength - YAMNET_PATCH_SAMPLES) / YAMNET_HOP_SAMPLES)));
+  const classCount = scores.dims[1];
+  const row = (data: ArrayLike<number>, width: number) => Float32Array.from({ length: width }, (_, i) => data[lastIndex * width + i]);
+  return {
+    embedding,
+    top,
+    last: { embedding: row(emb.data, EMBEDDING_SIZE), top: topFromScores(row(scores.data, classCount), 1, classCount, names) },
+  };
+}
+
 async function runYamnetNow(audio: Float32Array): Promise<YamnetOutput | null> {
   try {
     const m = await loadYamnet();
     const wave =
-      audio.length >= 15600
+      audio.length >= YAMNET_PATCH_SAMPLES
         ? audio
-        : Float32Array.from([...new Float32Array(15600 - audio.length), ...audio]);
-    const out = await m.session.run({ waveform: new m.ort.Tensor("float32", wave, [wave.length]) });
-    const scores = out[m.session.outputNames[0]];
-    const top = topFromScores(scores.data, scores.dims[0], scores.dims[1], m.names);
-    const emb = out[m.session.outputNames[1]];
-    const frames = emb.dims[0];
-    const embedding = new Float32Array(EMBEDDING_SIZE);
-    for (let f = 0; f < frames; f += 1) {
-      for (let i = 0; i < EMBEDDING_SIZE; i += 1) embedding[i] += emb.data[f * EMBEDDING_SIZE + i] / frames;
-    }
-    return { embedding, top };
+        : Float32Array.from([...new Float32Array(YAMNET_PATCH_SAMPLES - audio.length), ...audio]);
+    // Длину запоминаем ДО запуска: в режиме proxy ort-web передаёт буфер в поток модели, и после
+    // run массив пуст (length 0) — тогда «последним» оказался бы самый старый кадр окна.
+    const length = wave.length;
+    const out = await m.session.run({ waveform: new m.ort.Tensor("float32", wave, [length]) });
+    return parseYamnetOutput(out[m.session.outputNames[0]], out[m.session.outputNames[1]], length, m.names);
   } catch (err) {
     console.error("[QORGAU] YAMNet inference error:", err);
     return null;

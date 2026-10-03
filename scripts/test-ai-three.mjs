@@ -127,4 +127,88 @@ const endedDog = carryVerdict(mergeReading(undefined, dogReading), quiet, 5000 +
 assert.equal(endedDog.status, "online", "but 1.2 s of quiet does");
 console.log("  ✓ enter 0.7 / keep 0.4 for 2 s; a dog is held 1.5 s and survives a 0.45 s pause between barks");
 
+console.log("\nTest 7: birds are named but raise no alarm");
+const { BirdGate, BIRD_ENTER_PROBABILITY, BIRD_KEEP_PROBABILITY, hybridVerdict: hybrid7, newGates } = await import("../src/lib/audio/aiThree.ts");
+assert.equal(threeFromAst([["Bird vocalization, bird call, bird song", 0.6]]).top, "animal");
+assert.equal(threeFromAst([["Chirp, tweet", 0.5], ["Speech", 0.1]]).top, "animal");
+assert.equal(threeFromAst([["Crow", 0.5]]).top, "animal");
+assert.equal(threeFromAst([["Bird", 0.1]]).top, "other", "a faint hint of a bird is not a bird");
+assert.equal(threeFromAst([["Speech", 0.6], ["Bird", 0.4]]).top, "voice", "speech over birdsong is a person");
+assert.equal(threeFromAst([["Dog", 0.5], ["Crow", 0.3]]).top, "dog");
+const bird = verdictFromThree(threeFromAst([["Bird", 0.7]]), [["Bird", 0.7]]);
+assert.equal(bird.top, "animal");
+assert.equal(bird.danger, false, "birds are safe");
+assert.equal(Object.values(bird.classification).reduce((a, b) => a + b, 0), 100);
+const birdReading = makeReading("d", "mic", f, w, null, null, 9000, bird, "room");
+assert.equal(birdReading.status, "online", "no alert for birds");
+assert.equal(birdReading.top, "animal");
+assert.equal(birdReading.alertUntil, 0);
+const birdGate = new BirdGate();
+assert.equal(birdGate.minimum(0), BIRD_ENTER_PROBABILITY);
+birdGate.confirm(100);
+assert.equal(birdGate.minimum(500), BIRD_KEEP_PROBABILITY);
+assert.ok(BIRD_ENTER_PROBABILITY < DOG_ENTER_PROBABILITY, "a bird is cheaper to name than a dog is to alarm");
+// Голова: птицы определяются, но danger=false
+const head4 = { classes: ["voice", "dog", "animal", "other"], mean: new Array(1024).fill(0), scale: new Array(1024).fill(1), weights: new Array(4 * 1024).fill(0), bias: [0, 0, 6, 0], trainedOn: 1, trainedAt: 0 };
+const headBird = hybrid7(head4, { embedding: new Float32Array(1024), top: [] }, newGates(), 0);
+assert.equal(headBird.top, "animal", "the head names a bird");
+assert.equal(headBird.danger, false);
+console.log("  ✓ bird labels -> Birds (no alarm); speech or a dog over birdsong wins; the head names birds without raising an alert");
+
+console.log("\nTest 8: the live verdict — birds from the last frame, person/dog from the 2 s window");
+{
+  const { LiveVerdict, BIRD_TUNING } = await import("../src/lib/audio/streamVerdict.ts");
+  /** Голова, которая всегда отвечает `label` с вероятностью `p` (остальное поровну). */
+  const sure = (label, p = 0.999) => {
+    const classes = ["voice", "dog", "animal", "other"];
+    const b = Math.log((p / (1 - p)) * 3);
+    return { classes, mean: new Array(1024).fill(0), scale: new Array(1024).fill(1), weights: new Array(4 * 1024).fill(0), bias: classes.map((c) => (c === label ? b : 0)), trainedOn: 1, trainedAt: 0 };
+  };
+  const emb = new Float32Array(1024);
+  const chirp = { embedding: emb, top: [["Bird", 0.3], ["Chirp, tweet", 0.2]] };
+  const silence = { embedding: emb, top: [["Silence", 1]] };
+  const room = { embedding: emb, top: [["Inside, small room", 0.2]] };
+
+  // Птица по кадру, прежний путь молчит → «Птицы», без тревоги.
+  const a = new LiveVerdict(sure("other"), sure("animal"));
+  const v1 = a.push(room, chirp, 0);
+  assert.equal(v1.top, "animal");
+  assert.equal(v1.danger, false);
+  // Пауза в пении: название держится holdMs, потом гаснет.
+  assert.equal(a.quietTick(BIRD_TUNING.holdMs - 100).top, "animal", "a pause between phrases keeps Birds");
+  assert.equal(a.quietTick(BIRD_TUNING.holdMs + 100).top, "other", "and it ends after the hold");
+
+  // Голова уверена в птице, а сама модель птицы не слышит (цифровая тишина): птиц нет.
+  assert.equal(new LiveVerdict(sure("other"), sure("animal")).push(room, silence, 0).top, "other", "no AudioSet bird -> no Birds");
+
+  // Уверенная тревога (>= threatOverBird) побеждает щебет, если в кадре слышна речь...
+  const talkOverBirds = { embedding: emb, top: [["Speech", 0.6], ["Bird", 0.3]] };
+  const b = new LiveVerdict(sure("voice"), sure("animal"));
+  assert.equal(b.push(room, talkOverBirds, 0).top, "voice", "a sure person over birdsong is a person");
+  // ...но не свист птицы: окно 2 с уверено в «человеке», а в последнем кадре AudioSet слышит
+  // птицу сильнее голоса, и птичья голова уверена — это птицы, без тревоги.
+  const whistle = new LiveVerdict(sure("voice"), sure("animal"));
+  assert.equal(whistle.push(room, chirp, 0).top, "animal", "a bird whistle the window takes for a person is still Birds");
+}
+{
+  // Неуверенная «речь» (80 %) на стыке фраз не перебивает только что услышанных птиц.
+  const { LiveVerdict, BirdFrameDecider } = await import("../src/lib/audio/streamVerdict.ts");
+  const classes = ["voice", "dog", "animal", "other"];
+  const head = (bias) => ({ classes, mean: new Array(1024).fill(0), scale: new Array(1024).fill(1), weights: new Array(4 * 1024).fill(0), bias, trainedOn: 1, trainedAt: 0 });
+  // Птичья голова читает первый элемент отпечатка: 1 → птицы, 0 → шум.
+  const birdHead = head([0, 0, -5, 0]);
+  birdHead.weights[2 * 1024] = 20;
+  const birdFrame = { embedding: Float32Array.from({ length: 1024 }, (_, i) => (i === 0 ? 1 : 0)), top: [["Bird", 0.3]] };
+  const plainFrame = { embedding: new Float32Array(1024), top: [["Inside, small room", 0.2]] };
+  assert.ok(new BirdFrameDecider(birdHead).push(birdFrame, 0), "the test head hears birds in birdFrame");
+  assert.equal(new BirdFrameDecider(birdHead).push(plainFrame, 0), null, "and nothing in plainFrame");
+  const p = 0.8;
+  const unsureVoice = head([Math.log((p / (1 - p)) * 3), 0, 0, 0]);
+  const live = new LiveVerdict(unsureVoice, birdHead);
+  assert.equal(live.push({ embedding: new Float32Array(1024), top: [] }, birdFrame, 0).top, "animal", "birdsong is Birds");
+  assert.notEqual(live.push(null, plainFrame, 500).top, "voice", "an unsure 'person' 0.5 s after birdsong is not an alarm");
+  assert.equal(live.push(null, plainFrame, 3000).top, "voice", "long after the birds the same unsure person alarms again");
+}
+console.log("  ✓ birds from the last frame, no alarm; Birds hold through a pause; no Birds without an AudioSet bird; a sure person beats birdsong, a bird whistle does not; an unsure person right after birdsong does not");
+
 console.log("\nALL NEURAL-NET THREE-CLASS TESTS PASSED ✓");
