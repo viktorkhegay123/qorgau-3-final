@@ -1,13 +1,16 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { register } from "node:module";
+import { fileURLToPath } from "node:url";
 import * as ort from "onnxruntime-node";
 import { decodeWav, resample } from "./lib/wav.mjs";
 
 register("./lib/ts-hooks.mjs", import.meta.url);
-const { topFromScores, YAMNET_WINDOW_SAMPLES } = await import("../src/lib/audio/yamnet.ts");
+const { parseYamnetOutput, topFromScores, YAMNET_WINDOW_SAMPLES } = await import("../src/lib/audio/yamnet.ts");
+const { LiveVerdict } = await import("../src/lib/audio/streamVerdict.ts");
 const { threeFromAst, hybridVerdict, DogGate } = await import("../src/lib/audio/aiThree.ts");
 const defaultHead = JSON.parse(readFileSync(new URL("head-default.json", new URL("../public/models/", import.meta.url)), "utf8"));
+const birdHead = JSON.parse(readFileSync(new URL("head-birds.json", new URL("../public/models/", import.meta.url)), "utf8"));
 
 console.log("Running YAMNet model tests (the file the site ships)...\n");
 
@@ -15,7 +18,7 @@ const root = new URL("../public/models/", import.meta.url);
 const names = JSON.parse(readFileSync(new URL("yamnet-classes.json", root), "utf8"));
 assert.equal(names.length, 521, "521 AudioSet classes");
 assert.equal(names[0], "Speech");
-const session = await ort.InferenceSession.create(new URL("yamnet.onnx", root).pathname.replace(/^\/([A-Za-z]:)/, "$1"));
+const session = await ort.InferenceSession.create(fileURLToPath(new URL("yamnet.onnx", root)));
 
 /** Что модель говорит о звуке, окнами по 2 с, как сайт. */
 async function verdicts(name) {
@@ -96,5 +99,67 @@ assert.ok(!birdsHybrid.includes("voice") && !birdsHybrid.includes("dog"), `birds
 }
 assert.ok(!(await hybrid("real-dog-bark-01.wav")).includes("animal"), "a bark is not a bird");
 console.log("  ✓ speech -> person, bark -> dog, birdsong -> birds, engine/rain/wind/quiet -> other noise");
+
+/**
+ * Как сайт сейчас: тишина 2 с → запись → тишина 1,5 с; каждые 0,16 с модель смотрит на последние
+ * 2 с, а решает LiveVerdict (прежний путь для собаки и человека + быстрый путь для птиц).
+ * Возвращает ответы по времени (с от начала записи) и время первого ответа каждого класса.
+ */
+async function live(name) {
+  const wav = decodeWav(readFileSync(new URL(`../public/audio/${name}`, import.meta.url)));
+  const sound = Float32Array.from(resample(wav.samples, wav.rate, 16000));
+  const pre = 32000;
+  const x = new Float32Array(pre + sound.length + 24000);
+  x.set(sound, pre);
+  const decider = new LiveVerdict(defaultHead, birdHead);
+  const first = {};
+  const seen = [];
+  for (let end = 16000; end <= x.length; end += 2560) {
+    const chunk = x.slice(Math.max(0, end - YAMNET_WINDOW_SAMPLES), end);
+    let peak = 0;
+    for (const v of chunk) peak = Math.max(peak, Math.abs(v));
+    const t = (end - pre) / 16000;
+    const now = (end / 16000) * 1000;
+    let v;
+    if (peak < 0.008) v = decider.quietTick(now); // как SensorPanel: тишину не спрашиваем
+    else {
+      const r = await session.run({ waveform: new ort.Tensor("float32", chunk, [chunk.length]) });
+      const out = parseYamnetOutput(r[session.outputNames[0]], r[session.outputNames[1]], chunk.length, names);
+      v = decider.push(out, out.last, now);
+    }
+    seen.push(v.top);
+    if (first[v.top] === undefined) first[v.top] = t;
+  }
+  return { seen, first };
+}
+
+console.log("\nTest 3: what the site does now — 2 s window for person/dog plus the last full frame for birds, every 0.16 s");
+{
+  const { seen, first } = await live("real-bird-01.wav");
+  assert.ok(first.animal !== undefined && first.animal <= 0.7, `real birdsong is named within 0.7 s of the first sound, got ${first.animal}`);
+  assert.ok(!seen.includes("voice") && !seen.includes("dog"), `birdsong never raises a person/dog alarm: ${seen}`);
+  console.log(`  ✓ real-bird-01.wav: «Птицы» через ${first.animal.toFixed(2)} с, ни разу не собака/человек`);
+}
+{
+  // Синтетический щебет (сумма тонов) сама модель слышит как «автосигнализацию»; важно только,
+  // что он не поднимает тревогу.
+  const { seen } = await live("bird-demo.wav");
+  assert.ok(!seen.includes("voice") && !seen.includes("dog"), `synthetic chirps never raise a person/dog alarm: ${seen}`);
+  console.log("  ✓ bird-demo.wav (синтетика): ни разу не собака/человек");
+}
+for (const [name, cls] of [["real-voice-01.wav", "voice"], ["voice-demo.wav", "voice"], ["real-dog-bark-01.wav", "dog"], ["dog-demo.wav", "dog"]]) {
+  const { seen, first } = await live(name);
+  assert.ok(seen.includes(cls), `${name}: still ${cls}: ${seen}`);
+  console.log(`  ✓ ${name}: ${cls} через ${first[cls].toFixed(2)} с`);
+}
+assert.ok(!(await live("real-dog-bark-01.wav")).seen.includes("animal"), "a bark is not a bird");
+for (const name of ["real-vehicle-01.wav", "real-nature-rain-01.wav", "real-nature-wind-01.wav", "quiet-demo.wav"]) {
+  const { seen } = await live(name);
+  assert.ok(!seen.includes("animal") && !seen.includes("voice") && !seen.includes("dog"), `${name}: no birds and no alarm: ${seen}`);
+}
+// Бензопила, оборванная в цифровую тишину: прежний путь (окно 2 с) на хвосте слышит «речь» — это
+// не птичий путь и было до него. Здесь проверяем только, что птиц нет.
+assert.ok(!(await live("real-chainsaw-01.wav")).seen.includes("animal"), "a chainsaw is not a bird");
+console.log("  ✓ bark is not a bird; engine/rain/wind/quiet: no birds and no person/dog; chainsaw: no birds");
 
 console.log("\nALL YAMNET MODEL TESTS PASSED ✓");

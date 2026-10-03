@@ -16,12 +16,13 @@ import {
   classifyYamnet,
   loadYamnet,
   isYamnetReady,
+  quietYamnetVerdict,
+  resetYamnetState,
 } from "@/lib/audio/yamnet";
 import type { PublishFeatures } from "@/hooks/useReadings";
 import { bandLabel } from "@/lib/audio/features";
 import { QUIET_ASK_MS, QuietTracker } from "@/lib/audio/endpoint";
 import { OVERLOAD_CLEAR_PERCENT, OVERLOAD_WARN_PERCENT } from "@/lib/audio/overload";
-import { quietVerdict } from "@/lib/audio/aiThree";
 import type { AiVerdict } from "@/lib/audio/aiClassifier";
 import { MIC_MODE_KEY, type MicProcessing } from "@/lib/audio/micdiag";
 import { playSample, startMicrophone, type SourceHandle } from "@/lib/audio/sources";
@@ -78,8 +79,12 @@ interface SensorPanelProps {
   onEnsureDevice?: () => string | null;
 }
 
-/** Сколько держать название «Птицы» после последнего ответа: пение идёт фразами. */
-const BIRD_DISPLAY_HOLD_MS = 1500;
+/**
+ * Как часто спрашивать нейросеть, мс. Ответ приходит за 0,1–0,3 с, так что на деле частота
+ * упирается в скорость модели (спрашиваем следующий раз, как только предыдущий закончен).
+ * Чириканье короткое: чем чаще опрос, тем раньше появляется название «Птицы».
+ */
+const AI_MIN_INTERVAL_MS = 120;
 
 const buttonClass =
   "rounded-xl px-3 py-2.5 text-[13px] font-medium transition-all duration-300 ease-apple active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-40";
@@ -306,7 +311,6 @@ export function SensorPanel({
   const [aiMode, setAiMode] = useState(true);
   const aiModeRef = useRef(true);
   const quietRef = useRef(new QuietTracker());
-  const lastBirdRef = useRef<{ verdict: AiVerdict; at: number } | null>(null);
   const [aiMs, setAiMs] = useState<number | null>(null);
   useEffect(() => {
     aiModeRef.current = aiMode;
@@ -365,7 +369,7 @@ export function SensorPanel({
       if (aiRunningRef.current) return;
 
       const now = Date.now();
-      if (now - lastAiInferenceRef.current < 300) return;
+      if (now - lastAiInferenceRef.current < AI_MIN_INTERVAL_MS) return;
       lastAiInferenceRef.current = now;
 
       const linear = new Float32Array(buf.length);
@@ -383,17 +387,10 @@ export function SensorPanel({
       try {
         const startedAt = performance.now();
         // On silence the net is not asked: the sound is over and nothing may alert.
-        let verdict: AiVerdict | null =
-          quietRef.current.quietMs >= QUIET_ASK_MS ? quietVerdict() : await classifyYamnet(linear);
+        // Название «Птицы» держится в паузах между фразами внутри решателя (streamVerdict.ts).
+        const verdict: AiVerdict | null =
+          quietRef.current.quietMs >= QUIET_ASK_MS ? quietYamnetVerdict() : await classifyYamnet(linear);
         setAiMs(Math.round(performance.now() - startedAt));
-        // Птицы поют фразами с паузами: название не дёргаем на каждой паузе, держим 1,5 с.
-        if (verdict) {
-          const nowMs = Date.now();
-          if (verdict.top === "animal") lastBirdRef.current = { verdict, at: nowMs };
-          else if (verdict.top === "other" && lastBirdRef.current && nowMs - lastBirdRef.current.at < BIRD_DISPLAY_HOLD_MS) {
-            verdict = lastBirdRef.current.verdict;
-          }
-        }
         if (verdict && latestFeaturesRef.current[deviceId]) {
           publish(deviceId, source, latestFeaturesRef.current[deviceId], {
             ai: verdict,
@@ -463,6 +460,7 @@ export function SensorPanel({
       return;
     }
     quietRef.current.reset();
+    resetYamnetState();
     overloadedRef.current = false;
     setOverloadPct(null);
     try {

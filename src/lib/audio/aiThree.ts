@@ -64,33 +64,45 @@ export interface ThreeVerdict {
   label: string;
 }
 
+export interface GroupScores {
+  voice: number;
+  voiceLabel: string;
+  dog: number;
+  dogLabel: string;
+  bird: number;
+  birdLabel: string;
+  machine: number;
+}
+
+/** Самая сильная оценка AudioSet в каждой группе (до любой «защиты от техники»). */
+export function groupScores(top: ReadonlyArray<readonly [string, number]>): GroupScores {
+  const g: GroupScores = { voice: 0, voiceLabel: "", dog: 0, dogLabel: "", bird: 0, birdLabel: "", machine: 0 };
+  for (const [label, score] of top) {
+    if (MACHINE_LABELS.has(label) && score > g.machine) g.machine = score;
+    if (BIRD_LABELS.has(label) && score > g.bird) {
+      g.bird = score;
+      g.birdLabel = label;
+    }
+    if (VOICE_LABELS.has(label) && score > g.voice) {
+      g.voice = score;
+      g.voiceLabel = label;
+    }
+    if (DOG_LABELS.has(label) && score > g.dog) {
+      g.dog = score;
+      g.dogLabel = label;
+    }
+  }
+  return g;
+}
+
 /** Решение по списку [метка, оценка] от модели. */
 export function threeFromAst(
   top: ReadonlyArray<readonly [string, number]>,
   tuning: ThreeTuning = AI_THREE_TUNING,
 ): ThreeVerdict {
-  let voice = 0;
-  let voiceLabel = "";
-  let dog = 0;
-  let dogLabel = "";
-  let bird = 0;
-  let birdLabel = "";
-  let machine = 0;
-  for (const [label, score] of top) {
-    if (MACHINE_LABELS.has(label) && score > machine) machine = score;
-    if (BIRD_LABELS.has(label) && score > bird) {
-      bird = score;
-      birdLabel = label;
-    }
-    if (VOICE_LABELS.has(label) && score > voice) {
-      voice = score;
-      voiceLabel = label;
-    }
-    if (DOG_LABELS.has(label) && score > dog) {
-      dog = score;
-      dogLabel = label;
-    }
-  }
+  const g = groupScores(top);
+  let { voice, dog } = g;
+  const { bird, machine, voiceLabel, dogLabel, birdLabel } = g;
   if (tuning.machine && machine > 0) {
     if (voice * tuning.machine < machine) voice = 0;
     if (dog * tuning.machine < machine) dog = 0;

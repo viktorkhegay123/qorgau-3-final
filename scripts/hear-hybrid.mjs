@@ -4,6 +4,7 @@
  */
 import { readFileSync } from "node:fs";
 import { register } from "node:module";
+import { fileURLToPath } from "node:url";
 import * as ort from "onnxruntime-node";
 import { decodeWav, resample } from "./lib/wav.mjs";
 
@@ -15,7 +16,7 @@ const { predictHead } = await import("../src/lib/audio/head.ts");
 const root = new URL("../public/models/", import.meta.url);
 const names = JSON.parse(readFileSync(new URL("yamnet-classes.json", root), "utf8"));
 const head = JSON.parse(readFileSync(new URL("head-default.json", root), "utf8"));
-const session = await ort.InferenceSession.create(new URL("yamnet.onnx", root).pathname.replace(/^\/([A-Za-z]:)/, "$1"));
+const session = await ort.InferenceSession.create(fileURLToPath(new URL("yamnet.onnx", root)));
 
 const wav = decodeWav(readFileSync(process.argv[2]));
 const x = Float32Array.from(resample(wav.samples, wav.rate, 16000));

@@ -7,6 +7,7 @@
  */
 import { readFileSync } from "node:fs";
 import { register } from "node:module";
+import { fileURLToPath } from "node:url";
 import * as ort from "onnxruntime-node";
 import { decodeWav, resample } from "./lib/wav.mjs";
 
@@ -16,7 +17,7 @@ const { threeFromAst } = await import("../src/lib/audio/aiThree.ts");
 
 const root = new URL("../public/models/", import.meta.url);
 const names = JSON.parse(readFileSync(new URL("yamnet-classes.json", root), "utf8"));
-const session = await ort.InferenceSession.create(new URL("yamnet.onnx", root).pathname.replace(/^\/([A-Za-z]:)/, "$1"));
+const session = await ort.InferenceSession.create(fileURLToPath(new URL("yamnet.onnx", root)));
 
 async function best(samples, wanted) {
   let top = 0;

@@ -11,6 +11,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import * as ort from "onnxruntime-node";
 import { decodeWav, resample } from "./lib/wav.mjs";
+import { RATE, STRESS } from "./lib/stress.mjs";
 
 register("./lib/ts-hooks.mjs", import.meta.url);
 const { threeFromAst } = await import("../src/lib/audio/aiThree.ts");
@@ -18,7 +19,6 @@ const { topFromScores } = await import("../src/lib/audio/yamnet.ts");
 const { trainHead, predictHead, evaluateHead, splitBySession } = await import("../src/lib/audio/head.ts");
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
-const RATE = 16000;
 const args = process.argv.slice(2);
 const extraDirs = args.flatMap((a, i) => (a === "--dir" ? [args[i + 1]] : []));
 const cacheFile = args.flatMap((a, i) => (a === "--cache" ? [args[i + 1]] : []))[0] ?? null;
@@ -38,37 +38,6 @@ function collect(dir) {
   }
   return out;
 }
-function rng(seed) {
-  let s = seed >>> 0;
-  return () => ((s = (s * 1664525 + 1013904223) >>> 0) / 4294967296);
-}
-const gain = (x, db) => x.map((v) => v * Math.pow(10, db / 20));
-function lowpass(x, hz) {
-  const rc = 1 / (2 * Math.PI * hz);
-  const a = 1 / RATE / (rc + 1 / RATE);
-  const out = new Float32Array(x.length);
-  let prev = 0;
-  for (let i = 0; i < x.length; i += 1) out[i] = prev += a * (x[i] - prev);
-  return out;
-}
-function forest(n, level, seed) {
-  const r = rng(seed);
-  const out = new Float32Array(n);
-  let wind = 0;
-  for (let i = 0; i < n; i += 1) {
-    const gust = 0.5 + 0.5 * Math.sin(2 * Math.PI * 0.25 * (i / RATE) + seed);
-    wind += 0.002 * (r() * 2 - 1 - wind);
-    out[i] = ((r() * 2 - 1) * 0.55 * gust + wind * 6) * level;
-  }
-  return out;
-}
-const mix = (a, b) => a.map((v, i) => v + (b[i] ?? 0));
-const STRESS = [
-  { name: "как есть", apply: (s) => s },
-  { name: "далеко", apply: (s, i) => mix(gain(lowpass(s, 1800), -14), forest(s.length, 0.004, 7 + i)) },
-  { name: "шум леса", apply: (s, i) => mix(gain(s, -6), forest(s.length, 0.02, 21 + i)) },
-];
-
 let windows;
 if (cacheFile && existsSync(cacheFile)) {
   windows = JSON.parse(readFileSync(cacheFile, "utf8"));
