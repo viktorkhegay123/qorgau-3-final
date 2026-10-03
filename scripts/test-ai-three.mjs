@@ -157,7 +157,7 @@ console.log("  ✓ bird labels -> Birds (no alarm); speech or a dog over birdson
 
 console.log("\nTest 8: the live verdict — birds from the last frame, person/dog from the 2 s window");
 {
-  const { LiveVerdict, BIRD_TUNING } = await import("../src/lib/audio/streamVerdict.ts");
+  const { LiveVerdict, FRAME_TUNING } = await import("../src/lib/audio/streamVerdict.ts");
   /** Голова, которая всегда отвечает `label` с вероятностью `p` (остальное поровну). */
   const sure = (label, p = 0.999) => {
     const classes = ["voice", "dog", "animal", "other"];
@@ -175,8 +175,8 @@ console.log("\nTest 8: the live verdict — birds from the last frame, person/do
   assert.equal(v1.top, "animal");
   assert.equal(v1.danger, false);
   // Пауза в пении: название держится holdMs, потом гаснет.
-  assert.equal(a.quietTick(BIRD_TUNING.holdMs - 100).top, "animal", "a pause between phrases keeps Birds");
-  assert.equal(a.quietTick(BIRD_TUNING.holdMs + 100).top, "other", "and it ends after the hold");
+  assert.equal(a.quietTick(FRAME_TUNING.holdMs - 100).top, "animal", "a pause between phrases keeps Birds");
+  assert.equal(a.quietTick(FRAME_TUNING.holdMs + 100).top, "other", "and it ends after the hold");
 
   // Голова уверена в птице, а сама модель птицы не слышит (цифровая тишина): птиц нет.
   assert.equal(new LiveVerdict(sure("other"), sure("animal")).push(room, silence, 0).top, "other", "no AudioSet bird -> no Birds");
@@ -192,7 +192,7 @@ console.log("\nTest 8: the live verdict — birds from the last frame, person/do
 }
 {
   // Неуверенная «речь» (80 %) на стыке фраз не перебивает только что услышанных птиц.
-  const { LiveVerdict, BirdFrameDecider } = await import("../src/lib/audio/streamVerdict.ts");
+  const { LiveVerdict, FrameDecider } = await import("../src/lib/audio/streamVerdict.ts");
   const classes = ["voice", "dog", "animal", "other"];
   const head = (bias) => ({ classes, mean: new Array(1024).fill(0), scale: new Array(1024).fill(1), weights: new Array(4 * 1024).fill(0), bias, trainedOn: 1, trainedAt: 0 });
   // Птичья голова читает первый элемент отпечатка: 1 → птицы, 0 → шум.
@@ -200,8 +200,8 @@ console.log("\nTest 8: the live verdict — birds from the last frame, person/do
   birdHead.weights[2 * 1024] = 20;
   const birdFrame = { embedding: Float32Array.from({ length: 1024 }, (_, i) => (i === 0 ? 1 : 0)), top: [["Bird", 0.3]] };
   const plainFrame = { embedding: new Float32Array(1024), top: [["Inside, small room", 0.2]] };
-  assert.ok(new BirdFrameDecider(birdHead).push(birdFrame, 0), "the test head hears birds in birdFrame");
-  assert.equal(new BirdFrameDecider(birdHead).push(plainFrame, 0), null, "and nothing in plainFrame");
+  assert.ok(new FrameDecider(birdHead).push(birdFrame, 0), "the test head hears birds in birdFrame");
+  assert.equal(new FrameDecider(birdHead).push(plainFrame, 0), null, "and nothing in plainFrame");
   const p = 0.8;
   const unsureVoice = head([Math.log((p / (1 - p)) * 3), 0, 0, 0]);
   const live = new LiveVerdict(unsureVoice, birdHead);
@@ -210,5 +210,84 @@ console.log("\nTest 8: the live verdict — birds from the last frame, person/do
   assert.equal(live.push(null, plainFrame, 3000).top, "voice", "long after the birds the same unsure person alarms again");
 }
 console.log("  ✓ birds from the last frame, no alarm; Birds hold through a pause; no Birds without an AudioSet bird; a sure person beats birdsong, a bird whistle does not; an unsure person right after birdsong does not");
+
+console.log("\nTest 9: gunshot, chainsaw and a car are named from the last frame, with an alarm");
+{
+  const { LiveVerdict, FrameDecider } = await import("../src/lib/audio/streamVerdict.ts");
+  const classes = ["voice", "dog", "animal", "gunshot", "chainsaw", "vehicle", "other"];
+  /** Голова, которая всегда отвечает `label` с вероятностью `p`. */
+  const sure = (label, p = 0.99) => {
+    const b = Math.log((p / (1 - p)) * (classes.length - 1));
+    return { classes, mean: new Array(1024).fill(0), scale: new Array(1024).fill(1), weights: new Array(classes.length * 1024).fill(0), bias: classes.map((c) => (c === label ? b : 0)), trainedOn: 1, trainedAt: 0 };
+  };
+  const emb = new Float32Array(1024);
+  const shot = { embedding: emb, top: [["Gunshot, gunfire", 0.5], ["Explosion", 0.3]] };
+  const saw = { embedding: emb, top: [["Chainsaw", 0.6], ["Sawing", 0.3]] };
+  const car = { embedding: emb, top: [["Vehicle", 0.5], ["Engine", 0.3]] };
+  const none = { embedding: emb, top: [["Inside, small room", 0.2]] };
+
+  for (const [cls, head, frame, label] of [["gunshot", sure("gunshot"), shot, "Gunshot, gunfire"], ["chainsaw", sure("chainsaw"), saw, "Chainsaw"], ["vehicle", sure("vehicle"), car, "Vehicle"]]) {
+    const hit = new FrameDecider(head).push(frame, 0);
+    assert.ok(hit, `${cls} is named`);
+    assert.equal(hit.verdict.top, cls);
+    assert.equal(hit.verdict.danger, true, `${cls} raises an alarm`);
+    assert.equal(hit.verdict.rawTopLabel, label);
+    // Голова не очень уверена, а AudioSet ничего не слышит: класс не включается.
+    assert.equal(new FrameDecider(sure(cls, 0.85)).push(none, 0), null, `${cls}: an unsure head alone is not enough, AudioSet must hear it too`);
+  }
+  // Очень уверенная голова (>= 0.9) включает пилу и машину сама: в первых кадрах звука AudioSet ещё «не слышит».
+  assert.ok(new FrameDecider(sure("chainsaw")).push(none, 0), "a sure head names a chainsaw in the first frames");
+  assert.ok(new FrameDecider(sure("vehicle")).push(none, 0), "...and a car");
+  // Выстрел так не включается: тишина и дождь голове кажутся выстрелом чаще всего.
+  assert.equal(new FrameDecider(sure("gunshot")).push(none, 0), null, "a gunshot needs AudioSet to hear a machine");
+
+  // Через связку: прежний путь (окно 2 с) молчит или ошибается, быстрый называет класс.
+  const live = new LiveVerdict(sure("other"), sure("gunshot"));
+  assert.equal(live.push({ embedding: emb, top: [] }, shot, 0).top, "gunshot");
+  // Бензопила, которую окно 2 с неуверенно приняло за человека (70 %), — всё равно бензопила.
+  const classes4 = ["voice", "dog", "animal", "other"];
+  const oldVoice = (p) => ({ classes: classes4, mean: new Array(1024).fill(0), scale: new Array(1024).fill(1), weights: new Array(4 * 1024).fill(0), bias: [Math.log((p / (1 - p)) * 3), 0, 0, 0], trainedOn: 1, trainedAt: 0 });
+  assert.equal(new LiveVerdict(oldVoice(0.8), sure("chainsaw")).push(none, saw, 0).top, "chainsaw", "a chainsaw the window took for an unsure person");
+  // Уверенный человек (>= 90 %) при речи в кадре остаётся человеком.
+  const talk = { embedding: emb, top: [["Speech", 0.7], ["Chainsaw", 0.3]] };
+  assert.equal(new LiveVerdict(oldVoice(0.995), sure("chainsaw", 0.8)).push(none, talk, 0).top, "voice", "a sure person with speech in the frame stays a person");
+  // Пила «газует»: на миг голова молчит, класс держится секунду, потом гаснет.
+  // Одна связка: сначала пила, потом кадры, где голова молчит.
+  const blink = new LiveVerdict(sure("other"), sure("chainsaw"));
+  assert.equal(blink.push({ embedding: emb, top: [] }, saw, 0).top, "chainsaw");
+  assert.equal(blink.step(null, { label: "other", probability: 0.9, bird: 0, voice: 0, dog: 0, gun: 0, saw: 0, car: 0, machine: 0, birdLabel: "", gunLabel: "", sawLabel: "", carLabel: "" }, 800).top, "chainsaw", "a blink of 0.8 s does not drop the chainsaw");
+  assert.equal(blink.step(null, { label: "other", probability: 0.9, bird: 0, voice: 0, dog: 0, gun: 0, saw: 0, car: 0, machine: 0, birdLabel: "", gunLabel: "", sawLabel: "", carLabel: "" }, 1500).top, "other", "and after a second of silence it goes");
+  // Пила не «перескакивает» в мотор: пока слышна пила, машина включается только с уверенностью 0.85.
+  const dec = new FrameDecider(sure("chainsaw"));
+  const carFrame = (p) => ({ label: "vehicle", probability: p, bird: 0, voice: 0, dog: 0, gun: 0, saw: 0, car: 0.5, machine: 0.5, birdLabel: "", gunLabel: "", sawLabel: "", carLabel: "Vehicle" });
+  assert.equal(dec.push(saw, 0).cls, "chainsaw");
+  // Один кадр пилы ещё не «устойчиво»: на старте звука голова колеблется, машина включается как обычно.
+  assert.equal(dec.decide(carFrame(0.7), 160)?.cls, "vehicle", "a single chainsaw frame does not make the choice sticky");
+  const steady = new FrameDecider(sure("chainsaw"));
+  for (const at of [0, 160, 320]) assert.equal(steady.push(saw, at).cls, "chainsaw");
+  assert.equal(steady.decide(carFrame(0.7), 480), null, "a car at 0.7 does not replace a chainsaw heard steadily");
+  assert.equal(steady.decide(carFrame(0.9), 640)?.cls, "vehicle", "a sure car does");
+  console.log("  ✓ each machine is named only when the head and AudioSet agree (a sure head also names a chainsaw or car alone), with an alarm; it beats an unsure person, not a sure one; a chainsaw survives a blink and does not jump to a car");
+}
+
+console.log("\nTest 10: a gunshot alert is not ended by the silence right after the shot");
+{
+  const { makeReading: mk, mergeReading: merge, carryVerdict: carry } = await import("../src/lib/live/readings.ts");
+  const shotVerdict = verdictFromThree({ top: "gunshot", score: 0.8, label: "Gunshot, gunfire" }, []);
+  assert.equal(shotVerdict.danger, true);
+  const loud = frame(-20);
+  const reading = merge(undefined, mk("d", "mic", loud.f, loud.w, null, null, 5000, shotVerdict, "room"));
+  assert.equal(reading.status, "alert", "a gunshot raises the alert");
+  assert.equal(reading.top, "gunshot");
+  const silent = frame(-70).f;
+  assert.equal(carry(reading, silent, 5300, 3000).status, "alert", "3 s of quiet right after the shot: still the alert");
+  assert.equal(carry(reading, silent, 12000, 3000).status, "online", "...until its hold runs out");
+  // Для сравнения: бензопила в тишине заканчивается быстро.
+  const sawVerdict = verdictFromThree({ top: "chainsaw", score: 0.8, label: "Chainsaw" }, []);
+  const sawReading = merge(undefined, mk("d", "mic", loud.f, loud.w, null, null, 5000, sawVerdict, "room"));
+  assert.equal(sawReading.status, "alert");
+  assert.equal(carry(sawReading, silent, 5600, 3000).status, "online", "a chainsaw alert ends when the sound stops");
+  console.log("  ✓ the shot alert survives the silence after it and ends by its own hold; a chainsaw alert ends with the sound");
+}
 
 console.log("\nALL NEURAL-NET THREE-CLASS TESTS PASSED ✓");

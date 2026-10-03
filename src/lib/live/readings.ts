@@ -214,14 +214,20 @@ export interface BoardOpinion {
   danger: boolean;
 }
 
-/** The neural net's verdict reduced to person / dog / other noise. */
+/** What the laptop microphone tells apart; anything else the net says is just other noise. */
+const MIC_VERDICTS: ReadonlySet<SoundClass> = new Set(["voice", "dog", "animal", "gunshot", "chainsaw", "vehicle"]);
+
+/** The neural net's verdict reduced to the classes the laptop microphone knows. */
 function simplifyAi(ai: AiVerdict): AiVerdict {
-  if (ai.top === "voice" || ai.top === "dog" || ai.top === "animal") return ai;
+  if (MIC_VERDICTS.has(ai.top)) return ai;
   const classification = {} as Classification;
   for (const name of SOUND_CLASSES) classification[name] = 0;
-  classification.voice = ai.classification.voice;
-  classification.dog = ai.classification.dog;
-  classification.other = 100 - classification.voice - classification.dog;
+  let known = 0;
+  for (const name of MIC_VERDICTS) {
+    classification[name] = ai.classification[name];
+    known += classification[name];
+  }
+  classification.other = Math.max(0, 100 - known);
   return { ...ai, classification, top: "other", topValue: classification.other, danger: false };
 }
 
@@ -247,7 +253,7 @@ export function makeReading(
     sensitivity ?? (source === "mic" ? "room" : "balanced");
   const cfg = SENSITIVITY_CONFIGS[effectiveSensitivity];
 
-  // The laptop microphone only tells a person, a dog or other noise apart.
+  // The laptop microphone tells a person, a dog, birds, a gunshot, a chainsaw and a car apart; the rest is other noise.
   if (ai && source === "mic") ai = simplifyAi(ai);
 
   if (ai) {
@@ -366,7 +372,8 @@ export function carryVerdict(
   quietMs = 0,
 ): LiveReading | null {
   if (!previous) return null;
-  const over = quietMs >= (previous.top === "dog" ? QUIET_END_DOG_MS : QUIET_END_MS);
+  // A shot is over in 200 ms and silence follows at once: that silence must not end its alert early.
+  const over = previous.top !== "gunshot" && quietMs >= (previous.top === "dog" ? QUIET_END_DOG_MS : QUIET_END_MS);
   if (previous.status === "alert" && previous.alertUntil > at && !over) {
     return { ...previous, at };
   }

@@ -3,14 +3,37 @@ import { ClassGate, groupScores, hybridVerdict, newGates, verdictFromThree, type
 import { predictHead, type Head } from "./head";
 
 /**
- * Птицы на микрофоне ноутбука: быстро и без ложных тревог.
+ * Быстрый путь микрофона ноутбука: птицы, выстрел, бензопила и машина решаются по ПОСЛЕДНЕМУ
+ * полному кадру модели (0,975 с) при каждом опросе (~0,2 с), своей головой (head-frame.json).
  *
- * Чириканье короткое. Окно 2 с с усреднением по кадрам размазывало его: ответ приходил на
- * 0,2–0,5 с позже, а в первом кадре пения нейросеть иногда слышала «голос». Поэтому птицы
- * решаются отдельно, по ПОСЛЕДНЕМУ полному кадру модели (0,975 с), каждый опрос. Собака и
- * человек остаются на прежнем пути (окно 2 с, свои ворота): их тревоги не менялись.
+ * Зачем отдельно от окна 2 с. Окно усредняет кадры: короткий звук (чириканье 0,2 с, выстрел 0,2 с)
+ * размазывался, ответ приходил на 0,2–0,5 с позже, а в первом кадре пения нейросеть иногда слышала
+ * «голос». Собака и человек остаются на прежнем пути (окно 2 с, свои ворота): их тревоги не менялись.
  */
-export interface BirdTuning {
+export type MachineClass = "gunshot" | "chainsaw" | "vehicle";
+export type FrameClass = "animal" | MachineClass;
+
+const MACHINES: ReadonlyArray<MachineClass> = ["gunshot", "chainsaw", "vehicle"];
+
+export interface MachineTuning {
+  /** Уверенность головы, с которой класс включается / держится 2 с. */
+  enter: number;
+  keep: number;
+  /** Минимальная оценка AudioSet: без неё одной головы мало (она уверена и на почти тишине, ветре, дожде). */
+  minAudioSet: number;
+  /**
+   * Чем подтверждаем: 0 — группой самого класса (для выстрела «Gunshot, gunfire», «Machine gun»...);
+   * 1 — любой техникой AudioSet (двигатель, инструмент, машина, взрыв...): записи пилы AudioSet часто
+   * зовёт «Vehicle» или «Power tool», а не «Chainsaw».
+   */
+  evidence: 0 | 1;
+  /** Сколько мс класс держится после последнего ответа, когда голова на миг молчит (пила и мотор «газуют»). */
+  holdMs: number;
+  /** Голова настолько уверена, что подтверждение AudioSet не нужно (первые кадры звука, где модель ещё «не слышит»). Больше 1 — выключено. */
+  sureHead: number;
+}
+
+export interface FrameTuning {
   /** Уверенность головы в «птицах», с которой название включается / держится 2 с. */
   birdEnter: number;
   birdKeep: number;
@@ -20,44 +43,43 @@ export interface BirdTuning {
   birdMargin: number;
   /** Сколько мс «Птицы» держится на экране после последнего ответа «птицы». */
   holdMs: number;
-  /** Сколько кадров подряд голова должна слышать птиц, чтобы название включилось (держится — с одного). */
-  birdConfirm: number;
+  /** Уверенность (0..100) тревоги на прежнем пути, с которой она перебивает быстрый путь. */
+  threatOverBird: number;
+  /**
+   * Сколько опросов подряд прежний путь должен говорить «собака»/«человек», чтобы это стало тревогой.
+   * Один ответ от 50 % сразу поднимает тревогу (readings.ts), а в начале щебета окно 2 с иногда на
+   * один опрос принимает его за лай. `threatConfirmBirdish` — то же, когда последний кадр похож на
+   * птиц (голова не ниже `birdishHead` или AudioSet не ниже `birdMinAudioSet`).
+   */
+  threatConfirm: number;
+  threatConfirmBirdish: number;
+  birdishHead: number;
   /** Минимальная оценка AudioSet «птицы», без которой голова птиц не называет... */
   birdMinAudioSet: number;
   /** ...если только сама голова не уверена в птицах хотя бы настолько. */
   birdSureHead: number;
   /**
-   * Уверенность головы в птицах, с которой они перебивают даже уверенную тревогу прежнего пути,
-   * если в последнем кадре AudioSet слышит птицу сильнее голоса и собаки (свист птицы окно 2 с
-   * иногда принимает за человека). Больше 1 — выключено.
+   * Уверенность головы в птицах, с которой они перебивают даже уверенную тревогу прежнего пути, если
+   * в кадре AudioSet слышит птицу сильнее голоса и собаки (свист птицы окно 2 с принимает за человека).
+   * Больше 1 — выключено.
    */
   birdBeatsThreat: number;
-  /** Уверенность (0..100) тревоги на прежнем пути, с которой она перебивает птиц. */
-  threatOverBird: number;
   /**
-   * Сколько опросов подряд прежний путь должен говорить «собака»/«человек», чтобы это стало
-   * тревогой. Один ответ с уверенностью от 50 % сразу поднимает тревогу (readings.ts), а в самом
-   * начале щебета окно 2 с иногда на один опрос принимает его за лай или голос.
-   */
-  threatConfirm: number;
-  /**
-   * То же, когда последний кадр похож на птиц (птичья голова не ниже `birdishHead` или AudioSet
-   * слышит птицу не ниже `birdMinAudioSet`). В начале щебета окно 2 с иногда на один опрос
-   * говорит «человек»/«собака»; одиночный ответ сразу становится тревогой и держится на экране
-   * 0,7–1,5 с (readings.ts), закрывая птиц. Настоящий лай и голос на птиц не похожи и
-   * подтверждения не ждут.
-   */
-  threatConfirmBirdish: number;
-  birdishHead: number;
-  /**
-   * Как часто, мс, решать на прежнем пути (собака/человек). Модель теперь спрашивают чаще ради
-   * птиц, но ворота и пороги собаки и человека подобраны под прежний ритм (раз в ~0,3 с): чаще —
-   * и их ответ начинает мигать. Поэтому прежний путь решает в своём ритме, а птицы — каждый опрос.
+   * Как часто, мс, решать на прежнем пути. Модель спрашивают чаще ради быстрого пути, но ворота и
+   * пороги собаки и человека подобраны под ритм ~0,3 с: чаще — и их ответ начинает мигать.
    */
   oldEveryMs: number;
+  /** Выстрел, бензопила, машина. */
+  machines: Record<MachineClass, MachineTuning>;
+  /** Уверенность головы в машине, с которой она перебивает уверенную тревогу прежнего пути. */
+  machineBeatsThreat: number;
+  /** Пока слышна одна техника (последние 2 с), другая включается только с такой уверенностью: пила не «перескакивает» в мотор и обратно. */
+  switchEnter: number;
+  /** ...но «слышна» — это не меньше стольких подтверждений за 2 с: один первый кадр (на старте звука голова колеблется) липкости не создаёт. */
+  stickyHits: number;
 }
 
-export const BIRD_TUNING: BirdTuning = {
+export const FRAME_TUNING: FrameTuning = {
   birdEnter: 0.5,
   birdKeep: 0.35,
   birdOverride: 0.6,
@@ -67,11 +89,23 @@ export const BIRD_TUNING: BirdTuning = {
   threatConfirm: 1,
   threatConfirmBirdish: 1,
   birdishHead: 0.5,
-  oldEveryMs: 300,
-  birdConfirm: 1,
   birdMinAudioSet: 0.05,
   birdSureHead: 1.01,
   birdBeatsThreat: 0.9,
+  oldEveryMs: 300,
+  machines: {
+    // Выстрел: короткий, поэтому подтверждаем любой техникой AudioSet (находит 97 % вместо 95 % и держится
+    // 88 % вместо 73 %), а порог головы выше (фейерверки, хлопки и гроза похожи). Тревогу держит readings.ts (4 с).
+    gunshot: { enter: 0.8, keep: 0.4, minAudioSet: 0.15, evidence: 1, holdMs: 0, sureHead: 1.01 },
+    // Бензопила: AudioSet часто зовёт её «Vehicle»/«Power tool», а не «Chainsaw», поэтому подтверждение — любая
+    // техника; голова не ниже 0.9 включает класс и без подтверждения (первые кадры звука); пила «газует» —
+    // класс держится секунду.
+    chainsaw: { enter: 0.6, keep: 0.4, minAudioSet: 0.05, evidence: 1, holdMs: 1000, sureHead: 0.9 },
+    vehicle: { enter: 0.6, keep: 0.4, minAudioSet: 0.05, evidence: 1, holdMs: 1000, sureHead: 0.9 },
+  },
+  machineBeatsThreat: 0.9,
+  switchEnter: 0.85,
+  stickyHits: 3,
 };
 
 export interface ModelOutput {
@@ -89,7 +123,7 @@ const isThreat = (top: string) => top === "dog" || top === "voice";
 export class BirdHold {
   private last: { verdict: AiVerdict; at: number } | null = null;
 
-  constructor(private readonly holdMs: number = BIRD_TUNING.holdMs) {}
+  constructor(private readonly holdMs: number = FRAME_TUNING.holdMs) {}
 
   reset(): void {
     this.last = null;
@@ -103,103 +137,154 @@ export class BirdHold {
   }
 }
 
-/** Что известно о последнем кадре для решения про птиц: ответ птичьей головы и группы AudioSet. */
-export interface BirdEvidence {
+/** Что известно о последнем кадре: ответ головы по кадру и группы AudioSet. */
+export interface FrameEvidence {
   label: string;
   probability: number;
   bird: number;
   voice: number;
   dog: number;
+  gun: number;
+  saw: number;
+  car: number;
+  /** Любая техника AudioSet (двигатель, инструмент, машина, оружие, взрыв). */
+  machine: number;
   birdLabel: string;
+  gunLabel: string;
+  sawLabel: string;
+  carLabel: string;
 }
 
-export function birdEvidence(head: Head, frame: ModelOutput): BirdEvidence {
+export function frameEvidence(head: Head, frame: ModelOutput): FrameEvidence {
   const r = predictHead(head, frame.embedding);
   const g = groupScores(frame.top);
-  return { label: r.label, probability: r.probability, bird: g.bird, voice: g.voice, dog: g.dog, birdLabel: g.birdLabel };
+  return {
+    label: r.label,
+    probability: r.probability,
+    bird: g.bird,
+    voice: g.voice,
+    dog: g.dog,
+    gun: g.gun,
+    saw: g.saw,
+    car: g.car,
+    machine: g.machine,
+    birdLabel: g.birdLabel,
+    gunLabel: g.gunLabel,
+    sawLabel: g.sawLabel,
+    carLabel: g.carLabel,
+  };
 }
 
 const quietVerdictNow = (): AiVerdict => verdictFromThree({ top: "other", score: 0, label: "" }, []);
 
-/** «Птицы ли это» по одному кадру модели; помнит, подтверждали ли их только что. */
-export class BirdFrameDecider {
-  private readonly gate: ClassGate;
-  private streak = 0;
-  /** Последний ответ «птицы» был сильным: голова уверена, и AudioSet слышит птицу сильнее голоса и собаки. */
-  strong = false;
+export interface FrameHit {
+  cls: FrameClass;
+  verdict: AiVerdict;
+  /** Голова уверена, и AudioSet слышит этот класс сильнее голоса и собаки: перебивает и уверенную тревогу прежнего пути. */
+  strong: boolean;
+}
+
+/** «Что это по одному кадру»: птицы или одна из машин; помнит, подтверждали ли класс только что. */
+export class FrameDecider {
+  private readonly gates: Record<FrameClass, ClassGate>;
+  private recent: { cls: MachineClass; at: number }[] = [];
 
   constructor(
     private readonly head: Head,
-    private readonly tuning: BirdTuning = BIRD_TUNING,
+    private readonly tuning: FrameTuning = FRAME_TUNING,
   ) {
-    this.gate = new ClassGate(tuning.birdEnter, tuning.birdKeep, 2000);
+    const m = tuning.machines;
+    this.gates = {
+      animal: new ClassGate(tuning.birdEnter, tuning.birdKeep, 2000),
+      gunshot: new ClassGate(m.gunshot.enter, m.gunshot.keep, 2000),
+      chainsaw: new ClassGate(m.chainsaw.enter, m.chainsaw.keep, 2000),
+      vehicle: new ClassGate(m.vehicle.enter, m.vehicle.keep, 2000),
+    };
   }
 
   reset(): void {
-    this.gate.reset();
-    this.streak = 0;
-    this.strong = false;
+    for (const gate of Object.values(this.gates)) gate.reset();
+    this.recent = [];
   }
 
-  /** Вердикт «Птицы» или null, если по этому кадру птиц нет. */
-  push(frame: ModelOutput, now: number): AiVerdict | null {
-    return this.decide(birdEvidence(this.head, frame), now);
+  push(frame: ModelOutput, now: number): FrameHit | null {
+    return this.decide(frameEvidence(this.head, frame), now);
   }
 
-  decide(e: BirdEvidence, now: number): AiVerdict | null {
+  decide(e: FrameEvidence, now: number): FrameHit | null {
     const t = this.tuning;
-    const keeping = this.gate.minimum(now) < t.birdEnter;
-    const agrees = e.bird >= t.birdMinAudioSet || e.probability >= t.birdSureHead;
+    const machine = MACHINES.find((c) => c === e.label);
+    if (machine) {
+      const m = t.machines[machine];
+      const own = machine === "gunshot" ? e.gun : machine === "chainsaw" ? e.saw : e.car;
+      const evidence = m.evidence === 1 ? Math.max(own, e.machine) : own;
+      let need = this.gates[machine].minimum(now);
+      // Устойчиво слышна другая техника: переключиться на эту можно только с большей уверенностью.
+      this.recent = this.recent.filter((h) => now - h.at < 2000);
+      if (this.recent.filter((h) => h.cls !== machine).length >= t.stickyHits) need = Math.max(need, t.switchEnter);
+      if (e.probability < need || (evidence < m.minAudioSet && e.probability < m.sureHead)) return null;
+      this.gates[machine].confirm(now);
+      this.recent.push({ cls: machine, at: now });
+      const label = (machine === "gunshot" ? e.gunLabel : machine === "chainsaw" ? e.sawLabel : e.carLabel) || machine;
+      return {
+        cls: machine,
+        verdict: verdictFromThree({ top: machine, score: e.probability, label }, []),
+        strong: e.probability >= t.machineBeatsThreat && evidence > Math.max(e.voice, e.dog),
+      };
+    }
+
     let bird = false;
-    if (e.label === "animal" && e.probability >= this.gate.minimum(now) && agrees) bird = true;
+    const agrees = e.bird >= t.birdMinAudioSet || e.probability >= t.birdSureHead;
+    if (e.label === "animal" && e.probability >= this.gates.animal.minimum(now) && agrees) bird = true;
     // Голова приняла птицу за собаку/человека, а AudioSet слышит птицу явно сильнее: верим AudioSet.
     else if (isThreat(e.label) && e.bird >= t.birdOverride && e.bird >= (e.label === "dog" ? e.dog : e.voice) * t.birdMargin) bird = true;
-    this.streak = bird ? this.streak + 1 : 0;
-    this.strong = false;
-    // Включаемся после `birdConfirm` кадров подряд; уже названные птицы держатся с одного.
-    if (!bird || (!keeping && this.streak < t.birdConfirm)) return null;
-    this.gate.confirm(now);
-    // Насколько кадр «за птицу» против тревоги: нужен связке, чтобы решить спор с прежним путём.
-    this.strong = e.label === "animal" && e.probability >= t.birdBeatsThreat && e.bird > Math.max(e.voice, e.dog);
+    if (!bird) return null;
+    this.gates.animal.confirm(now);
     const score = e.label === "animal" ? e.probability : e.bird;
-    return verdictFromThree({ top: "animal", score, label: e.birdLabel || "Bird" }, []);
+    return {
+      cls: "animal",
+      verdict: verdictFromThree({ top: "animal", score, label: e.birdLabel || "Bird" }, []),
+      strong: e.label === "animal" && e.probability >= t.birdBeatsThreat && e.bird > Math.max(e.voice, e.dog),
+    };
   }
 }
 
 /**
- * Итоговый ответ микрофона со встроенной головой: прежний путь (окно 2 с, собака/человек/шум)
- * плюс быстрый путь для птиц. Птицы побеждают, если прежний путь не уверен в тревоге; уверенная
- * тревога (собака/человек не ниже `threatOverBird` %) побеждает птиц. Название «Птицы» держится
- * `holdMs` после последнего ответа «птицы»: пение идёт фразами с паузами. Пока птицы слышны или
- * только что были слышны, неуверенная тревога (ниже `threatOverBird` %) их не перебивает.
+ * Итоговый ответ микрофона со встроенными головами: прежний путь (окно 2 с: собака, человек, шум) плюс
+ * быстрый путь (последний кадр: птицы, выстрел, бензопила, машина). Быстрый путь побеждает, если прежний
+ * не уверен в тревоге; уверенная тревога (собака/человек не ниже `threatOverBird` %) побеждает его, если
+ * кадр не «сильный». Пока быстрый путь слышит свой класс или только что слышал, неуверенная тревога
+ * прежнего пути его не перебивает. «Птицы» держатся `holdMs` после последнего ответа: пение идёт фразами.
  * Тревога с прежнего пути показывается, когда повторилась `threatConfirm` опросов подряд.
  */
 export class LiveVerdict {
   private readonly gates: Gates = newGates();
-  private readonly birds: BirdFrameDecider;
+  private readonly frame: FrameDecider;
   private readonly hold: BirdHold;
   private lastOld: AiVerdict | null = null;
-  private lastBirdAt = Number.NEGATIVE_INFINITY;
+  private lastFrameAt = Number.NEGATIVE_INFINITY;
   private lastOldAt = Number.NEGATIVE_INFINITY;
+  private heldMachine: { verdict: AiVerdict; at: number; cls: MachineClass } | null = null;
   private run: { top: string | null; count: number } = { top: null, count: 0 };
 
   constructor(
     private readonly oldHead: Head,
-    private readonly birdHead: Head,
-    private readonly tuning: BirdTuning = BIRD_TUNING,
+    private readonly frameHead: Head,
+    private readonly tuning: FrameTuning = FRAME_TUNING,
   ) {
-    this.birds = new BirdFrameDecider(birdHead, tuning);
+    this.frame = new FrameDecider(frameHead, tuning);
     this.hold = new BirdHold(tuning.holdMs);
   }
 
   reset(): void {
     this.gates.dog.reset();
     this.gates.animal.reset();
-    this.birds.reset();
+    this.frame.reset();
     this.hold.reset();
     this.lastOld = null;
-    this.lastBirdAt = Number.NEGATIVE_INFINITY;
+    this.lastFrameAt = Number.NEGATIVE_INFINITY;
     this.lastOldAt = Number.NEGATIVE_INFINITY;
+    this.heldMachine = null;
     this.run = { top: null, count: 0 };
   }
 
@@ -213,14 +298,14 @@ export class LiveVerdict {
       old = hybridVerdict(this.oldHead, window, this.gates, now);
       this.lastOldAt = now;
     }
-    return this.step(old, birdEvidence(this.birdHead, frame), now);
+    return this.step(old, frameEvidence(this.frameHead, frame), now);
   }
 
   /**
    * То же решение по готовым ответам: `old` — прежний путь (null — нового нет), `e` — последний кадр.
    * Отдельно от модели, чтобы проверка могла переиграть его по сохранённым ответам.
    */
-  step(old: AiVerdict | null, e: BirdEvidence, now: number): AiVerdict {
+  step(old: AiVerdict | null, e: FrameEvidence, now: number): AiVerdict {
     const t = this.tuning;
     if (old) {
       this.lastOld = old;
@@ -232,17 +317,24 @@ export class LiveVerdict {
     const confirmed = last !== null && isThreat(last.top) && this.run.count >= (birdish ? t.threatConfirmBirdish : t.threatConfirm);
     const o = last && last.top !== "animal" && (!isThreat(last.top) || confirmed) ? last : quietVerdictNow();
 
-    const bird = this.birds.decide(e, now);
-    // Неуверенная тревога (ниже `threatOverBird` %) не перебивает птиц, которых слышно сейчас или
-    // только что: на стыке фраз окно 2 с иногда принимает щебет за речь.
-    const birdsRecent = bird !== null || now - this.lastBirdAt < t.holdMs;
-    const sureThreat = isThreat(o.top) && o.topValue >= t.threatOverBird && !(bird && this.birds.strong);
+    const hit = this.frame.decide(e, now);
+    // Неуверенная тревога (ниже `threatOverBird` %) не перебивает того, что слышно сейчас или только что:
+    // на стыке фраз окно 2 с иногда принимает щебет за речь.
+    const recent = hit !== null || now - this.lastFrameAt < t.holdMs;
+    const sureThreat = isThreat(o.top) && o.topValue >= t.threatOverBird && !(hit && hit.strong);
     let v = o;
-    if (bird && !sureThreat) v = bird;
-    else if (isThreat(o.top) && !sureThreat && birdsRecent) v = quietVerdictNow();
-    if (v.top === "animal") this.lastBirdAt = now;
+    if (hit && !sureThreat) v = hit.verdict;
+    else if (isThreat(o.top) && !sureThreat && recent) v = quietVerdictNow();
+    if (hit && v === hit.verdict) {
+      this.lastFrameAt = now;
+      if (hit.cls !== "animal") this.heldMachine = { verdict: hit.verdict, at: now, cls: hit.cls };
+    }
+    // Пила и мотор «газуют»: на миг голова может промолчать, а звук продолжается. Класс держится `holdMs`.
+    const held = this.heldMachine;
+    if (v.top === "other" && held && now - held.at < t.machines[held.cls].holdMs) v = held.verdict;
 
-    return this.hold.apply(v, now);
+    // Удержание — только для птиц: машины и выстрел держит сайт сам (readings.ts).
+    return v.top === "animal" || v.top === "other" ? this.hold.apply(v, now) : v;
   }
 
   /** Тишина: звук кончился, но название «Птицы» ещё держится, а тревоги не поднимаются. */

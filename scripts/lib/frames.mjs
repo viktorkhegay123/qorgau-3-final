@@ -3,6 +3,8 @@
  */
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { labelOfPath } from "./labels.mjs";
 
 export const EMB = 1024;
 export const SCORES = 521;
@@ -20,7 +22,10 @@ export function loadFrames(dir, prefix) {
     if (!prefixes.some((p) => f.startsWith(p)) || !f.endsWith(".json")) continue;
     const stem = path.join(dir, f.slice(0, -5));
     if (!existsSync(`${stem}.emb.bin`)) continue;
-    meta.push(...JSON.parse(readFileSync(stem + ".json", "utf8")));
+    const rows = JSON.parse(readFileSync(stem + ".json", "utf8"));
+    // Метку берём по правилам labels.mjs СЕЙЧАС, а не из кэша: правила растут (выстрел, пила, машина), кадры — нет.
+    for (const m of rows) if ("label" in m) m.label = labelOfPath(m.session);
+    meta.push(...rows);
     const e = readFileSync(`${stem}.emb.bin`);
     const s = readFileSync(`${stem}.scr.bin`);
     embParts.push(new Float32Array(e.buffer, e.byteOffset, e.byteLength / 4));
@@ -44,19 +49,39 @@ export function topOf(cache, i, names, keep = 25) {
 
 export const embeddingOf = (cache, i) => cache.emb.subarray(i * EMB, (i + 1) * EMB);
 
-/** Подборка ESC-50: первая цифра имени файла; для остальных (свои демо-звуки) — null. */
+let us8kFolds = null;
+/** UrbanSound8K: подборки 1–10 из INDEX.json скачивалки сводим к пяти (пары подборок остаются «чужими» по источнику). */
+function us8kFold(name) {
+  if (!us8kFolds) {
+    us8kFolds = new Map();
+    const file = path.join(path.dirname(fileURLToPath(import.meta.url)), "../../corpus-ext/us8k/INDEX.json");
+    if (existsSync(file)) {
+      for (const rows of Object.values(JSON.parse(readFileSync(file, "utf8")))) for (const r of rows) us8kFolds.set(r.name, ((r.fold - 1) % 5) + 1);
+    }
+  }
+  return us8kFolds.get(name) ?? null;
+}
+
+/** Подборка для перекрёстной проверки: ESC-50 — первая цифра имени, UrbanSound8K — из индекса; остальное (свои записи) — null. */
 export function foldOfSession(session) {
   const name = path.basename(session.split("|")[0]);
   const m = /^(\d)-\d+-[A-Z]-\d+\.wav$/.exec(name);
-  return m ? Number(m[1]) : null;
+  if (m) return Number(m[1]);
+  // FSD50K (fsd-<id>.wav): подборка по номеру записи на Freesound (один клип — одна подборка).
+  const fsd = /^fsd-(\d+)\.wav$/.exec(name);
+  if (fsd) return (Number(fsd[1]) % 5) + 1;
+  return /^\d+-\d-\d-\d+\.wav$/.test(name) ? us8kFold(name) : null;
 }
+
+/** Потоки старой сборки, где бензопила и двигатель были «посторонним шумом»: теперь их полные наборы в `machines`. */
+export const STALE_KINDS = new Set(["neg-chainsaw", "neg-vehicle-engine"]);
 
 /** Как на сайте: тишину нейросеть не спрашивают. */
 export const isQuiet = (m) => m.peak < 0.008 || m.rms < -46;
 
 /** Какой класс ждём в потоке по его виду (для обучения и проверки). */
 export const targetOfKind = (kind) =>
-  kind.startsWith("voice") ? "voice" : kind === "dog" ? "dog" : kind.startsWith("neg-") ? "other" : "animal";
+  kind.startsWith("voice") ? "voice" : kind === "dog" ? "dog" : ["gunshot", "chainsaw", "vehicle"].includes(kind) ? kind : kind.startsWith("neg-") ? "other" : "animal";
 
 /**
  * Обучающие отсчёты из потоков «шум → звук → шум»: кадры, где звука уже не меньше `minOverlapS`,
@@ -68,7 +93,7 @@ export function streamSamples(streams, foldOut, { minOverlapS = 0.2, stride = 2 
   const seen = new Map();
   for (let i = 0; i < streams.count; i += 1) {
     const m = streams.meta[i];
-    if (m.win !== 0.975 || isQuiet(m)) continue;
+    if (m.win !== 0.975 || isQuiet(m) || STALE_KINDS.has(m.kind)) continue;
     if (foldOut !== null && m.fold === foldOut) continue;
     const start = m.tEnd - PATCH_S;
     const overlap = Math.min(m.tEnd, m.end) - Math.max(start, m.onset);

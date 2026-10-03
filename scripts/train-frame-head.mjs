@@ -1,15 +1,16 @@
 /**
- * Обучает «птичью голову» (последний полный кадр YAMNet → человек / собака / птицы / шум)
- * и кладёт её в public/models/head-birds.json. Её ответ по кадру решает, птицы ли это
- * (src/lib/audio/streamVerdict.ts). Учится на тех же данных и теми же настройками, что
+ * Обучает «голову по кадру» (последний полный кадр YAMNet → человек / собака / птицы / выстрел /
+ * бензопила / машина / шум) и кладёт её в public/models/head-frame.json. Её ответ по кадру решает,
+ * птицы ли это или одна из машин (src/lib/audio/streamVerdict.ts). Учится на тех же данных и теми же настройками, что
  * проверяла перекрёстная проверка в scripts/eval-bird-stream.mjs: кадры записей ESC-50 на
- * частой сетке + кадры «шум → звук → шум», чтобы голова знала самое начало звука.
+ * частой сетке + UrbanSound8K (выстрелы, двигатели) + кадры «шум → звук → шум», чтобы голова знала
+ * самое начало звука.
  *
- *   node scripts/build-frame-cache.mjs   (4 куска: --shard i/4)
- *   node scripts/build-bird-streams.mjs  (--set birds, --set threats, --set others; по 2–4 куска)
- *   node scripts/train-bird-head.mjs [--epochs 60] [--l2 0.001]
+ *   node scripts/build-frame-cache.mjs   (4 куска: --shard i/4; новые папки: --dirs corpus-ext/us8k --tag 2)
+ *   node scripts/build-bird-streams.mjs  (--set birds|threats|others|machines; по 2–4 куска)
+ *   node scripts/train-frame-head.mjs [--epochs 60] [--l2 0.001]
  *
- * Данные ESC-50: CC BY-NC 3.0, в git не попадают; в git лежит только сама голова (≈44 КБ).
+ * Данные ESC-50 и UrbanSound8K: CC BY-NC 3.0, в git не попадают; в git лежит только сама голова (≈60 КБ).
  */
 import { writeFileSync } from "node:fs";
 import { register } from "node:module";
@@ -27,8 +28,8 @@ const flag = (name, dflt) => Number(args.flatMap((a, i) => (a === name ? [args[i
 const epochs = flag("--epochs", 60);
 const l2 = flag("--l2", 0.001);
 
-const frames = loadFrames(path.join(ROOT, "corpus-cache"), "frames-");
-const streams = loadFrames(path.join(ROOT, "corpus-cache"), ["streams-", "threats-", "others-"]);
+const frames = loadFrames(path.join(ROOT, "corpus-cache"), ["frames"]);
+const streams = loadFrames(path.join(ROOT, "corpus-cache"), ["streams-", "threats-", "others-", "machines-"]);
 for (const m of frames.meta) m.fold = foldOfSession(m.session);
 for (const m of streams.meta) m.fold = foldOfSession(m.session);
 
@@ -52,6 +53,6 @@ const out = {
   trainedAt: Date.now(),
   source: "YAMNet last-frame fingerprints of ESC-50 (CC BY-NC 3.0) birds / dog / human sounds / hard negatives, plus noise-to-sound streams (sound onsets)",
 };
-const target = path.join(ROOT, "public", "models", "head-birds.json");
+const target = path.join(ROOT, "public", "models", "head-frame.json");
 writeFileSync(target, JSON.stringify(out));
 console.log(`записано ${target} (${(JSON.stringify(out).length / 1024).toFixed(0)} КБ)`);

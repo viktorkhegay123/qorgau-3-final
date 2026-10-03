@@ -4,12 +4,12 @@
  * (три сдвига) и кладём в corpus-cache/streams-N.* — решение по ним принимает
  * scripts/eval-bird-stream.mjs, модель заново гонять не нужно.
  *
- *   node scripts/build-bird-streams.mjs [--shard 0/4] [--set birds|threats|others] [--per 12]
+ *   node scripts/build-bird-streams.mjs [--shard 0/4] [--set birds|threats|others|machines|fsd] [--per 12]
  *
  * birds — птицы (corpus-bird); threats — собаки и голос (corpus-dog/dog, corpus/voice-*): по ним
  * проверяем, что правки для птиц не замедлили и не испортили настоящие тревоги; others — посторонние
  * звуки (техника, погода, другие животные): у них не должно быть ни «птиц», ни тревоги, в том числе
- * в самом начале звука, после тишины.
+ * в самом начале звука, после тишины; machines — выстрелы (UrbanSound8K gun_shot), бензопила и двигатели.
  *
  * Начало птицы находится по энергии записи (первый шаг 50 мс, громче порога), конец — по
  * последнему. Это и есть «правда» для задержки: птица запела в onset.
@@ -28,6 +28,17 @@ const [shardIndex, shardCount] = arg("--shard", "0/1").split("/").map(Number);
 const set = arg("--set", "birds");
 const SETS = {
   birds: ["chirping_birds", "crow", "hen", "rooster"].map((k) => ({ kind: k, dir: `corpus-bird/bird-${k}` })),
+  // FSD50K: выстрелы и техника других видов (мотоциклы, грузовики); подборка — по номеру записи.
+  fsd: [
+    { kind: "gunshot", dir: "corpus-ext/fsd50k/gunshot" },
+    { kind: "vehicle", dir: "corpus-ext/fsd50k/vehicle", limit: 260 },
+  ],
+  machines: [
+    { kind: "gunshot", dir: "corpus-ext/us8k/gun_shot", limit: 220 },
+    { kind: "chainsaw", dir: "corpus/chainsaw" },
+    { kind: "vehicle", dir: "corpus/vehicle-engine" },
+    { kind: "vehicle", dir: "corpus-ext/us8k/engine_idling", limit: 100 },
+  ],
   threats: [
     { kind: "dog", dir: "corpus-dog/dog" },
     { kind: "voice-laughing", dir: "corpus/voice-laughing" },
@@ -37,7 +48,8 @@ const SETS = {
 };
 /** Посторонние звуки: по `--per` записей из каждой папки. */
 const OTHER_DIRS = [
-  "corpus/chainsaw", "corpus/vehicle-engine", "corpus/gunshot-fireworks", "corpus/nature-rain", "corpus/nature-wind",
+  "corpus-ext/us8k/drilling", "corpus-ext/us8k/jackhammer", "corpus-ext/us8k/car_horn",
+  "corpus/gunshot-fireworks", "corpus/nature-rain", "corpus/nature-wind",
   "corpus/nature-thunder", "corpus/nature-drops", "corpus/nature-water", "corpus/nature-waves", "corpus/nature-fire",
   "corpus/animal-crickets", "corpus/animal-insects", "corpus/animal-frog",
   "corpus-dog/neg-car_horn", "corpus-dog/neg-cat", "corpus-dog/neg-clapping", "corpus-dog/neg-cow", "corpus-dog/neg-door_wood_knock",

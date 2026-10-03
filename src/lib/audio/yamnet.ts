@@ -49,8 +49,8 @@ interface Loaded {
   names: string[];
   /** Голова по умолчанию (человек / собака / шум); null, если не загрузилась. */
   defaultHead: Head | null;
-  /** Голова по последнему кадру для птиц (head-birds.json); null, если не загрузилась. */
-  birdHead: Head | null;
+  /** Голова по последнему кадру: птицы, выстрел, бензопила, машина (head-frame.json); null, если не загрузилась. */
+  frameHead: Head | null;
 }
 
 let loaded: Loaded | null = null;
@@ -104,16 +104,16 @@ export function loadYamnet(onProgress?: (percent: number) => void): Promise<Load
         fetch(withBasePath(`/models/${file}`))
           .then((r) => (r.ok ? (r.json() as Promise<Head>) : null))
           .catch(() => null);
-      const [model, names, defaultHead, birdHead] = await Promise.all([
+      const [model, names, defaultHead, frameHead] = await Promise.all([
         download(withBasePath("/models/yamnet.onnx"), onProgress),
         fetch(withBasePath("/models/yamnet-classes.json")).then((r) => r.json() as Promise<string[]>),
         // Не обязательны: без них работают готовые пороги.
         optionalHead("head-default.json"),
-        optionalHead("head-birds.json"),
+        optionalHead("head-frame.json"),
       ]);
       const session = await ort.InferenceSession.create(model, { executionProviders: ["wasm"] });
-      loaded = { session, ort, names, defaultHead, birdHead } as unknown as Loaded;
-      live = defaultHead && birdHead ? new LiveVerdict(defaultHead, birdHead) : null;
+      loaded = { session, ort, names, defaultHead, frameHead } as unknown as Loaded;
+      live = defaultHead && frameHead ? new LiveVerdict(defaultHead, frameHead) : null;
       loadError = null;
       return loaded;
     } catch (err) {

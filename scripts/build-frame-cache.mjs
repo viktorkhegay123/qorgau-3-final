@@ -4,7 +4,8 @@
  * кадр из длинной записи и из короткого окна совпадают бит в бит), поэтому по сетке
  * кадров можно честно смоделировать любое окно и любой шаг опроса, не гоняя модель заново.
  *
- *   node scripts/build-frame-cache.mjs [--shard 0/4] [--out corpus-cache]
+ *   node scripts/build-frame-cache.mjs [--shard 0/4] [--out corpus-cache] [--dirs corpus-ext/us8k --tag 2]
+ *   --dirs / --tag: досчитать только новые папки в frames<tag>-N (loadFrames читает frames-* и frames2-*)
  *
  * Птицы и собаки считаются на сетке 0,16 с (три сдвига), остальные звуки на сетке 0,48 с.
  * Берутся записи из corpus/, corpus-bird/, corpus-dog/ и public/audio; одна и та же запись
@@ -44,7 +45,9 @@ function collect(dir) {
 
 const seen = new Set();
 const files = [];
-for (const dir of ["corpus-bird", "corpus-dog", "corpus", "public/audio"]) {
+const DIRS = arg("--dirs", "corpus-bird,corpus-dog,corpus,public/audio").split(",");
+const TAG = arg("--tag", "");
+for (const dir of DIRS) {
   for (const f of collect(path.join(ROOT, dir))) {
     const key = /^\d-\d+-[A-Z]-\d+\.wav$/.test(path.basename(f)) ? path.basename(f) : f;
     if (seen.has(key)) continue;
@@ -63,7 +66,7 @@ const scr = [];
 let nFrames = 0;
 for (const [n, file] of mine.entries()) {
   const label = labelOfPath(file);
-  const fine = label === "animal" || label === "dog" || /voice/.test(label);
+  const fine = ["animal", "dog", "voice", "gunshot"].includes(label);
   const wav = decodeWav(readFileSync(file));
   const audio = resample(wav.samples, wav.rate, RATE);
   const rel = path.relative(ROOT, file);
@@ -100,7 +103,7 @@ const embAll = new Float32Array(nFrames * 1024);
 emb.forEach((e, i) => embAll.set(e, i * 1024));
 const scrAll = new Uint16Array(nFrames * 521);
 scr.forEach((e, i) => scrAll.set(e, i * 521));
-const stem = path.join(OUT, `frames-${shardIndex}`);
+const stem = path.join(OUT, `frames${TAG}-${shardIndex}`);
 writeFileSync(`${stem}.json`, JSON.stringify(index));
 writeFileSync(`${stem}.emb.bin`, Buffer.from(embAll.buffer));
 writeFileSync(`${stem}.scr.bin`, Buffer.from(scrAll.buffer));

@@ -48,6 +48,19 @@ const BIRD_LABELS = new Set([
   "Turkey", "Gobble", "Bird flight, flapping wings",
 ]);
 
+/** Выстрелы: оружие, не фейерверк (его метка «Fireworks» сюда не входит). */
+const GUN_LABELS = new Set(["Gunshot, gunfire", "Machine gun", "Artillery fire", "Cap gun"]);
+
+/** Бензопила и ручной электро-/бензоинструмент, которым её принимает модель. */
+const SAW_LABELS = new Set(["Chainsaw", "Sawing", "Power tool"]);
+
+/** Машины: дорога, двигатели, холостой ход, проезд. Сирены и гудки сюда не входят. */
+const CAR_LABELS = new Set([
+  "Vehicle", "Motor vehicle (road)", "Car", "Car passing by", "Truck", "Bus", "Motorcycle", "Race car, auto racing",
+  "Engine", "Light engine (high frequency)", "Medium engine (mid frequency)", "Heavy engine (low frequency)",
+  "Idling", "Accelerating, revving, vroom", "Engine starting", "Traffic noise, roadway noise",
+]);
+
 /** Звуки техники: ими модель любит «объяснять» то, что на самом деле не голос. */
 const MACHINE_LABELS = new Set([
   "Chainsaw", "Sawing", "Power tool", "Drill", "Engine", "Light engine (high frequency)",
@@ -57,7 +70,7 @@ const MACHINE_LABELS = new Set([
 ]);
 
 export interface ThreeVerdict {
-  top: "voice" | "dog" | "animal" | "other";
+  top: "voice" | "dog" | "animal" | "gunshot" | "chainsaw" | "vehicle" | "other";
   /** Оценка победившей метки, 0..1. */
   score: number;
   /** Самая сильная метка нужной группы — для объяснения на экране. */
@@ -72,11 +85,21 @@ export interface GroupScores {
   bird: number;
   birdLabel: string;
   machine: number;
+  /** Выстрел, бензопила, машина: самая сильная оценка группы и её метка. */
+  gun: number;
+  gunLabel: string;
+  saw: number;
+  sawLabel: string;
+  car: number;
+  carLabel: string;
 }
 
 /** Самая сильная оценка AudioSet в каждой группе (до любой «защиты от техники»). */
 export function groupScores(top: ReadonlyArray<readonly [string, number]>): GroupScores {
-  const g: GroupScores = { voice: 0, voiceLabel: "", dog: 0, dogLabel: "", bird: 0, birdLabel: "", machine: 0 };
+  const g: GroupScores = {
+    voice: 0, voiceLabel: "", dog: 0, dogLabel: "", bird: 0, birdLabel: "", machine: 0,
+    gun: 0, gunLabel: "", saw: 0, sawLabel: "", car: 0, carLabel: "",
+  };
   for (const [label, score] of top) {
     if (MACHINE_LABELS.has(label) && score > g.machine) g.machine = score;
     if (BIRD_LABELS.has(label) && score > g.bird) {
@@ -90,6 +113,18 @@ export function groupScores(top: ReadonlyArray<readonly [string, number]>): Grou
     if (DOG_LABELS.has(label) && score > g.dog) {
       g.dog = score;
       g.dogLabel = label;
+    }
+    if (GUN_LABELS.has(label) && score > g.gun) {
+      g.gun = score;
+      g.gunLabel = label;
+    }
+    if (SAW_LABELS.has(label) && score > g.saw) {
+      g.saw = score;
+      g.sawLabel = label;
+    }
+    if (CAR_LABELS.has(label) && score > g.car) {
+      g.car = score;
+      g.carLabel = label;
     }
   }
   return g;
@@ -280,15 +315,15 @@ export function verdictFromThree(
   const best = top[0];
   const reasons =
     v.top === "other"
-      ? [best ? tr("Нейросеть слышит «{label}» — ни человека, ни собаки, ни птиц", { label: best[0] }) : tr("Нейросеть: ничего заметного")]
+      ? [best ? tr("Нейросеть слышит «{label}» — ничего из того, что ищет сайт", { label: best[0] }) : tr("Нейросеть: ничего заметного")]
       : [tr("Нейросеть: «{label}» ({pct}%)", { label: v.label, pct: Math.round(v.score * 100) })];
   return {
     classification,
     top: v.top,
     topValue: v.top === "other" ? 100 : percent,
     rawTopLabel: v.label || (best ? best[0] : ""),
-    // Птицы определяются, но тревоги не поднимают.
-    danger: v.top === "voice" || v.top === "dog",
+    // Птицы определяются, но тревоги не поднимают; человек, собака, выстрел, пила и машина — поднимают.
+    danger: v.top !== "animal" && v.top !== "other",
     reasons,
   };
 }

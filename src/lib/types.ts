@@ -52,8 +52,8 @@ export const SOUND_CLASS_LABELS: Record<SoundClass, string> = {
   },
 };
 
-/** The laptop microphone tells only these apart (birds raise no alarm); the rest is noise. */
-export const MIC_CLASSES: readonly SoundClass[] = ["voice", "dog", "animal", "other"];
+/** The laptop microphone tells these apart (birds raise no alarm); the rest is noise. */
+export const MIC_CLASSES: readonly SoundClass[] = ["gunshot", "chainsaw", "vehicle", "voice", "dog", "animal", "other"];
 
 /** A word more about each class, for tooltips and the about page. */
 export const SOUND_CLASS_HINTS: Record<SoundClass, string> = {
