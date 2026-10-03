@@ -3,126 +3,82 @@ import { register } from "node:module";
 
 register("./lib/ts-hooks.mjs", import.meta.url);
 
-// Import visualizer exported functions and constants
-const visualizerModule = await import("../src/components/AudioVisualizer.tsx");
 const {
-  WATERFALL_LUT,
-  FREQ_TICKS,
-  findTriggerOffset,
-} = visualizerModule;
+  COLORMAP, CLASS_COLORS, FREQ_TICKS_HZ, FREQ_MIN_HZ, FREQ_MAX_HZ, BAND_CENTERS_HZ,
+  freqToFraction, fractionToFreq, formatHz, buildRowMap, rowValue, rowsFromBands, dbToFraction, colorIndex, tiltBytes,
+} = await import("../src/lib/audio/spectrogram.ts");
+const { SOUND_CLASSES } = await import("../src/lib/types.ts");
 
-console.log("Running AudioVisualizer mathematical & DSP tests...\n");
+console.log("Running audio graph tests...\n");
 
-// --- TEST 1: Waterfall 256-Color Thermal LUT ---
-console.log("Test 1: Waterfall 256-Color Thermal LUT");
-assert.equal(WATERFALL_LUT.length, 256, "LUT must have exactly 256 color entries");
-for (let i = 0; i < 256; i++) {
-  const [r, g, b] = WATERFALL_LUT[i];
-  assert.ok(Number.isInteger(r) && r >= 0 && r <= 255, `R out of range at ${i}: ${r}`);
-  assert.ok(Number.isInteger(g) && g >= 0 && g <= 255, `G out of range at ${i}: ${g}`);
-  assert.ok(Number.isInteger(b) && b >= 0 && b <= 255, `B out of range at ${i}: ${b}`);
+console.log("Test 1: spectrogram colour map");
+assert.equal(COLORMAP.length, 256);
+for (const [i, [r, g, b]] of COLORMAP.entries()) {
+  for (const c of [r, g, b]) assert.ok(Number.isInteger(c) && c >= 0 && c <= 255, `colour ${i}: ${r},${g},${b}`);
 }
-// Check palette gradient: entry 0 is dark background, entry 255 is peak bright hot
-assert.ok(WATERFALL_LUT[0][0] < 50 && WATERFALL_LUT[0][1] < 50, "Entry 0 should be dark navy");
-assert.equal(WATERFALL_LUT[255][0], 255, "Entry 255 should be peak bright red/coral");
-assert.equal(WATERFALL_LUT[255][1], 255, "Entry 255 should be peak bright green (white-hot)");
-assert.equal(WATERFALL_LUT[255][2], 255, "Entry 255 should be peak bright blue (white-hot)");
-console.log("  ✓ Waterfall thermal palette validated (256 RGB entries in 0..255 range)");
+assert.ok(COLORMAP[0][0] < 50 && COLORMAP[0][1] < 50 && COLORMAP[0][2] < 50, "silence is almost the background colour");
+assert.deepEqual(COLORMAP[255], [255, 255, 255], "the loudest is white");
+const brightness = COLORMAP.map(([r, g, b]) => 0.2126 * r + 0.7152 * g + 0.0722 * b);
+for (let i = 1; i < 256; i += 1) assert.ok(brightness[i] >= brightness[i - 1] - 1, `louder is never darker (at ${i})`);
+console.log("  ✓ 256 colours, from the background to white, brightness grows with loudness");
 
-// --- TEST 2: Frequency Axis Ticks ---
-console.log("\nTest 2: Frequency Axis Ticks");
-assert.ok(FREQ_TICKS.length >= 6, "Must have standard frequency ticks");
-for (let i = 0; i < FREQ_TICKS.length; i++) {
-  const tick = FREQ_TICKS[i];
-  assert.ok(typeof tick.label === "string" && tick.label.length > 0);
-  assert.ok(tick.xPct > 0 && tick.xPct < 1, `Tick ${tick.label} xPct out of bounds: ${tick.xPct}`);
-  if (i > 0) {
-    assert.ok(tick.xPct > FREQ_TICKS[i - 1].xPct, "Frequency ticks must be in strictly ascending order");
-  }
+console.log("\nTest 2: frequency axis is logarithmic and labelled");
+assert.equal(FREQ_TICKS_HZ.length >= 6, true);
+for (let i = 1; i < FREQ_TICKS_HZ.length; i += 1) assert.ok(freqToFraction(FREQ_TICKS_HZ[i]) > freqToFraction(FREQ_TICKS_HZ[i - 1]));
+assert.ok(Math.abs(freqToFraction(FREQ_MIN_HZ)) < 1e-9 && Math.abs(freqToFraction(FREQ_MAX_HZ) - 1) < 1e-9);
+for (const f of [0, 0.25, 0.5, 1]) assert.ok(Math.abs(freqToFraction(fractionToFreq(f)) - f) < 1e-9, "round trip");
+// Октавы равноудалены: 250 → 500 → 1000 → 2000.
+const d1 = freqToFraction(500) - freqToFraction(250);
+const d2 = freqToFraction(2000) - freqToFraction(1000);
+assert.ok(Math.abs(d1 - d2) < 1e-9, "an octave has the same width everywhere");
+assert.deepEqual(FREQ_TICKS_HZ.map(formatHz), ["125", "250", "500", "1k", "2k", "4k", "8k"]);
+assert.equal(formatHz(2500), "2.5k");
+console.log("  ✓ ticks ascend, octaves are equally wide, labels are 125 … 1k … 8k");
+
+console.log("\nTest 3: rows map to FFT bins");
+const map = buildRowMap(160, 48000, 1024);
+assert.equal(map.hz.length, 160);
+for (let r = 1; r < 160; r += 1) assert.ok(map.hz[r] > map.hz[r - 1], "row frequency grows");
+assert.ok(Math.abs(map.hz[0] - 60) < 1e-3 && Math.abs(map.hz[159] - 8000) < 0.5);
+for (let r = 0; r < 160; r += 1) {
+  assert.ok(map.first[r] >= 1 && map.last[r] <= 511 && map.first[r] <= map.last[r], `bins of row ${r}`);
+  assert.ok(map.last[r] * (48000 / 1024) <= 8000 * 1.12 + 47, "no row reads above ~8 kHz");
 }
-console.log("  ✓ Frequency ticks are correctly ordered from 60 Hz to 8 kHz");
+// Один тон 1 кГц: строка у 1 кГц самая яркая, у 4 кГц — тихо.
+const bytes = new Uint8Array(512);
+bytes[Math.round(1000 / (48000 / 1024))] = 200;
+const row1k = Math.round(freqToFraction(1000) * 159);
+const row4k = Math.round(freqToFraction(4000) * 159);
+assert.ok(rowValue(bytes, map, row1k) > 150, "the tone is on its own row");
+assert.equal(rowValue(bytes, map, row4k), 0);
+// Верхние частоты берут максимум по ячейкам: короткий щебет не теряется между строками.
+const chirp = new Uint8Array(512);
+chirp[Math.round(6200 / (48000 / 1024))] = 180;
+const row6k = Math.round(freqToFraction(6200) * 159);
+assert.ok(rowValue(chirp, map, row6k) >= 180, "a narrow chirp is not averaged away");
+assert.ok(tiltBytes(8000) > tiltBytes(1000) && tiltBytes(200) === 0, "high frequencies are lifted a little");
+console.log("  ✓ rows ascend 60 Hz → 8 kHz, a tone lands on its own row, a chirp is not averaged away");
 
-// --- TEST 3: Zero-Crossing Phase Stabilization Trigger ---
-console.log("\nTest 3: Zero-Crossing Phase Stabilization Trigger");
+console.log("\nTest 4: board bands and levels");
+const bands = new Array(16).fill(0);
+bands[8] = 1; // 1 кГц
+const rows = rowsFromBands(bands, -45, map); // без насыщения: иначе пик — плоское плато
+let best = 0;
+for (let r = 1; r < 160; r += 1) if (rows[r] > rows[best]) best = r;
+assert.ok(Math.abs(map.hz[best] - 1000) < 80, `board band peak at ${map.hz[best]} Hz`);
+assert.equal(rowsFromBands(bands, -90, map).every((v) => v < 5), true, "a quiet board draws almost nothing");
+assert.equal(BAND_CENTERS_HZ.length, 16);
+assert.equal(dbToFraction(-80), 0);
+assert.equal(dbToFraction(0), 1);
+assert.ok(Math.abs(dbToFraction(-40) - 0.5) < 1e-9);
+assert.equal(colorIndex(0), 0, "the analyser floor is black");
+assert.equal(colorIndex(255), 255);
+assert.ok(colorIndex(100, 2) > colorIndex(100, 1), "sensitivity brightens");
+console.log("  ✓ board bands land on the right row, levels and sensitivity behave");
 
-// Case A: Pure flat line (silence at 128)
-const flat = new Uint8Array(1024).fill(128);
-const flatOffset = findTriggerOffset(flat, 512, 4);
-assert.equal(flatOffset, 0, "Flat silence should return offset 0 without hanging");
+console.log("\nTest 5: every class has a colour");
+for (const c of SOUND_CLASSES) assert.match(CLASS_COLORS[c], /^#[0-9A-F]{6}$/i, c);
+assert.equal(new Set(SOUND_CLASSES.map((c) => CLASS_COLORS[c])).size, SOUND_CLASSES.length, "all colours differ");
+console.log("  ✓ eight classes, eight different colours");
 
-// Case B: Clean sine wave centered at 128 (period 64 samples)
-const sine = new Uint8Array(1024);
-for (let i = 0; i < 1024; i++) {
-  sine[i] = Math.round(128 + Math.sin((i / 64) * Math.PI * 2) * 50);
-}
-// In the sine wave:
-// At i = 0..32, sine is positive (128 -> 178 -> 128).
-// At i = 32..64, sine is negative (128 -> 78 -> 128).
-// At i = 64, rising zero crossing occurs!
-const sineOffset = findTriggerOffset(sine, 512, 4);
-assert.ok(sineOffset >= 60 && sineOffset <= 66, `Expected rising trigger near 64, got ${sineOffset}`);
-console.log(`  ✓ Clean sine wave locks trigger at sample ${sineOffset}`);
-
-// Case C: Signal with DC Bias (microphone offset at 145 instead of 128)
-const biasedSine = new Uint8Array(1024);
-for (let i = 0; i < 1024; i++) {
-  biasedSine[i] = Math.round(145 + Math.sin((i / 64) * Math.PI * 2) * 40);
-}
-const biasedOffset = findTriggerOffset(biasedSine, 512, 4);
-assert.ok(biasedOffset >= 60 && biasedOffset <= 66, `DC biased signal should trigger near 64, got ${biasedOffset}`);
-console.log(`  ✓ DC-biased microphone signal correctly locks trigger at sample ${biasedOffset}`);
-
-// Case D: Signal with noise chatter around zero crossing
-const noisySine = new Uint8Array(1024);
-for (let i = 0; i < 1024; i++) {
-  const signal = Math.sin((i / 64) * Math.PI * 2) * 50;
-  // Sub-hysteresis micro noise (+- 2)
-  const noise = (i % 2 === 0 ? 2 : -2);
-  noisySine[i] = Math.round(128 + signal + noise);
-}
-const noisyOffset = findTriggerOffset(noisySine, 512, 4);
-assert.ok(noisyOffset >= 60 && noisyOffset <= 66, `Noisy signal should not falsely trigger on chatter, got ${noisyOffset}`);
-console.log(`  ✓ Schmitt trigger hysteresis successfully rejects trigger chatter`);
-
-// --- TEST 4: RMS dBFS Conversion Accuracy ---
-console.log("\nTest 4: RMS dBFS Conversion Accuracy");
-// Full scale square wave (-1 to +1 -> 0 and 255)
-const fullSquare = new Uint8Array(1024);
-for (let i = 0; i < 1024; i++) {
-  fullSquare[i] = i % 2 === 0 ? 0 : 255;
-}
-let sumSq = 0;
-for (let i = 0; i < 1024; i++) {
-  const norm = (fullSquare[i] - 128) / 128;
-  sumSq += norm * norm;
-}
-const rms = Math.sqrt(sumSq / 1024);
-const rmsDb = 20 * Math.log10(rms);
-assert.ok(Math.abs(rmsDb) < 0.2, `Full scale square wave RMS should be ~0 dBFS, got ${rmsDb}`);
-console.log(`  ✓ RMS calculation on time-domain buffer gives accurate ${rmsDb.toFixed(2)} dBFS`);
-
-// --- TEST 5: ESP32 16-Band Acoustical Synthesis ---
-console.log("\nTest 5: ESP32 16-Band Acoustical Synthesis");
-const espBands = [
-  0.02, 0.03, 0.05, 0.35, 0.25, 0.15, 0.05, 0.03,
-  0.02, 0.01, 0.01, 0.01, 0.01, 0.005, 0.003, 0.002
-];
-const espRms = -24; // -24 dBFS
-const rmsLinear = Math.pow(10, espRms / 20);
-assert.ok(rmsLinear > 0.05 && rmsLinear < 0.08, `Linear RMS for -24 dBFS should be ~0.063, got ${rmsLinear}`);
-
-// Verify interpolation across 512 bins
-const freqData = new Uint8Array(512);
-for (let i = 0; i < 512; i++) {
-  const bandFloat = (i / 512) * 15;
-  const bLow = Math.floor(bandFloat);
-  const bHigh = Math.min(15, bLow + 1);
-  const frac = bandFloat - bLow;
-  const energy = (espBands[bLow] * (1 - frac) + espBands[bHigh] * frac);
-  freqData[i] = Math.min(255, Math.round(energy * rmsLinear * 255 * 24));
-}
-assert.ok(freqData.some(v => v > 0), "ESP32 sound profile must produce active frequency bins");
-assert.ok(freqData[100] > freqData[450], "Dominant low-mid band energy should be higher than high-frequency tail");
-console.log("  ✓ ESP32 16 log bands correctly synthesized and interpolated");
-
-console.log("\n=== ALL AUDIO VISUALIZER TESTS PASSED CLEANLY! ===");
+console.log("\n=== ALL AUDIO GRAPH TESTS PASSED CLEANLY! ===");
