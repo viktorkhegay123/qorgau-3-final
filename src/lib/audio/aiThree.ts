@@ -61,6 +61,12 @@ const CAR_LABELS = new Set([
   "Idling", "Accelerating, revving, vroom", "Engine starting", "Traffic noise, roadway noise",
 ]);
 
+/** Природа: дождь, вода, ветер, гроза. На старте таких звуков голова иногда один раз говорит «пила» или «выстрел». */
+const NATURE_LABELS = new Set([
+  "Rain", "Raindrop", "Rain on surface", "Water", "Waterfall", "Stream", "Gurgling", "Ocean", "Waves, surf", "Splash, splatter",
+  "Wind", "Wind noise (microphone)", "Rustling leaves", "Thunder", "Thunderstorm", "Fire", "Crackle",
+]);
+
 /** Звуки техники: ими модель любит «объяснять» то, что на самом деле не голос. */
 const MACHINE_LABELS = new Set([
   "Chainsaw", "Sawing", "Power tool", "Drill", "Engine", "Light engine (high frequency)",
@@ -92,13 +98,15 @@ export interface GroupScores {
   sawLabel: string;
   car: number;
   carLabel: string;
+  /** Природа: дождь, вода, ветер, гроза. */
+  nature: number;
 }
 
 /** Самая сильная оценка AudioSet в каждой группе (до любой «защиты от техники»). */
 export function groupScores(top: ReadonlyArray<readonly [string, number]>): GroupScores {
   const g: GroupScores = {
     voice: 0, voiceLabel: "", dog: 0, dogLabel: "", bird: 0, birdLabel: "", machine: 0,
-    gun: 0, gunLabel: "", saw: 0, sawLabel: "", car: 0, carLabel: "",
+    gun: 0, gunLabel: "", saw: 0, sawLabel: "", car: 0, carLabel: "", nature: 0,
   };
   for (const [label, score] of top) {
     if (MACHINE_LABELS.has(label) && score > g.machine) g.machine = score;
@@ -126,6 +134,7 @@ export function groupScores(top: ReadonlyArray<readonly [string, number]>): Grou
       g.car = score;
       g.carLabel = label;
     }
+    if (NATURE_LABELS.has(label) && score > g.nature) g.nature = score;
   }
   return g;
 }

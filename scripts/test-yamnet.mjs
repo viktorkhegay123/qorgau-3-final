@@ -6,8 +6,8 @@ import * as ort from "onnxruntime-node";
 import { decodeWav, resample } from "./lib/wav.mjs";
 
 register("./lib/ts-hooks.mjs", import.meta.url);
-const { parseYamnetOutput, topFromScores, YAMNET_WINDOW_SAMPLES } = await import("../src/lib/audio/yamnet.ts");
-const { LiveVerdict } = await import("../src/lib/audio/streamVerdict.ts");
+const { parseYamnetOutput, topFromScores, lastFrameAudio, YAMNET_WINDOW_SAMPLES, YAMNET_PATCH_SAMPLES } = await import("../src/lib/audio/yamnet.ts");
+const { LiveVerdict, needsFullWindow } = await import("../src/lib/audio/streamVerdict.ts");
 const { threeFromAst, hybridVerdict, DogGate } = await import("../src/lib/audio/aiThree.ts");
 const defaultHead = JSON.parse(readFileSync(new URL("head-default.json", new URL("../public/models/", import.meta.url)), "utf8"));
 const frameHead = JSON.parse(readFileSync(new URL("head-frame.json", new URL("../public/models/", import.meta.url)), "utf8"));
@@ -114,6 +114,7 @@ async function live(name) {
   const decider = new LiveVerdict(defaultHead, frameHead);
   const first = {};
   const seen = [];
+  let lastFull = 0;
   for (let end = 16000; end <= x.length; end += 2560) {
     const chunk = x.slice(Math.max(0, end - YAMNET_WINDOW_SAMPLES), end);
     let peak = 0;
@@ -122,10 +123,18 @@ async function live(name) {
     const now = (end / 16000) * 1000;
     let v;
     if (peak < 0.008) v = decider.quietTick(now); // как SensorPanel: тишину не спрашиваем
-    else {
+    else if (needsFullWindow(now, lastFull)) {
+      // Полное окно 2 с: собака, человек + кадр для быстрых классов.
+      lastFull = now;
       const r = await session.run({ waveform: new ort.Tensor("float32", chunk, [chunk.length]) });
       const out = parseYamnetOutput(r[session.outputNames[0]], r[session.outputNames[1]], chunk.length, names);
       v = decider.push(out, out.last, now);
+    } else {
+      // Между ними — только последняя секунда (как делает сайт): вдвое быстрее.
+      const tail = lastFrameAudio(chunk);
+      const r = await session.run({ waveform: new ort.Tensor("float32", tail, [tail.length]) });
+      const out = parseYamnetOutput(r[session.outputNames[0]], r[session.outputNames[1]], tail.length, names);
+      v = decider.push(null, out.last, now);
     }
     seen.push(v.top);
     if (first[v.top] === undefined) first[v.top] = t;
@@ -161,6 +170,22 @@ for (const name of ["real-vehicle-01.wav", "real-nature-rain-01.wav", "real-natu
 // не птичий путь и было до него. Здесь проверяем только, что птиц нет.
 assert.ok(!(await live("real-chainsaw-01.wav")).seen.includes("animal"), "a chainsaw is not a bird");
 console.log("  ✓ bark is not a bird; engine/rain/wind/quiet: no birds and no person/dog; chainsaw: no birds");
+
+console.log("\nTest 3b: the quick poll (last second only) is exactly one model frame");
+{
+  const audio = Float32Array.from({ length: YAMNET_WINDOW_SAMPLES }, (_, i) => i);
+  const tail = lastFrameAudio(audio);
+  assert.equal(tail.length, YAMNET_PATCH_SAMPLES);
+  assert.equal(tail[0], YAMNET_WINDOW_SAMPLES - YAMNET_PATCH_SAMPLES);
+  assert.equal(tail[tail.length - 1], YAMNET_WINDOW_SAMPLES - 1, "it ends at the newest sample");
+  assert.equal(lastFrameAudio(audio.subarray(0, 8000)).length, 8000, "a shorter input is left alone");
+  assert.equal(needsFullWindow(100, 0), false);
+  assert.equal(needsFullWindow(300, 0), true, "the full 2 s window every 0.3 s");
+  const r = await session.run({ waveform: new ort.Tensor("float32", tail, [tail.length]) });
+  const out = parseYamnetOutput(r[session.outputNames[0]], r[session.outputNames[1]], tail.length, names);
+  assert.equal(out.last.embedding.length, 1024);
+  console.log("  ✓ the quick poll is the newest 0.975 s, its last full frame is the first one; the full window is due every 0.3 s");
+}
 
 console.log("\nTest 4: gunshot, chainsaw and a car (real demo recordings), as the site decides");
 {

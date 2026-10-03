@@ -226,20 +226,36 @@ console.log("\nTest 9: gunshot, chainsaw and a car are named from the last frame
   const car = { embedding: emb, top: [["Vehicle", 0.5], ["Engine", 0.3]] };
   const none = { embedding: emb, top: [["Inside, small room", 0.2]] };
 
+  /** Машина включается после двух названий подряд (пила и выстрел — сразу); named() даёт кадрам две попытки. */
+  const named = (head, frame) => {
+    const d = new FrameDecider(head);
+    return d.push(frame, 0) ?? d.push(frame, 160);
+  };
   for (const [cls, head, frame, label] of [["gunshot", sure("gunshot"), shot, "Gunshot, gunfire"], ["chainsaw", sure("chainsaw"), saw, "Chainsaw"], ["vehicle", sure("vehicle"), car, "Vehicle"]]) {
-    const hit = new FrameDecider(head).push(frame, 0);
+    const hit = named(head, frame);
     assert.ok(hit, `${cls} is named`);
     assert.equal(hit.verdict.top, cls);
     assert.equal(hit.verdict.danger, true, `${cls} raises an alarm`);
     assert.equal(hit.verdict.rawTopLabel, label);
     // Голова не очень уверена, а AudioSet ничего не слышит: класс не включается.
-    assert.equal(new FrameDecider(sure(cls, 0.85)).push(none, 0), null, `${cls}: an unsure head alone is not enough, AudioSet must hear it too`);
+    assert.equal(named(sure(cls, 0.85), none), null, `${cls}: an unsure head alone is not enough, AudioSet must hear it too`);
   }
   // Очень уверенная голова (>= 0.9) включает пилу и машину сама: в первых кадрах звука AudioSet ещё «не слышит».
-  assert.ok(new FrameDecider(sure("chainsaw")).push(none, 0), "a sure head names a chainsaw in the first frames");
-  assert.ok(new FrameDecider(sure("vehicle")).push(none, 0), "...and a car");
+  assert.ok(named(sure("chainsaw"), none), "a sure head names a chainsaw in the first frames");
+  assert.ok(named(sure("vehicle"), none), "...and a car");
+  // Один шальной кадр машиной не становится (старт ветра, дождя); две подряд — становятся.
+  const lone = new FrameDecider(sure("vehicle", 0.85)); // голова не «очень» уверена: без подтверждения AudioSet кадр не считается
+  assert.equal(lone.push(car, 0), null, "a single frame is not yet a car");
+  assert.equal(lone.push(none, 160), null);
+  assert.equal(lone.push(car, 320), null, "...and frames apart do not add up");
+  assert.equal(lone.push(car, 480)?.cls, "vehicle", "two in a row do");
+  // Природа: AudioSet слышит воду и почти не слышит технику: даже уверенная голова пилу не включает.
+  const rain = { embedding: emb, top: [["Water", 0.49], ["Waterfall", 0.47], ["Vehicle", 0.11]] };
+  assert.equal(new FrameDecider(sure("chainsaw", 0.82)).push(rain, 0), null, "the start of a waterfall is not a chainsaw");
+  const sawInWind = { embedding: emb, top: [["Power tool", 0.6], ["Wind", 0.5], ["Chainsaw", 0.4]] };
+  assert.ok(new FrameDecider(sure("chainsaw", 0.82)).push(sawInWind, 0), "...but a chainsaw in the wind still is");
   // Выстрел так не включается: тишина и дождь голове кажутся выстрелом чаще всего.
-  assert.equal(new FrameDecider(sure("gunshot")).push(none, 0), null, "a gunshot needs AudioSet to hear a machine");
+  assert.equal(named(sure("gunshot"), none), null, "a gunshot needs AudioSet to hear a machine");
 
   // Через связку: прежний путь (окно 2 с) молчит или ошибается, быстрый называет класс.
   const live = new LiveVerdict(sure("other"), sure("gunshot"));
@@ -247,26 +263,36 @@ console.log("\nTest 9: gunshot, chainsaw and a car are named from the last frame
   // Бензопила, которую окно 2 с неуверенно приняло за человека (70 %), — всё равно бензопила.
   const classes4 = ["voice", "dog", "animal", "other"];
   const oldVoice = (p) => ({ classes: classes4, mean: new Array(1024).fill(0), scale: new Array(1024).fill(1), weights: new Array(4 * 1024).fill(0), bias: [Math.log((p / (1 - p)) * 3), 0, 0, 0], trainedOn: 1, trainedAt: 0 });
-  assert.equal(new LiveVerdict(oldVoice(0.8), sure("chainsaw")).push(none, saw, 0).top, "chainsaw", "a chainsaw the window took for an unsure person");
+  const sawVsVoice = new LiveVerdict(oldVoice(0.8), sure("chainsaw"));
+  sawVsVoice.push(none, saw, 0);
+  assert.equal(sawVsVoice.push(none, saw, 160).top, "chainsaw", "a chainsaw the window took for an unsure person");
   // Уверенный человек (>= 90 %) при речи в кадре остаётся человеком.
   const talk = { embedding: emb, top: [["Speech", 0.7], ["Chainsaw", 0.3]] };
-  assert.equal(new LiveVerdict(oldVoice(0.995), sure("chainsaw", 0.8)).push(none, talk, 0).top, "voice", "a sure person with speech in the frame stays a person");
+  const talkSaw = new LiveVerdict(oldVoice(0.995), sure("chainsaw", 0.8));
+  talkSaw.push(none, talk, 0);
+  assert.equal(talkSaw.push(none, talk, 160).top, "voice", "a sure person with speech in the frame stays a person");
   // Пила «газует»: на миг голова молчит, класс держится секунду, потом гаснет.
   // Одна связка: сначала пила, потом кадры, где голова молчит.
   const blink = new LiveVerdict(sure("other"), sure("chainsaw"));
-  assert.equal(blink.push({ embedding: emb, top: [] }, saw, 0).top, "chainsaw");
+  blink.push({ embedding: emb, top: [] }, saw, 0);
+  assert.equal(blink.push({ embedding: emb, top: [] }, saw, 160).top, "chainsaw");
   assert.equal(blink.step(null, { label: "other", probability: 0.9, bird: 0, voice: 0, dog: 0, gun: 0, saw: 0, car: 0, machine: 0, birdLabel: "", gunLabel: "", sawLabel: "", carLabel: "" }, 800).top, "chainsaw", "a blink of 0.8 s does not drop the chainsaw");
   assert.equal(blink.step(null, { label: "other", probability: 0.9, bird: 0, voice: 0, dog: 0, gun: 0, saw: 0, car: 0, machine: 0, birdLabel: "", gunLabel: "", sawLabel: "", carLabel: "" }, 1500).top, "other", "and after a second of silence it goes");
   // Пила не «перескакивает» в мотор: пока слышна пила, машина включается только с уверенностью 0.85.
   const dec = new FrameDecider(sure("chainsaw"));
   const carFrame = (p) => ({ label: "vehicle", probability: p, bird: 0, voice: 0, dog: 0, gun: 0, saw: 0, car: 0.5, machine: 0.5, birdLabel: "", gunLabel: "", sawLabel: "", carLabel: "Vehicle" });
-  assert.equal(dec.push(saw, 0).cls, "chainsaw");
-  // Один кадр пилы ещё не «устойчиво»: на старте звука голова колеблется, машина включается как обычно.
-  assert.equal(dec.decide(carFrame(0.7), 160)?.cls, "vehicle", "a single chainsaw frame does not make the choice sticky");
+  dec.push(saw, 0);
+  assert.equal(dec.push(saw, 160)?.cls, "chainsaw");
+  // Одно-два подтверждения пилы ещё не «устойчиво»: на старте звука голова колеблется, машина включается как обычно.
+  dec.decide(carFrame(0.7), 320);
+  assert.equal(dec.decide(carFrame(0.7), 480)?.cls, "vehicle", "two chainsaw frames do not make the choice sticky");
   const steady = new FrameDecider(sure("chainsaw"));
-  for (const at of [0, 160, 320]) assert.equal(steady.push(saw, at).cls, "chainsaw");
-  assert.equal(steady.decide(carFrame(0.7), 480), null, "a car at 0.7 does not replace a chainsaw heard steadily");
-  assert.equal(steady.decide(carFrame(0.9), 640)?.cls, "vehicle", "a sure car does");
+  for (const at of [0, 160, 320, 480]) steady.push(saw, at);
+  assert.equal(steady.decide(carFrame(0.7), 640), null, "a car at 0.7 does not replace a chainsaw heard steadily");
+  // Даже очень уверенная «машина» не меняет устойчивую пилу с одного кадра (оберты двигателя звучат как мотоцикл)...
+  for (const at of [800, 960, 1120, 1280]) assert.equal(steady.decide(carFrame(0.99), at), null, `a car for ${at - 640} ms does not replace a steady chainsaw`);
+  // ...но если машина держится пять опросов подряд, это уже машина.
+  assert.equal(steady.decide(carFrame(0.99), 1440)?.cls, "vehicle", "five in a row do");
   console.log("  ✓ each machine is named only when the head and AudioSet agree (a sure head also names a chainsaw or car alone), with an alarm; it beats an unsure person, not a sure one; a chainsaw survives a blink and does not jump to a car");
 }
 
