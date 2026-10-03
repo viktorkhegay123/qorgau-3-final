@@ -176,27 +176,56 @@ How it decides (all numbers measured, `scripts/eval-bird-stream.mjs --sweeps`):
   (>= 0.05) - AudioSet often calls a chainsaw "Vehicle" or "Power tool", not "Chainsaw", so requiring the
   chainsaw label alone blocked the head's right answer (found 90 % -> 100 %, held 69 % -> 88 %). A head at 0.9
   or more names it even without that evidence (the first frames of a sound): delay median 0.54 -> 0.38 s. The
-  class is held 1 s when the head blinks while the saw revs (held 88 % -> 97 %, flickers 1.1 -> 0.2 per recording).
+  class is held 1 s when the head blinks while the saw revs (held 88 % -> 98 %, flickers 1.1 -> 0.16 per recording).
 - **Gunshot.** Head >= 0.8 and AudioSet hears a machine/explosion >= 0.15; no hold here, `readings.ts` keeps the
   alarm 4 s and the silence after a shot does not end it.
-- **Car.** Same as the chainsaw (head 0.6, any machine, hold 1 s).
-- A second machine class replaces the first only with 0.85 once the first was heard 3 times within 2 s (a saw does
-  not jump to a car and back). A sure person/dog (>= 90 %) beats a machine unless the frame is clearly the machine.
+- **Car.** Head 0.6, any machine, held 1 s; named after two frames in a row (a single frame is not a car).
+- **Nature veto.** If AudioSet clearly hears rain, water, wind or thunder (>= 0.4, 1.5 times stronger than any
+  machine) none of the three is named. This was found in real Chrome: the first frame of rain after silence made
+  the head say "chainsaw" once (0.82) and the 1 s hold stretched it into an alarm.
+- A second machine class replaces the first only with 0.85 once the first was heard 3 times within 2 s, and only
+  after it was named 5 polls in a row (a saw does not jump to a car and back; on the revs of a two-stroke engine a
+  chainsaw sounds like a motorcycle for half a second). One hesitant first frame does not make the choice sticky.
+  A sure person/dog (>= 90 %) beats a machine unless the frame is clearly the machine.
 
-Measured (cross-validation, "as is" / far / through a speaker, 90 chainsaw, 660 gunshot, 390 car recordings):
+Measured (cross-validation by source fold; 90 chainsaw, 660 gunshot, 390 car recordings, "as is" / far / through
+a speaker; the gunshots and cars include 120 + 130 FSD50K recordings that no head saw):
 
 | | found | delay, median / 90 % | held while it sounds | flickers per recording |
 |---|---|---|---|---|
-| chainsaw | 100 % | 0.38 / 1.17 s | 97 % | 0.17 |
-| gunshot | 97 % | 0.21 / 0.54 s | 88 % | 0.53 |
-| car (engines) | 88 % | 0.85 / 2.5 s | 90 % | 0.34 |
+| chainsaw | 100 % | 0.38 / 1.17 s | 98 % | 0.16 |
+| gunshot | 94 % (97 % ESC-50 / UrbanSound8K, 92 % FSD50K) | 0.21 / 0.54 s | 82 % | 0.78 |
+| car | 63 % (88 % engines, 56 % kinds not in training) | 1.0 / 3.3 s | 91 % | 0.31 |
 
 False alarms on forest-like sounds (wind, rain, thunder, water, fire, insects, birds, animals, footsteps, knocks,
-sirens; 828 recordings): chainsaw 0.03 s, gunshot 0.10 s, car 0.06 s per recording. Fireworks and clapping are
-named a gunshot (they are close to one by sound), a drill is named a chainsaw and a jackhammer a car.
+sirens; 828 recordings): chainsaw 0.08 s, gunshot 0.09 s, car 0.10 s per recording. Fireworks and clapping are
+named a gunshot (they are close to one by sound; 0.8 s per recording for fireworks), wind is named a car (0.65 s),
+a cow a chainsaw (0.5 s), a drill a chainsaw and a jackhammer a car.
 
 Independent checks (recordings that no head saw): a public-domain recording of a Druzhba chainsaw at work (48 s,
-Wikimedia Commons) is named a chainsaw 0.33 s after the sound starts, held 96 % of the time, 2 drop-outs;
-FSD50K gunshots (other microphones and guns) are found in 92 % (96 % clean) in 0.21 s.
-Known weak spot: cars of kinds not in the training (motorcycles, trucks) are found in only 56 % by a head that
-did not see them; the next head is trained on them too.
+Wikimedia Commons) is named a chainsaw 0.33 s after the sound starts, held 98 % of the time, no drop-outs.
+Limit: the first seconds of a saw that only revs, without cutting, sound like a motorcycle even to AudioSet, so such a
+recording (the same file cut from 0.6 s) is named a car for ~2.5 s before "chainsaw". Both are alarm classes, so the
+alert is raised either way; only the name differs.
+Real Chrome (fake microphone, auto-gain on, the network answers in 160-210 ms): a real chainsaw recording is named in
+0.7 s and held 100 %; rain stays "other noise".
+
+Tried and dropped: training on all 400 FSD50K vehicles (motorcycles, trucks, other engines). Cars of those kinds were
+found better, but the chainsaw got slower (0.38 -> 0.54 s), held less (97 -> 90 %) and was named a car more often,
+and wind, waves and rain were named a car (0.06 -> 0.38 s per recording). The chainsaw matters more here, so the
+head stays trained on ESC-50 and UrbanSound8K engines. Known weak spot: cars of kinds not in training
+(motorcycles, trucks) are found in only 56 %.
+
+### How often the network is asked
+
+In the browser the network answers in 160-210 ms on the 2 s window, so the old poll came every ~190 ms and the very
+first answer after the microphone was switched on took ~350 ms (the first run of the model prepares its memory). Now:
+
+- the model is run once on silence when it loads (warm-up), so the first sound is not slowed;
+- birds, gunshot, chainsaw and car need only the last second, which takes about half as long: they are asked at every
+  poll, and the full 2 s window (person, dog) is computed every 0.3 s, as before (`needsFullWindow`, `lastFrameAudio`);
+- polls come every ~128 ms instead of ~190 ms. Real Chrome (fake microphone): a real chainsaw is named 0.4-0.8 s after
+  the sound starts and held 100 %, a gunshot in 0.7-1.4 s, a car in ~1.4 s; the 0.3 s of that is the capture and the
+  network itself.
+
+Known: rain after silence still shows "Birds" / "Dog" for a few tenths of a second now and then (this was so before).

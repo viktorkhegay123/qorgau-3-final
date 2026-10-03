@@ -15,6 +15,11 @@ export type FrameClass = "animal" | MachineClass;
 
 const MACHINES: ReadonlyArray<MachineClass> = ["gunshot", "chainsaw", "vehicle"];
 
+/** Подтверждения техники должны уложиться в это окно, мс (опрос идёт каждые ~0,16–0,3 с). */
+const CONFIRM_WINDOW_MS = 700;
+/** ...а смена устойчивой техники на другую — в этом окне, мс. */
+const SWITCH_WINDOW_MS = 1200;
+
 export interface MachineTuning {
   /** Уверенность головы, с которой класс включается / держится 2 с. */
   enter: number;
@@ -31,6 +36,12 @@ export interface MachineTuning {
   holdMs: number;
   /** Голова настолько уверена, что подтверждение AudioSet не нужно (первые кадры звука, где модель ещё «не слышит»). Больше 1 — выключено. */
   sureHead: number;
+  /**
+   * Сколько опросов подряд (в пределах `CONFIRM_WINDOW_MS`) класс должен быть назван, чтобы включиться. Один «шальной» кадр
+   * (на старте дождя или водопада голова иногда один раз говорит «пила», с уверенностью около 0,8) тревогой не становится.
+   * Голова не ниже `sureHead` и уже включённый класс обходятся без подтверждения.
+   */
+  confirm: number;
 }
 
 export interface FrameTuning {
@@ -69,6 +80,12 @@ export interface FrameTuning {
    * пороги собаки и человека подобраны под ритм ~0,3 с: чаще — и их ответ начинает мигать.
    */
   oldEveryMs: number;
+  /**
+   * Вето природы: если AudioSet слышит дождь, воду, ветер или грозу не слабее `natureVeto` и заметно (в `natureOver` раз)
+   * сильнее, чем любую технику, выстрел, пила и машина не включаются. Больше 1 — выключено.
+   */
+  natureVeto: number;
+  natureOver: number;
   /** Выстрел, бензопила, машина. */
   machines: Record<MachineClass, MachineTuning>;
   /** Уверенность головы в машине, с которой она перебивает уверенную тревогу прежнего пути. */
@@ -77,6 +94,12 @@ export interface FrameTuning {
   switchEnter: number;
   /** ...но «слышна» — это не меньше стольких подтверждений за 2 с: один первый кадр (на старте звука голова колеблется) липкости не создаёт. */
   stickyHits: number;
+  /**
+   * Заменить устойчиво звучащую технику другой можно, только если новый класс назван не меньше стольких опросов
+   * подряд (в пределах 1,2 с): на оборотах двухтактного двигателя пила на полсекунды звучит как мотоцикл, и это не повод
+   * менять название. 1 — выключено.
+   */
+  switchConfirm: number;
 }
 
 export const FRAME_TUNING: FrameTuning = {
@@ -96,17 +119,28 @@ export const FRAME_TUNING: FrameTuning = {
   machines: {
     // Выстрел: короткий, поэтому подтверждаем любой техникой AudioSet (находит 97 % вместо 95 % и держится
     // 88 % вместо 73 %), а порог головы выше (фейерверки, хлопки и гроза похожи). Тревогу держит readings.ts (4 с).
-    gunshot: { enter: 0.8, keep: 0.4, minAudioSet: 0.15, evidence: 1, holdMs: 0, sureHead: 1.01 },
+    gunshot: { enter: 0.8, keep: 0.4, minAudioSet: 0.15, evidence: 1, holdMs: 0, sureHead: 1.01, confirm: 1 },
     // Бензопила: AudioSet часто зовёт её «Vehicle»/«Power tool», а не «Chainsaw», поэтому подтверждение — любая
     // техника; голова не ниже 0.9 включает класс и без подтверждения (первые кадры звука); пила «газует» —
     // класс держится секунду.
-    chainsaw: { enter: 0.6, keep: 0.4, minAudioSet: 0.05, evidence: 1, holdMs: 1000, sureHead: 0.9 },
-    vehicle: { enter: 0.6, keep: 0.4, minAudioSet: 0.05, evidence: 1, holdMs: 1000, sureHead: 0.9 },
+    chainsaw: { enter: 0.6, keep: 0.4, minAudioSet: 0.05, evidence: 1, holdMs: 1000, sureHead: 0.9, confirm: 1 },
+    vehicle: { enter: 0.6, keep: 0.4, minAudioSet: 0.05, evidence: 1, holdMs: 1000, sureHead: 0.9, confirm: 2 },
   },
   machineBeatsThreat: 0.9,
   switchEnter: 0.85,
+  natureVeto: 0.4,
+  natureOver: 1.5,
   stickyHits: 3,
+  switchConfirm: 5,
 };
+
+/**
+ * Опрос нейросети идёт как можно чаще, но полное окно 2 с (собака, человек) считается раз в `everyMs`: для птиц, выстрела,
+ * пилы и машины хватает последней секунды звука, а она считается вдвое быстрее, и ответ приходит чаще.
+ */
+export function needsFullWindow(now: number, lastFullAt: number, everyMs: number = FRAME_TUNING.oldEveryMs): boolean {
+  return now - lastFullAt >= everyMs;
+}
 
 export interface ModelOutput {
   /** Отпечаток звука (1024 числа) и сильнейшие классы AudioSet. */
@@ -149,6 +183,8 @@ export interface FrameEvidence {
   car: number;
   /** Любая техника AudioSet (двигатель, инструмент, машина, оружие, взрыв). */
   machine: number;
+  /** Дождь, вода, ветер, гроза. */
+  nature: number;
   birdLabel: string;
   gunLabel: string;
   sawLabel: string;
@@ -168,6 +204,7 @@ export function frameEvidence(head: Head, frame: ModelOutput): FrameEvidence {
     saw: g.saw,
     car: g.car,
     machine: g.machine,
+    nature: g.nature,
     birdLabel: g.birdLabel,
     gunLabel: g.gunLabel,
     sawLabel: g.sawLabel,
@@ -188,6 +225,7 @@ export interface FrameHit {
 export class FrameDecider {
   private readonly gates: Record<FrameClass, ClassGate>;
   private recent: { cls: MachineClass; at: number }[] = [];
+  private candidates: Record<MachineClass, number[]> = { gunshot: [], chainsaw: [], vehicle: [] };
 
   constructor(
     private readonly head: Head,
@@ -205,6 +243,7 @@ export class FrameDecider {
   reset(): void {
     for (const gate of Object.values(this.gates)) gate.reset();
     this.recent = [];
+    this.candidates = { gunshot: [], chainsaw: [], vehicle: [] };
   }
 
   push(frame: ModelOutput, now: number): FrameHit | null {
@@ -218,11 +257,28 @@ export class FrameDecider {
       const m = t.machines[machine];
       const own = machine === "gunshot" ? e.gun : machine === "chainsaw" ? e.saw : e.car;
       const evidence = m.evidence === 1 ? Math.max(own, e.machine) : own;
+      // AudioSet уверенно слышит природу и почти не слышит технику: это дождь, вода или ветер, а не техника.
+      if (e.nature >= t.natureVeto && e.nature >= Math.max(evidence, e.machine) * t.natureOver) {
+        this.candidates[machine] = [];
+        return null;
+      }
       let need = this.gates[machine].minimum(now);
       // Устойчиво слышна другая техника: переключиться на эту можно только с большей уверенностью.
       this.recent = this.recent.filter((h) => now - h.at < 2000);
-      if (this.recent.filter((h) => h.cls !== machine).length >= t.stickyHits) need = Math.max(need, t.switchEnter);
-      if (e.probability < need || (evidence < m.minAudioSet && e.probability < m.sureHead)) return null;
+      const switching = this.recent.filter((h) => h.cls !== machine).length >= t.stickyHits;
+      if (switching) need = Math.max(need, t.switchEnter);
+      if (e.probability < need || (evidence < m.minAudioSet && e.probability < m.sureHead)) {
+        this.candidates[machine] = [];
+        return null;
+      }
+      // Включаем после `confirm` названий подряд; уже включённый (ворота в «удержании») — сразу.
+      const active = this.gates[machine].minimum(now) < m.enter;
+      const window = switching ? SWITCH_WINDOW_MS : CONFIRM_WINDOW_MS;
+      const seen = (this.candidates[machine] = [...this.candidates[machine].filter((at) => now - at < window), now]);
+      // Смена устойчивой техники — только после `switchConfirm` опросов подряд, как бы ни была уверена голова.
+      if (switching && seen.length < t.switchConfirm) return null;
+      // Очень уверенная голова включает класс сразу (так начинается настоящий звук); подтверждение нужно полууверенным кадрам.
+      if (!switching && !active && seen.length < m.confirm && e.probability < m.sureHead) return null;
       this.gates[machine].confirm(now);
       this.recent.push({ cls: machine, at: now });
       const label = (machine === "gunshot" ? e.gunLabel : machine === "chainsaw" ? e.sawLabel : e.carLabel) || machine;

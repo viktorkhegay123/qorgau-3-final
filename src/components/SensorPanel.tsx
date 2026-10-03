@@ -19,6 +19,7 @@ import {
   quietYamnetVerdict,
   resetYamnetState,
 } from "@/lib/audio/yamnet";
+import { needsFullWindow } from "@/lib/audio/streamVerdict";
 import type { PublishFeatures } from "@/hooks/useReadings";
 import { bandLabel } from "@/lib/audio/features";
 import { QUIET_ASK_MS, QuietTracker } from "@/lib/audio/endpoint";
@@ -323,6 +324,7 @@ export function SensorPanel({
   const pcmBufferRef = useRef<Float32Array>(new Float32Array(YAMNET_WINDOW_SAMPLES));
   const pcmHeadRef = useRef<number>(0);
   const lastAiInferenceRef = useRef<number>(0);
+  const lastFullWindowRef = useRef<number>(0);
   const aiRunningRef = useRef<boolean>(false);
   const latestFeaturesRef = useRef<Record<string, any>>({});
 
@@ -383,13 +385,16 @@ export function SensorPanel({
       }
       if (maxAbs < 0.008) return;
 
+      // Полное окно 2 с (собака, человек) — раз в 0,3 с; между ними только последняя секунда: ответ быстрее и чаще.
+      const fullWindow = needsFullWindow(now, lastFullWindowRef.current);
+      if (fullWindow) lastFullWindowRef.current = now;
       aiRunningRef.current = true;
       try {
         const startedAt = performance.now();
         // On silence the net is not asked: the sound is over and nothing may alert.
         // Название «Птицы» держится в паузах между фразами внутри решателя (streamVerdict.ts).
         const verdict: AiVerdict | null =
-          quietRef.current.quietMs >= QUIET_ASK_MS ? quietYamnetVerdict() : await classifyYamnet(linear);
+          quietRef.current.quietMs >= QUIET_ASK_MS ? quietYamnetVerdict() : await classifyYamnet(linear, { frameOnly: !fullWindow });
         setAiMs(Math.round(performance.now() - startedAt));
         if (verdict && latestFeaturesRef.current[deviceId]) {
           publish(deviceId, source, latestFeaturesRef.current[deviceId], {

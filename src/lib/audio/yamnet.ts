@@ -22,6 +22,11 @@ export const YAMNET_WINDOW_SAMPLES = 32000;
 export const YAMNET_PATCH_SAMPLES = 15600;
 export const YAMNET_HOP_SAMPLES = 7680;
 
+/** Хвост окна длиной в один кадр модели: по нему быстрый путь отвечает вдвое быстрее, чем по окну 2 с. */
+export function lastFrameAudio(audio: Float32Array): Float32Array {
+  return audio.length > YAMNET_PATCH_SAMPLES ? Float32Array.from(audio.subarray(audio.length - YAMNET_PATCH_SAMPLES)) : audio;
+}
+
 /** Ответ модели → пары [название, оценка] самых сильных классов. */
 export function topFromScores(
   scores: ArrayLike<number>,
@@ -112,6 +117,14 @@ export function loadYamnet(onProgress?: (percent: number) => void): Promise<Load
         optionalHead("head-frame.json"),
       ]);
       const session = await ort.InferenceSession.create(model, { executionProviders: ["wasm"] });
+      // Первый прогон модели в браузере втрое медленнее остальных (подготовка памяти): делаем его сейчас, а не на первом звуке.
+      for (const length of [YAMNET_WINDOW_SAMPLES, YAMNET_PATCH_SAMPLES]) {
+        try {
+          await session.run({ waveform: new ort.Tensor("float32", new Float32Array(length), [length]) });
+        } catch {
+          /* прогрев не обязателен */
+        }
+      }
       loaded = { session, ort, names, defaultHead, frameHead } as unknown as Loaded;
       live = defaultHead && frameHead ? new LiveVerdict(defaultHead, frameHead) : null;
       loadError = null;
@@ -130,12 +143,17 @@ export function loadYamnet(onProgress?: (percent: number) => void): Promise<Load
  * Микрофон ноутбука: что слышно в последних двух секундах — человек, собака, птицы или
  * посторонний шум. `audio` — 16 кГц, мягче 2 с дополняется тишиной.
  */
-export async function classifyYamnet(audio: Float32Array): Promise<AiVerdict | null> {
+export async function classifyYamnet(audio: Float32Array, options: { frameOnly?: boolean } = {}): Promise<AiVerdict | null> {
+  const head = getActiveHead();
+  // Быстрый опрос: только последний кадр модели (0,975 с) для птиц, выстрела, пилы и машины; окно 2 с в этот раз не считаем.
+  if (options.frameOnly && live && !head) {
+    const light = await runYamnet(lastFrameAudio(audio));
+    return light ? live.push(null, light.last, Date.now()) : null;
+  }
   const out = await runYamnet(audio);
   if (!out) return null;
   const now = Date.now();
   // Если вы обучили сайт на своих звуках, решает ваша «голова»; иначе — готовые.
-  const head = getActiveHead();
   if (head) return hold.apply(verdictFromHead(predictHead(head, out.embedding), head.classes), now);
   // Встроенные головы: прежний путь (окно 2 с) для собаки и человека + быстрый путь для птиц.
   if (live) return live.push(out, out.last, now);
