@@ -17,6 +17,8 @@ export interface ThreeTuning {
   voice: number;
   /** Минимальная оценка «собаки». */
   dog: number;
+  /** Минимальная оценка «птиц». */
+  bird?: number;
   /**
    * Человек или собака не засчитываются, если «машинная» метка (пила, мотор,
    * газонокосилка…) сильнее их, умноженная на это число. 0 — выключено.
@@ -25,7 +27,7 @@ export interface ThreeTuning {
 }
 
 /** Подобрано по 395 записям (окно 2 с): scripts/eval-ast-three.mjs. */
-export const AI_THREE_TUNING: ThreeTuning = { voice: 0.25, dog: 0.15, machine: 0.8 };
+export const AI_THREE_TUNING: ThreeTuning = { voice: 0.25, dog: 0.15, bird: 0.3, machine: 0.8 };
 
 const VOICE_LABELS = new Set([
   "Speech", "Male speech, man speaking", "Female speech, woman speaking", "Child speech, kid speaking",
@@ -39,6 +41,13 @@ const DOG_LABELS = new Set([
   "Dog", "Bark", "Yip", "Howl", "Bow-wow", "Growling", "Whimper (dog)", "Bay", "Canidae, dogs, wolves",
 ]);
 
+/** Птицы: пение, крики, воро́на, курица, петух, водоплавающие. */
+const BIRD_LABELS = new Set([
+  "Bird", "Bird vocalization, bird call, bird song", "Chirp, tweet", "Squawk", "Pigeon, dove", "Coo", "Crow", "Caw",
+  "Owl", "Hoot", "Duck", "Quack", "Goose", "Honk", "Fowl", "Chicken, rooster", "Cluck", "Crowing, cock-a-doodle-doo",
+  "Turkey", "Gobble", "Bird flight, flapping wings",
+]);
+
 /** Звуки техники: ими модель любит «объяснять» то, что на самом деле не голос. */
 const MACHINE_LABELS = new Set([
   "Chainsaw", "Sawing", "Power tool", "Drill", "Engine", "Light engine (high frequency)",
@@ -48,7 +57,7 @@ const MACHINE_LABELS = new Set([
 ]);
 
 export interface ThreeVerdict {
-  top: "voice" | "dog" | "other";
+  top: "voice" | "dog" | "animal" | "other";
   /** Оценка победившей метки, 0..1. */
   score: number;
   /** Самая сильная метка нужной группы — для объяснения на экране. */
@@ -64,9 +73,15 @@ export function threeFromAst(
   let voiceLabel = "";
   let dog = 0;
   let dogLabel = "";
+  let bird = 0;
+  let birdLabel = "";
   let machine = 0;
   for (const [label, score] of top) {
     if (MACHINE_LABELS.has(label) && score > machine) machine = score;
+    if (BIRD_LABELS.has(label) && score > bird) {
+      bird = score;
+      birdLabel = label;
+    }
     if (VOICE_LABELS.has(label) && score > voice) {
       voice = score;
       voiceLabel = label;
@@ -80,8 +95,10 @@ export function threeFromAst(
     if (voice * tuning.machine < machine) voice = 0;
     if (dog * tuning.machine < machine) dog = 0;
   }
-  if (voice >= tuning.voice && voice >= dog) return { top: "voice", score: voice, label: voiceLabel };
-  if (dog >= tuning.dog && dog > voice) return { top: "dog", score: dog, label: dogLabel };
+  if (voice >= tuning.voice && voice >= dog && voice >= bird) return { top: "voice", score: voice, label: voiceLabel };
+  if (dog >= tuning.dog && dog > voice && dog >= bird) return { top: "dog", score: dog, label: dogLabel };
+  // Птицы — безопасный звук: тревоги нет, но сайт называет их, а не «шум».
+  if (tuning.bird !== undefined && bird >= tuning.bird && bird > voice && bird > dog) return { top: "animal", score: bird, label: birdLabel };
   return { top: "other", score: Math.max(voice, dog), label: voice >= dog ? voiceLabel : dogLabel };
 }
 
@@ -112,15 +129,16 @@ export function verdictFromHead(
     used += pct;
   });
   classification.other = Math.max(0, 100 - used);
-  const alert = result.label !== "other" && result.probability >= minProbability;
-  const top = (alert ? result.label : "other") as SoundClass;
+  const detected = result.label !== "other" && result.probability >= minProbability;
+  const top = (detected ? result.label : "other") as SoundClass;
   const pct = Math.round(result.probability * 100);
   return {
     classification,
     top,
-    topValue: alert ? pct : classification.other,
+    topValue: detected ? pct : classification.other,
     rawTopLabel: result.label,
-    danger: alert,
+    // Птицы определяются, но тревоги не поднимают.
+    danger: detected && result.label !== "animal",
     reasons: [tr("Ваше обучение: «{label}» ({pct}%)", { label: result.label, pct })],
   };
 }
@@ -139,33 +157,81 @@ export const DOG_ENTER_PROBABILITY = 0.7;
 export const DOG_KEEP_PROBABILITY = 0.4;
 export const DOG_KEEP_MS = 2000;
 export const SPEECH_RESCUE_SCORE = 0.55;
+/**
+ * Свист и щебет голова иногда принимает за человека. Если по оценкам нейросети птицы
+ * явно сильнее речи (оценка «птицы» не ниже этой), верим птицам.
+ */
+export const BIRD_OVERRIDE_SCORE = 0.75;
 
-export class DogGate {
-  private lastDogAt = Number.NEGATIVE_INFINITY;
+/** Вход труднее выхода: звук, который только что подтвердили, держится на меньшей уверенности. */
+export class ClassGate {
+  private lastAt = Number.NEGATIVE_INFINITY;
 
-  /** Нужная уверенность прямо сейчас: ниже, если собаку только что подтвердили. */
+  constructor(
+    private readonly enter: number,
+    private readonly keep: number,
+    private readonly keepMs: number,
+  ) {}
+
+  /** Нужная уверенность прямо сейчас: ниже, если звук только что подтвердили. */
   minimum(now: number): number {
-    return now - this.lastDogAt <= DOG_KEEP_MS ? DOG_KEEP_PROBABILITY : DOG_ENTER_PROBABILITY;
+    return now - this.lastAt <= this.keepMs ? this.keep : this.enter;
   }
 
   confirm(now: number): void {
-    this.lastDogAt = now;
+    this.lastAt = now;
   }
 
   reset(): void {
-    this.lastDogAt = Number.NEGATIVE_INFINITY;
+    this.lastAt = Number.NEGATIVE_INFINITY;
   }
+}
+
+export class DogGate extends ClassGate {
+  constructor() {
+    super(DOG_ENTER_PROBABILITY, DOG_KEEP_PROBABILITY, DOG_KEEP_MS);
+  }
+}
+
+/**
+ * Птицы: пение идёт отдельными фразами с паузами, поэтому, как и у собаки, вход
+ * труднее выхода. Порог ниже собачьего: птицы не поднимают тревогу, и ошибка
+ * здесь дешевле.
+ */
+export const BIRD_ENTER_PROBABILITY = 0.6;
+export const BIRD_KEEP_PROBABILITY = 0.35;
+
+export class BirdGate extends ClassGate {
+  constructor() {
+    super(BIRD_ENTER_PROBABILITY, BIRD_KEEP_PROBABILITY, DOG_KEEP_MS);
+  }
+}
+
+export interface Gates {
+  dog: ClassGate;
+  animal: ClassGate;
+}
+
+export function newGates(): Gates {
+  return { dog: new DogGate(), animal: new BirdGate() };
 }
 
 /** Вердикт по голове по умолчанию, с готовыми порогами как подстраховкой для речи. */
 export function hybridVerdict(
   head: Head,
   out: { embedding: ArrayLike<number>; top: ReadonlyArray<readonly [string, number]> },
-  gate: DogGate,
+  gates: Gates | ClassGate,
   now: number,
 ): AiVerdict {
+  const g: Gates = gates instanceof ClassGate ? { dog: gates, animal: new BirdGate() } : gates;
   const r = predictHead(head, out.embedding);
-  if (r.label === "dog") {
+  const tv = threeFromAst(out.top);
+  if (r.label === "voice" && tv.top === "animal" && tv.score >= BIRD_OVERRIDE_SCORE) {
+    g.animal.confirm(now);
+    return verdictFromThree(tv, out.top);
+  }
+  if (r.label === "dog" || r.label === "animal") {
+    const gate = r.label === "dog" ? g.dog : g.animal;
     const min = gate.minimum(now);
     if (r.probability >= min) {
       gate.confirm(now);
@@ -175,7 +241,6 @@ export function hybridVerdict(
     return verdictFromHead(r, head.classes, DOG_ENTER_PROBABILITY);
   }
   // Голова не уверена: ясную речь по-прежнему узнают готовые пороги.
-  const tv = threeFromAst(out.top);
   if (tv.top === "voice" && tv.score >= SPEECH_RESCUE_SCORE) return verdictFromThree(tv, out.top);
   const other = head.classes.indexOf("other");
   return verdictFromHead({ label: "other", probability: other >= 0 ? r.all[other] : 1, all: r.all }, head.classes);
@@ -203,14 +268,15 @@ export function verdictFromThree(
   const best = top[0];
   const reasons =
     v.top === "other"
-      ? [best ? tr("Нейросеть слышит «{label}» — ни человека, ни собаки", { label: best[0] }) : tr("Нейросеть: ничего заметного")]
+      ? [best ? tr("Нейросеть слышит «{label}» — ни человека, ни собаки, ни птиц", { label: best[0] }) : tr("Нейросеть: ничего заметного")]
       : [tr("Нейросеть: «{label}» ({pct}%)", { label: v.label, pct: Math.round(v.score * 100) })];
   return {
     classification,
     top: v.top,
     topValue: v.top === "other" ? 100 : percent,
     rawTopLabel: v.label || (best ? best[0] : ""),
-    danger: v.top !== "other",
+    // Птицы определяются, но тревоги не поднимают.
+    danger: v.top === "voice" || v.top === "dog",
     reasons,
   };
 }

@@ -95,3 +95,23 @@ head learned to tell apart from animals; clear speech is rescued by the threshol
 dogs, mostly large and loud, so on your own dog and microphone the numbers will differ: record your
 dog with **Teach the site your sounds** to adapt it.
 
+## Birds
+
+Birds are the fourth sound of the laptop microphone: they are **named, with no alarm** (the class is
+`animal`, shown as "Birds"; nothing is written to the incident log). The default head has four
+classes and was trained with all 160 ESC-50 bird recordings (`scripts/fetch-bird-corpus.mjs`: chirping
+birds, crow, hen, rooster). Cross-validation over the ESC-50 folds (`scripts/eval-head-cv.mjs`,
+window level, 11 881 windows):
+
+| | built-in thresholds | default head |
+|---|---|---|
+| person | 87 % | 87 % |
+| dog | 83 % | 93 % |
+| birds | 88 % | 90 % |
+| other sounds without a false alarm | 81 % | 86 % |
+
+Two rules came from measurements: the head sometimes calls whistling a person, so birds win when the
+thresholds see them clearly stronger than speech (score >= 0.75); and birds are held on the display for
+1.5 s between phrases (`BirdGate`, enter 0.6 / keep 0.35). A bird *call* heard first as a dog can still
+raise a short dog alert (about 1.5 % of bird windows).
+

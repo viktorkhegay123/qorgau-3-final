@@ -42,6 +42,11 @@ async function hybrid(name) {
   for (let end = 16000; end <= x.length + 15999; end += 9600) {
     const chunk = x.slice(Math.max(0, end - YAMNET_WINDOW_SAMPLES), Math.min(end, x.length));
     if (chunk.length < 15600) continue;
+    // Как на сайте: слишком тихий звук нейросеть не слушает.
+    let peak = 0;
+    let sum = 0;
+    for (const v of chunk) { peak = Math.max(peak, Math.abs(v)); sum += v * v; }
+    if (peak < 0.008 || 10 * Math.log10(sum / chunk.length + 1e-12) < -46) { out.push("other"); continue; }
     const r = await session.run({ waveform: new ort.Tensor("float32", chunk, [chunk.length]) });
     const sc = r[session.outputNames[0]];
     const em = r[session.outputNames[1]];
@@ -78,6 +83,18 @@ for (const name of ["real-vehicle-01.wav", "real-nature-rain-01.wav", "real-natu
   const v = await hybrid(name);
   assert.ok(v.every((x) => x === "other"), `${name} must stay noise: ${v}`);
 }
-console.log("  ✓ speech -> person, bark -> dog, engine/rain/wind/quiet -> other noise");
+const birdsHybrid = await hybrid("real-bird-01.wav");
+assert.ok(birdsHybrid.includes("animal"), `birdsong is named: ${birdsHybrid}`);
+assert.ok(!birdsHybrid.includes("voice") && !birdsHybrid.includes("dog"), `birdsong is not a person or a dog: ${birdsHybrid}`);
+{
+  // Последнее окно после конца речи ещё держит её хвост; на сайте его не спрашивают (тишина),
+  // поэтому важно, что речь в целом — это речь, а не птицы.
+  const v = await hybrid("real-voice-01.wav");
+  const n = (c) => v.filter((x) => x === c).length;
+  assert.ok(n("voice") >= 3 && n("voice") > 2 * n("animal"), `speech is a person, not a bird: ${v}`);
+  assert.equal(v[0], "voice", "and it starts as a person");
+}
+assert.ok(!(await hybrid("real-dog-bark-01.wav")).includes("animal"), "a bark is not a bird");
+console.log("  ✓ speech -> person, bark -> dog, birdsong -> birds, engine/rain/wind/quiet -> other noise");
 
 console.log("\nALL YAMNET MODEL TESTS PASSED ✓");

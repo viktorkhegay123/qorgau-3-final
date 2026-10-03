@@ -22,13 +22,15 @@ if (files.length === 0) {
   process.exit(1);
 }
 
+import { CLASSES, labelOfPath } from "./lib/labels.mjs";
 const windows = files.flatMap((f) => JSON.parse(readFileSync(f, "utf8")));
+for (const w of windows) w.label = labelOfPath(w.session);
 const counts = {};
 for (const w of windows) counts[w.label] = (counts[w.label] ?? 0) + 1;
 console.log(`окон: ${windows.length}`, JSON.stringify(counts));
 
 const t0 = Date.now();
-const head = trainHead(windows, ["voice", "dog", "other"], { epochs: 200, l2: 0.001 });
+const head = trainHead(windows, CLASSES, { epochs: 200, l2: 0.001 });
 console.log(`обучено за ${((Date.now() - t0) / 1000).toFixed(0)} с`);
 
 const round = (a, digits = 5) => a.map((v) => Number(v.toPrecision(digits)));

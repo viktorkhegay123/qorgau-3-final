@@ -22,18 +22,13 @@ const RATE = 16000;
 const args = process.argv.slice(2);
 const extraDirs = args.flatMap((a, i) => (a === "--dir" ? [args[i + 1]] : []));
 const cacheFile = args.flatMap((a, i) => (a === "--cache" ? [args[i + 1]] : []))[0] ?? null;
-const CLASSES = ["voice", "dog", "other"];
+import { CLASSES, labelOfPath } from "./lib/labels.mjs";
 const only = args.includes("--only");
 
 const names = JSON.parse(readFileSync(path.join(ROOT, "public/models/yamnet-classes.json"), "utf8"));
 const modelPath = path.join(ROOT, "public/models/yamnet.onnx");
 
-function truthOf(file) {
-  const text = `${path.basename(path.dirname(file))}/${path.basename(file)}`;
-  if (/voice|speech|human|laugh|cough|cry/i.test(text)) return "voice";
-  if (/dog|bark/i.test(text)) return "dog";
-  return "other";
-}
+const truthOf = (file) => labelOfPath(file);
 function collect(dir) {
   const out = [];
   for (const entry of readdirSync(dir).sort()) {
@@ -117,7 +112,10 @@ if (cacheFile && existsSync(cacheFile)) {
 
 // Делим по исходному ФАЙЛУ, а не по файлу+условию: иначе одна и та же запись
 // («как есть» в обучении, «далеко» в проверке) утекает в проверку.
-for (const w of windows) w.session = w.session.split("|")[0];
+for (const w of windows) {
+  w.session = w.session.split("|")[0];
+  w.label = labelOfPath(w.session);
+}
 
 const byLabel = {};
 for (const w of windows) byLabel[w.label] = (byLabel[w.label] ?? 0) + 1;
