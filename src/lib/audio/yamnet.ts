@@ -10,7 +10,7 @@
 
 import { withBasePath } from "@/lib/basePath";
 import type { AiVerdict } from "./aiClassifier";
-import { DogGate, hybridVerdict, threeFromAst, verdictFromHead, verdictFromThree } from "./aiThree";
+import { hybridVerdict, newGates, threeFromAst, verdictFromHead, verdictFromThree } from "./aiThree";
 import { EMBEDDING_SIZE, predictHead, type Head } from "./head";
 import { getActiveHead } from "./headStore";
 
@@ -126,11 +126,11 @@ export async function classifyYamnet(audio: Float32Array): Promise<AiVerdict | n
   const head = getActiveHead();
   if (head) return verdictFromHead(predictHead(head, out.embedding), head.classes);
   // Иначе — голова по умолчанию (она точнее готовых порогов на собаке), а без неё пороги.
-  if (loaded?.defaultHead) return hybridVerdict(loaded.defaultHead, out, dogGate, Date.now());
+  if (loaded?.defaultHead) return hybridVerdict(loaded.defaultHead, out, gates, Date.now());
   return verdictFromThree(threeFromAst(out.top), out.top);
 }
 
-const dogGate = new DogGate();
+const gates = newGates();
 
 export interface YamnetOutput {
   /** «Отпечаток» звука: 1024 числа, среднее по кадрам модели. */

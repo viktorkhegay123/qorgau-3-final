@@ -127,4 +127,32 @@ const endedDog = carryVerdict(mergeReading(undefined, dogReading), quiet, 5000 +
 assert.equal(endedDog.status, "online", "but 1.2 s of quiet does");
 console.log("  ✓ enter 0.7 / keep 0.4 for 2 s; a dog is held 1.5 s and survives a 0.45 s pause between barks");
 
+console.log("\nTest 7: birds are named but raise no alarm");
+const { BirdGate, BIRD_ENTER_PROBABILITY, BIRD_KEEP_PROBABILITY, hybridVerdict: hybrid7, newGates } = await import("../src/lib/audio/aiThree.ts");
+assert.equal(threeFromAst([["Bird vocalization, bird call, bird song", 0.6]]).top, "animal");
+assert.equal(threeFromAst([["Chirp, tweet", 0.5], ["Speech", 0.1]]).top, "animal");
+assert.equal(threeFromAst([["Crow", 0.5]]).top, "animal");
+assert.equal(threeFromAst([["Bird", 0.1]]).top, "other", "a faint hint of a bird is not a bird");
+assert.equal(threeFromAst([["Speech", 0.6], ["Bird", 0.4]]).top, "voice", "speech over birdsong is a person");
+assert.equal(threeFromAst([["Dog", 0.5], ["Crow", 0.3]]).top, "dog");
+const bird = verdictFromThree(threeFromAst([["Bird", 0.7]]), [["Bird", 0.7]]);
+assert.equal(bird.top, "animal");
+assert.equal(bird.danger, false, "birds are safe");
+assert.equal(Object.values(bird.classification).reduce((a, b) => a + b, 0), 100);
+const birdReading = makeReading("d", "mic", f, w, null, null, 9000, bird, "room");
+assert.equal(birdReading.status, "online", "no alert for birds");
+assert.equal(birdReading.top, "animal");
+assert.equal(birdReading.alertUntil, 0);
+const birdGate = new BirdGate();
+assert.equal(birdGate.minimum(0), BIRD_ENTER_PROBABILITY);
+birdGate.confirm(100);
+assert.equal(birdGate.minimum(500), BIRD_KEEP_PROBABILITY);
+assert.ok(BIRD_ENTER_PROBABILITY < DOG_ENTER_PROBABILITY, "a bird is cheaper to name than a dog is to alarm");
+// Голова: птицы определяются, но danger=false
+const head4 = { classes: ["voice", "dog", "animal", "other"], mean: new Array(1024).fill(0), scale: new Array(1024).fill(1), weights: new Array(4 * 1024).fill(0), bias: [0, 0, 6, 0], trainedOn: 1, trainedAt: 0 };
+const headBird = hybrid7(head4, { embedding: new Float32Array(1024), top: [] }, newGates(), 0);
+assert.equal(headBird.top, "animal", "the head names a bird");
+assert.equal(headBird.danger, false);
+console.log("  ✓ bird labels -> Birds (no alarm); speech or a dog over birdsong wins; the head names birds without raising an alert");
+
 console.log("\nALL NEURAL-NET THREE-CLASS TESTS PASSED ✓");

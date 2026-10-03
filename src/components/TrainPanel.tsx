@@ -15,8 +15,10 @@ import { SOUND_CLASS_LABELS } from "@/lib/types";
  * с вашего микрофона и в вашей комнате. Учится за секунды, видеокарта не нужна.
  */
 
-const CLASSES = ["voice", "dog", "other"] as const;
+const CLASSES = ["voice", "dog", "animal", "other"] as const;
 type ClassId = (typeof CLASSES)[number];
+/** Без этих трёх обучать нельзя; птицы — по желанию (без них ваша «голова» птиц не знает). */
+const REQUIRED: readonly ClassId[] = ["voice", "dog", "other"];
 
 const RECORD_SECONDS = 15;
 const STEP_MS = 500;
@@ -27,6 +29,7 @@ const MIN_PEAK = 0.008;
 const HINTS: Record<ClassId, string> = {
   voice: "Говорите, читайте вслух, включите видео с разговором. Разными голосами и на разном расстоянии.",
   dog: "Включите лай собаки (видео, динамик). Лучше разные собаки и разная громкость.",
+  animal: "Необязательно: пение и крики птиц (видео, динамик). Тревоги не будет, сайт просто назовёт их.",
   other: "Всё остальное: вентилятор, клавиатура, шаги, музыка, дождь, шум улицы, телевизор без речи.",
 };
 
@@ -45,6 +48,7 @@ interface Result {
   test: number;
   defaults: Record<string, { right: number; total: number }> | null;
   trained: Record<string, { right: number; total: number }> | null;
+  classes: readonly ClassId[];
   note: string | null;
   /** Включено ли обучение: только если оно не хуже готовых порогов. */
   enabled: boolean;
@@ -146,11 +150,13 @@ export function TrainPanel({
     try {
       const stored: StoredSample[] = await allSamples();
       const have = countByLabel(stored);
-      const missing = CLASSES.filter((c) => !have[c]);
-      const few = CLASSES.filter((c) => (have[c] ?? 0) < MIN_PER_CLASS);
+      // Учим на тех звуках, что записаны; обязательные три должны быть.
+      const present = CLASSES.filter((c) => (have[c] ?? 0) > 0);
+      const missing = REQUIRED.filter((c) => !have[c]);
+      const few = present.filter((c) => (have[c] ?? 0) < MIN_PER_CLASS);
       if (missing.length > 0) {
         setError(
-          t("Нет записей для: {names}. Запишите каждый из трёх звуков.", {
+          t("Нет записей для: {names}. Запишите эти звуки.", {
             names: missing.map((c) => SOUND_CLASS_LABELS[c]).join(", "),
           }),
         );
@@ -162,11 +168,11 @@ export function TrainPanel({
       let trained: Result["trained"] = null;
       let note: string | null = null;
       const testClasses = new Set(test.map((s) => s.label));
-      if (test.length > 0 && CLASSES.every((c) => testClasses.has(c))) {
-        const probe = trainHead(trainSet, CLASSES, { epochs: 150, l2: 0.01 });
+      if (test.length > 0 && present.every((c) => testClasses.has(c))) {
+        const probe = trainHead(trainSet, present, { epochs: 150, l2: 0.01 });
         const rep = evaluateHead(probe, test, HEAD_MIN_PROBABILITY);
         trained = rep.perClass;
-        defaults = Object.fromEntries(CLASSES.map((c) => [c, { right: 0, total: 0 }]));
+        defaults = Object.fromEntries(present.map((c) => [c, { right: 0, total: 0 }]));
         const testSessions = new Set(test.map((s) => s.session));
         for (const s of stored) {
           if (!testSessions.has(s.session)) continue;
@@ -183,7 +189,7 @@ export function TrainPanel({
           "Проверить честно пока нельзя: запишите каждый звук минимум дважды, в разное время. Обучение всё равно выполнено на всех записях.",
         );
       }
-      const final = trainHead(samples, CLASSES, { epochs: 150, l2: 0.01 });
+      const final = trainHead(samples, present, { epochs: 150, l2: 0.01 });
       saveHead(final);
       setHead(final);
 
@@ -198,7 +204,7 @@ export function TrainPanel({
           names: few.map((c) => SOUND_CLASS_LABELS[c]).join(", "),
         });
       } else {
-        const diffs = CLASSES.map((c) => rate(trained?.[c]) - rate(defaults?.[c]));
+        const diffs = present.map((c) => rate(trained?.[c]) - rate(defaults?.[c]));
         const worst = Math.min(...diffs);
         const mean = diffs.reduce((a, b) => a + b, 0) / diffs.length;
         enabled = worst >= -TOLERANCE && mean > 0;
@@ -208,7 +214,7 @@ export function TrainPanel({
       }
       setHeadEnabled(enabled);
       setUseHead(enabled);
-      setResult({ samples: samples.length, test: test.length, defaults, trained, note, enabled, why });
+      setResult({ samples: samples.length, test: test.length, defaults, trained, classes: present, note, enabled, why });
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     } finally {
@@ -333,7 +339,7 @@ export function TrainPanel({
                   </tr>
                 </thead>
                 <tbody>
-                  {CLASSES.map((c) => (
+                  {result.classes.map((c) => (
                     <tr key={c}>
                       <td className="py-0.5">{SOUND_CLASS_LABELS[c]}</td>
                       <td className="py-0.5 font-mono tabular-nums">{pct(result.defaults?.[c])}</td>

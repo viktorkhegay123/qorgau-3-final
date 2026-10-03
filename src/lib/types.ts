@@ -30,7 +30,7 @@ export const SOUND_CLASS_LABELS: Record<SoundClass, string> = {
     return tr("Природа");
   },
   get animal() {
-    return tr("Птицы, звери");
+    return tr("Птицы");
   },
   get voice() {
     return tr("Человек");
@@ -52,8 +52,8 @@ export const SOUND_CLASS_LABELS: Record<SoundClass, string> = {
   },
 };
 
-/** The laptop microphone tells only these three apart; the rest is noise. */
-export const MIC_CLASSES: readonly SoundClass[] = ["voice", "dog", "other"];
+/** The laptop microphone tells only these apart (birds raise no alarm); the rest is noise. */
+export const MIC_CLASSES: readonly SoundClass[] = ["voice", "dog", "animal", "other"];
 
 /** A word more about each class, for tooltips and the about page. */
 export const SOUND_CLASS_HINTS: Record<SoundClass, string> = {
