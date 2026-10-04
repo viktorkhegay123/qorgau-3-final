@@ -21,7 +21,7 @@ import {
 } from "@/lib/audio/yamnet";
 import { needsFullWindow } from "@/lib/audio/streamVerdict";
 import type { PublishFeatures } from "@/hooks/useReadings";
-import { bandLabel } from "@/lib/audio/features";
+import { bandLabel, type Features } from "@/lib/audio/features";
 import { QUIET_ASK_MS, QuietTracker } from "@/lib/audio/endpoint";
 import { OVERLOAD_CLEAR_PERCENT, OVERLOAD_WARN_PERCENT } from "@/lib/audio/overload";
 import type { AiVerdict } from "@/lib/audio/aiClassifier";
@@ -108,6 +108,7 @@ function BoardRow({
   onDisconnect,
   onRetry,
   onOpen,
+  onToggleStreamAi,
 }: {
   board: Board;
   devices: Device[];
@@ -115,6 +116,7 @@ function BoardRow({
   onDisconnect: () => void;
   onRetry: () => void;
   onOpen: () => void;
+  onToggleStreamAi?: () => void;
 }) {
   const { t } = useLang();
   const device = devices.find((d) => d.id === board.deviceId) ?? null;
@@ -216,21 +218,52 @@ function BoardRow({
       )}
 
       {board.state === "listening" && (
-        <label className="mt-2 flex items-center gap-2 text-[11px] text-faint">
-          <span className="shrink-0">→</span>
-          <select
-            value={board.deviceId ?? ""}
-            onChange={(event) => onBind(event.target.value)}
-            className={`${selectClass} py-1.5 text-[12px]`}
-          >
-            {board.deviceId === null && <option value="">{t("выберите устройство")}</option>}
-            {devices.map((d) => (
-              <option key={d.id} value={d.id}>
-                {d.name} · {d.id}
-              </option>
-            ))}
-          </select>
-        </label>
+        <div className="mt-2 space-y-2">
+          <label className="flex items-center gap-2 text-[11px] text-faint">
+            <span className="shrink-0">→</span>
+            <select
+              value={board.deviceId ?? ""}
+              onChange={(event) => onBind(event.target.value)}
+              className={`${selectClass} py-1.5 text-[12px]`}
+            >
+              {board.deviceId === null && <option value="">{t("выберите устройство")}</option>}
+              {devices.map((d) => (
+                <option key={d.id} value={d.id}>
+                  {d.name} · {d.id}
+                </option>
+              ))}
+            </select>
+          </label>
+
+          {onToggleStreamAi && (
+            <div className="flex items-center justify-between gap-2 border-t border-edge/60 pt-2 text-[11px]">
+              <span className="text-faint">
+                {board.streamAi
+                  ? t("Аудиопоток в ИИ YAMNet активен")
+                  : t("Анализ по правилам DSP платы")}
+              </span>
+              <button
+                type="button"
+                onClick={onToggleStreamAi}
+                className={`inline-flex shrink-0 items-center gap-1.5 rounded-lg px-2.5 py-1 text-[11px] font-medium transition-all duration-200 active:scale-95 ${
+                  board.streamAi
+                    ? "bg-accent text-white shadow-sm hover:bg-accent/90"
+                    : "bg-raised text-muted hover:text-ink hover:bg-raised/80"
+                }`}
+                title={
+                  board.streamAi
+                    ? t("Звук с платы передаётся в Google YAMNet (как микрофон ноутбука). Нажмите для возврата к DSP платы.")
+                    : t("Включить нейросеть YAMNet для этой платы (точное распознавание как у микрофона ноутбука).")
+                }
+              >
+                <span
+                  className={`h-1.5 w-1.5 rounded-full ${board.streamAi ? "animate-pulse bg-white" : "bg-muted"}`}
+                />
+                {board.streamAi ? t("🧠 YAMNet ИИ") : t("⚡ Включить ИИ")}
+              </button>
+            </div>
+          )}
+        </div>
       )}
     </li>
   );
@@ -328,8 +361,12 @@ export function SensorPanel({
   const aiRunningRef = useRef<boolean>(false);
   const latestFeaturesRef = useRef<Record<string, any>>({});
 
+  const pcmBuffersRef = useRef<Map<string, { buffer: Float32Array; head: number }>>(new Map());
+
+  const isAnyAiStreaming = micOn || boards.boards.some((b) => b.streamAi);
+
   useEffect(() => {
-    if (aiMode && micOn && !isYamnetReady()) {
+    if (aiMode && isAnyAiStreaming && !isYamnetReady()) {
       setAiLoading(true);
       loadYamnet((percent) => {
         setAiProgressText(tr("Загрузка нейросети ИИ: {n}%", { n: percent }));
@@ -343,7 +380,7 @@ export function SensorPanel({
           setAiProgressText(null);
         });
     }
-  }, [aiMode, micOn]);
+  }, [aiMode, isAnyAiStreaming]);
 
   /** Последние две секунды звука для записи обучающих примеров. */
   const getTrainWindow = useCallback((): Float32Array | null => {
@@ -356,17 +393,39 @@ export function SensorPanel({
   }, []);
 
   const handleAudioPcm = useCallback(
-    async (deviceId: string, source: "mic" | "sample", pcmChunk: Float32Array) => {
-      // The net is only for the laptop microphone; test sounds use the rules.
-      if (!aiMode || source !== "mic") return;
+    async (
+      deviceId: string,
+      source: "mic" | "sample" | "esp32",
+      pcmChunk: Float32Array,
+      features?: Features,
+      deviceQuietMs?: number,
+    ) => {
+      // The net is for the laptop microphone or ESP32 board streaming; test sounds use the rules.
+      if (!aiMode || (source !== "mic" && source !== "esp32")) return;
 
-      const buf = pcmBufferRef.current;
-      let head = pcmHeadRef.current;
+      if (features) {
+        latestFeaturesRef.current[deviceId] = features;
+      }
+
+      let deviceBuf = pcmBuffersRef.current.get(deviceId);
+      if (!deviceBuf) {
+        deviceBuf = { buffer: new Float32Array(YAMNET_WINDOW_SAMPLES), head: 0 };
+        pcmBuffersRef.current.set(deviceId, deviceBuf);
+      }
+
+      const buf = deviceBuf.buffer;
+      let head = deviceBuf.head;
       for (let i = 0; i < pcmChunk.length; i++) {
         buf[head] = pcmChunk[i];
         head = (head + 1) % buf.length;
       }
-      pcmHeadRef.current = head;
+      deviceBuf.head = head;
+
+      // Keep single buffer updated for getTrainWindow (used by calibration / train panels)
+      if (source === "mic" || deviceId === sensorDeviceId) {
+        pcmBufferRef.current.set(buf);
+        pcmHeadRef.current = head;
+      }
 
       if (aiRunningRef.current) return;
 
@@ -392,9 +451,9 @@ export function SensorPanel({
       try {
         const startedAt = performance.now();
         // On silence the net is not asked: the sound is over and nothing may alert.
-        // Название «Птицы» держится в паузах между фразами внутри решателя (streamVerdict.ts).
+        const quietMs = source === "mic" ? quietRef.current.quietMs : (deviceQuietMs ?? 0);
         const verdict: AiVerdict | null =
-          quietRef.current.quietMs >= QUIET_ASK_MS ? quietYamnetVerdict() : await classifyYamnet(linear, { frameOnly: !fullWindow });
+          quietMs >= QUIET_ASK_MS ? quietYamnetVerdict() : await classifyYamnet(linear, { frameOnly: !fullWindow });
         setAiMs(Math.round(performance.now() - startedAt));
         if (verdict && latestFeaturesRef.current[deviceId]) {
           publish(deviceId, source, latestFeaturesRef.current[deviceId], {
@@ -408,8 +467,17 @@ export function SensorPanel({
         aiRunningRef.current = false;
       }
     },
-    [aiMode, publish, sensitivity],
+    [aiMode, publish, sensitivity, sensorDeviceId],
   );
+
+  useEffect(() => {
+    boards.setAudioListener((deviceId, pcmChunk, features, quietMs) => {
+      void handleAudioPcm(deviceId, "esp32", pcmChunk, features, quietMs);
+    });
+    return () => {
+      boards.setAudioListener(null);
+    };
+  }, [boards, handleAudioPcm]);
 
   useEffect(() => onMicChange(micOn), [micOn, onMicChange]);
 
@@ -612,6 +680,7 @@ export function SensorPanel({
                   onDisconnect={() => boards.disconnect(board.key)}
                   onRetry={() => boards.retry(board.key)}
                   onOpen={() => board.deviceId && onSelectDevice(board.deviceId)}
+                  onToggleStreamAi={() => void boards.toggleStreamAi(board.key)}
                 />
               ))}
             </ul>

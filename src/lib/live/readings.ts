@@ -250,11 +250,11 @@ export function makeReading(
   sensitivity?: SensitivityMode,
 ): LiveReading {
   const effectiveSensitivity: SensitivityMode =
-    sensitivity ?? (source === "mic" ? "room" : "balanced");
+    sensitivity ?? (source === "mic" || ai !== null ? "room" : "balanced");
   const cfg = SENSITIVITY_CONFIGS[effectiveSensitivity];
 
-  // The laptop microphone tells a person, a dog, birds, a gunshot, a chainsaw and a car apart; the rest is other noise.
-  if (ai && source === "mic") ai = simplifyAi(ai);
+  // The laptop microphone and ESP32 tell a person, a dog, birds, a gunshot, a chainsaw and a car apart; the rest is other noise.
+  if (ai && (source === "mic" || source === "esp32")) ai = simplifyAi(ai);
 
   if (ai) {
     const isDanger = ai.danger || isAlertClass(ai.top);

@@ -129,7 +129,7 @@ export function useReadings(): ReadingsResult {
       const previous = latest.current[deviceId];
       const window = (windows.current[deviceId] ??= new ListeningWindow());
       const chosenSensitivity =
-        extras?.sensitivity ?? (source === "mic" ? sensitivityRef.current : "balanced");
+        extras?.sensitivity ?? (source === "mic" || extras?.ai ? sensitivityRef.current : "balanced");
       const now = Date.now();
       const windowNow = window.push(features);
       const carried = extras?.aiOwned ? carryVerdict(previous, features, now, extras?.quietMs ?? 0) : null;

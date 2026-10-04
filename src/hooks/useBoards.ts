@@ -17,6 +17,9 @@ import {
   type SerialHandle,
   type SerialPortLike,
 } from "@/lib/audio/serialSensor";
+import { AutoGain, loadStoredGain } from "@/lib/audio/autogain";
+import { FeatureExtractor, type Features } from "@/lib/audio/features";
+import { QuietTracker } from "@/lib/audio/endpoint";
 import { isLegacyFakeDevice, isValidId, normaliseId } from "@/lib/devices/store";
 import type { PublishFeatures } from "@/hooks/useReadings";
 import { tr } from "@/lib/i18n";
@@ -57,6 +60,8 @@ export interface Board {
   gps: BoardGps | null;
   /** The board's own latest decision; null for firmware that does not classify. */
   verdict: BoardVerdict | null;
+  /** Включен ли живой аудиопоток с платы в ИИ YAMNet */
+  streamAi?: boolean;
 }
 
 export interface BoardsOptions {
@@ -92,6 +97,12 @@ export interface BoardsResult {
    * записи шлёт сырой звук вместо признаков. Возвращает 16-битные отсчёты, 16 кГц.
    */
   record: (key: string, seconds: number, onProgress?: (samples: number) => void) => Promise<Int16Array>;
+  /** Переключает непрерывный стриминг звука с платы в ИИ YAMNet */
+  toggleStreamAi: (key: string, enabled?: boolean) => Promise<void>;
+  /** Подключает приёмник аудиопотока для YAMNet (SensorPanel) */
+  setAudioListener: (
+    listener: ((deviceId: string, pcmChunk: Float32Array, features?: Features, quietMs?: number) => void) | null,
+  ) => void;
 }
 
 const BINDINGS_KEY = "qorgau.bindings.v1";
@@ -146,6 +157,9 @@ interface Slot {
   port: SerialPortLike;
   handle: SerialHandle | null;
   recording?: Recording;
+  extractor?: FeatureExtractor;
+  autoGain?: AutoGain;
+  quietTracker?: QuietTracker;
 }
 
 let slotCounter = 0;
@@ -182,6 +196,9 @@ function createSlotHandlers(
   routeFor: (boardId: string) => string,
   opts: { current: BoardsOptions },
   slots: { current: Map<string, Slot> },
+  audioListener?: {
+    current: ((deviceId: string, pcmChunk: Float32Array, features?: Features, quietMs?: number) => void) | null;
+  },
 ) {
   const identify = (boardId: string | null) => {
     if (!boardId) return;
@@ -292,12 +309,38 @@ function createSlotHandlers(
 
   const onPcm = (pcm: Int16Array) => {
     const rec = slot.recording;
-    if (!rec) return;
-    rec.chunks.push(pcm);
-    rec.samples += pcm.length;
-    rec.lastAt = Date.now();
-    rec.onProgress?.(rec.samples);
-    if (rec.samples >= rec.target) rec.done();
+    if (rec) {
+      rec.chunks.push(pcm);
+      rec.samples += pcm.length;
+      rec.lastAt = Date.now();
+      rec.onProgress?.(rec.samples);
+      if (rec.samples >= rec.target) rec.done();
+    }
+
+    if (slot.board.streamAi && slot.board.deviceId) {
+      slot.board.frames += 1;
+      slot.board.lastAt = Date.now();
+
+      const floatChunk = new Float32Array(pcm.length);
+      for (let i = 0; i < pcm.length; i++) {
+        floatChunk[i] = pcm[i] / 32768.0;
+      }
+
+      if (!slot.autoGain) slot.autoGain = new AutoGain(loadStoredGain());
+      slot.autoGain.process(floatChunk);
+
+      if (!slot.extractor) slot.extractor = new FeatureExtractor(16000);
+      const features = slot.extractor.extract(floatChunk);
+
+      if (!slot.quietTracker) slot.quietTracker = new QuietTracker();
+      const quietMs = slot.quietTracker.push(features.rms, 64);
+
+      opts.current.publish(slot.board.deviceId, "esp32", features, {
+        aiOwned: true,
+        quietMs,
+      });
+      audioListener?.current?.(slot.board.deviceId, floatChunk, features, quietMs);
+    }
   };
 
   return { onFrame, onHello, onGps, onCam, onPcm, onError, onClose };
@@ -314,6 +357,16 @@ export function useBoards(options: BoardsOptions): BoardsResult {
   const alive = useRef(false);
   const opts = useRef(options);
   opts.current = options;
+  const audioListener = useRef<
+    ((deviceId: string, pcmChunk: Float32Array, features?: Features, quietMs?: number) => void) | null
+  >(null);
+
+  const setAudioListener = useCallback(
+    (listener: ((deviceId: string, pcmChunk: Float32Array, features?: Features, quietMs?: number) => void) | null) => {
+      audioListener.current = listener;
+    },
+    [],
+  );
 
   const flush = useCallback(() => {
     setBoards([...slots.current.values()].map((slot) => ({ ...slot.board })));
@@ -366,7 +419,7 @@ export function useBoards(options: BoardsOptions): BoardsResult {
       slots.current.set(key, slot);
       flush();
 
-      const handlers = createSlotHandlers(slot, key, flush, routeFor, opts, slots);
+      const handlers = createSlotHandlers(slot, key, flush, routeFor, opts, slots, audioListener);
       try {
         slot.handle = await openPort(port, handlers);
         // Unmounted while the port was opening: let it go again.
@@ -467,7 +520,7 @@ export function useBoards(options: BoardsOptions): BoardsResult {
           await slot.handle?.stop();
         } catch {}
         slot.handle = null;
-        const handlers = createSlotHandlers(slot, key, flush, routeFor, opts, slots);
+        const handlers = createSlotHandlers(slot, key, flush, routeFor, opts, slots, audioListener);
         try {
           slot.handle = await openPort(slot.port, handlers);
           slot.board.state = "listening";
@@ -525,6 +578,36 @@ export function useBoards(options: BoardsOptions): BoardsResult {
     [],
   );
 
+  const toggleStreamAi = useCallback(
+    async (key: string, enabled?: boolean) => {
+      const slot = slots.current.get(key);
+      if (!slot) return;
+      const target = enabled !== undefined ? enabled : !slot.board.streamAi;
+      slot.board.streamAi = target;
+      flush();
+      if (slot.handle) {
+        try {
+          await slot.handle.send({ set: { stream: target ? 1 : 0 } });
+        } catch (e) {
+          console.warn("[useBoards] Failed to toggle stream:", e);
+        }
+      }
+    },
+    [flush],
+  );
+
+  useEffect(() => {
+    // Keepalive: прошивка останавливает стриминг через 70с, если не обновлять команду.
+    const keepaliveTimer = window.setInterval(() => {
+      for (const slot of slots.current.values()) {
+        if (slot.board.streamAi && slot.handle) {
+          slot.handle.send({ set: { stream: 1 } }).catch(() => {});
+        }
+      }
+    }, 20000);
+    return () => window.clearInterval(keepaliveTimer);
+  }, []);
+
   const record = useCallback(
     async (key: string, seconds: number, onProgress?: (samples: number) => void): Promise<Int16Array> => {
       const slot = slots.current.get(key);
@@ -562,7 +645,7 @@ export function useBoards(options: BoardsOptions): BoardsResult {
         rec = slot.recording as Recording | undefined;
         slot.recording = undefined;
         try {
-          await slot.handle?.send({ set: { stream: 0 } });
+          await slot.handle?.send({ set: { stream: slot.board.streamAi ? 1 : 0 } });
         } catch {
           // Порт уже закрыт: плата сама остановит поток через минуту.
         }
@@ -582,7 +665,31 @@ export function useBoards(options: BoardsOptions): BoardsResult {
   );
 
   return useMemo(
-    () => ({ boards, supported, connect, disconnect, retry, bind, writeId, requestSnapshot, record }),
-    [boards, supported, connect, disconnect, retry, bind, writeId, requestSnapshot, record],
+    () => ({
+      boards,
+      supported,
+      connect,
+      disconnect,
+      retry,
+      bind,
+      writeId,
+      requestSnapshot,
+      record,
+      toggleStreamAi,
+      setAudioListener,
+    }),
+    [
+      boards,
+      supported,
+      connect,
+      disconnect,
+      retry,
+      bind,
+      writeId,
+      requestSnapshot,
+      record,
+      toggleStreamAi,
+      setAudioListener,
+    ],
   );
 }
