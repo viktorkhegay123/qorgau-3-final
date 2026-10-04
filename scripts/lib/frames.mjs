@@ -106,7 +106,7 @@ export function streamSamples(streams, foldOut, { minOverlapS = 0.2, stride = 2 
     const n = seen.get(key) ?? 0;
     seen.set(key, n + 1);
     if (n % stride !== 0) continue;
-    out.push({ session: `${m.session}|${m.variant}`, label, embedding: embeddingOf(streams, i) });
+    out.push({ session: `${m.session}|${m.variant}`, label, kind: m.kind, fold: m.fold, stream: true, embedding: embeddingOf(streams, i) });
   }
   return out;
 }
@@ -121,7 +121,7 @@ export function frameSamples(frames, foldOut, perSessionCap = 24) {
     const c = taken.get(m.session) ?? 0;
     if (c >= perSessionCap) continue;
     taken.set(m.session, c + 1);
-    out.push({ session: m.session, label: m.label, embedding: embeddingOf(frames, i) });
+    out.push({ session: m.session, label: m.label, kind: m.kind, fold: m.fold, stream: false, embedding: embeddingOf(frames, i) });
   }
   return out;
 }
