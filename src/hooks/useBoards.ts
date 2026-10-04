@@ -594,6 +594,7 @@ export function useBoards(options: BoardsOptions): BoardsResult {
       const slot = slots.current.get(key);
       if (!slot) return;
       const target = enabled !== undefined ? enabled : !slot.board.streamAi;
+      if (slot.board.streamAi === target) return;
       slot.board.streamAi = target;
       flush();
       if (slot.handle) {

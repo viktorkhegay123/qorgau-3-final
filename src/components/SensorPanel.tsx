@@ -108,7 +108,6 @@ function BoardRow({
   onDisconnect,
   onRetry,
   onOpen,
-  onToggleStreamAi,
 }: {
   board: Board;
   devices: Device[];
@@ -116,7 +115,6 @@ function BoardRow({
   onDisconnect: () => void;
   onRetry: () => void;
   onOpen: () => void;
-  onToggleStreamAi?: () => void;
 }) {
   const { t } = useLang();
   const device = devices.find((d) => d.id === board.deviceId) ?? null;
@@ -235,34 +233,6 @@ function BoardRow({
             </select>
           </label>
 
-          {onToggleStreamAi && (
-            <div className="flex items-center justify-between gap-2 border-t border-edge/60 pt-2 text-[11px]">
-              <span className="text-faint">
-                {board.streamAi
-                  ? t("Аудиопоток в ИИ YAMNet активен")
-                  : t("Анализ по правилам DSP платы")}
-              </span>
-              <button
-                type="button"
-                onClick={onToggleStreamAi}
-                className={`inline-flex shrink-0 items-center gap-1.5 rounded-lg px-2.5 py-1 text-[11px] font-medium transition-all duration-200 active:scale-95 ${
-                  board.streamAi
-                    ? "bg-accent text-white shadow-sm hover:bg-accent/90"
-                    : "bg-raised text-muted hover:text-ink hover:bg-raised/80"
-                }`}
-                title={
-                  board.streamAi
-                    ? t("Звук с платы передаётся в Google YAMNet (как микрофон ноутбука). Нажмите для возврата к DSP платы.")
-                    : t("Включить нейросеть YAMNet для этой платы (точное распознавание как у микрофона ноутбука).")
-                }
-              >
-                <span
-                  className={`h-1.5 w-1.5 rounded-full ${board.streamAi ? "animate-pulse bg-white" : "bg-muted"}`}
-                />
-                {board.streamAi ? t("🧠 YAMNet ИИ") : t("⚡ Включить ИИ")}
-              </button>
-            </div>
-          )}
         </div>
       )}
     </li>
@@ -364,6 +334,15 @@ export function SensorPanel({
   const pcmBuffersRef = useRef<Map<string, { buffer: Float32Array; head: number }>>(new Map());
 
   const isAnyAiStreaming = micOn || boards.boards.some((b) => b.streamAi);
+
+  useEffect(() => {
+    boards.boards.forEach((b) => {
+      if (b.streamAi !== aiMode) {
+        void boards.toggleStreamAi(b.key, aiMode);
+      }
+    });
+  }, [aiMode, boards.boards, boards.toggleStreamAi]);
+
 
   useEffect(() => {
     if (aiMode && isAnyAiStreaming && !isYamnetReady()) {
@@ -681,7 +660,6 @@ export function SensorPanel({
                   onDisconnect={() => boards.disconnect(board.key)}
                   onRetry={() => boards.retry(board.key)}
                   onOpen={() => board.deviceId && onSelectDevice(board.deviceId)}
-                  onToggleStreamAi={() => void boards.toggleStreamAi(board.key)}
                 />
               ))}
             </ul>
