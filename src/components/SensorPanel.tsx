@@ -442,7 +442,8 @@ export function SensorPanel({
         const abs = Math.abs(linear[i]);
         if (abs > maxAbs) maxAbs = abs;
       }
-      if (maxAbs < 0.008) return;
+      const minAbs = source === "esp32" ? 0.002 : 0.008;
+      if (maxAbs < minAbs) return;
 
       // Полное окно 2 с (собака, человек) — раз в 0,3 с; между ними только последняя секунда: ответ быстрее и чаще.
       const fullWindow = needsFullWindow(now, lastFullWindowRef.current);

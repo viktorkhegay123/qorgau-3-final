@@ -160,6 +160,8 @@ interface Slot {
   extractor?: FeatureExtractor;
   autoGain?: AutoGain;
   quietTracker?: QuietTracker;
+  dcPrevIn?: number;
+  dcPrevOut?: number;
 }
 
 let slotCounter = 0;
@@ -322,11 +324,20 @@ function createSlotHandlers(
       slot.board.lastAt = Date.now();
 
       const floatChunk = new Float32Array(pcm.length);
+      let dcIn = slot.dcPrevIn ?? 0;
+      let dcOut = slot.dcPrevOut ?? 0;
       for (let i = 0; i < pcm.length; i++) {
-        floatChunk[i] = pcm[i] / 32768.0;
+        const raw = pcm[i] / 32768.0;
+        // Однополюсный DC-block фильтр (~15 Гц), устраняющий постоянное смещение микрофона
+        const y = raw - dcIn + 0.995 * dcOut;
+        dcIn = raw;
+        dcOut = y;
+        floatChunk[i] = y;
       }
+      slot.dcPrevIn = dcIn;
+      slot.dcPrevOut = dcOut;
 
-      if (!slot.autoGain) slot.autoGain = new AutoGain(loadStoredGain());
+      if (!slot.autoGain) slot.autoGain = new AutoGain(loadStoredGain() || 20);
       slot.autoGain.process(floatChunk);
 
       if (!slot.extractor) slot.extractor = new FeatureExtractor(16000);
