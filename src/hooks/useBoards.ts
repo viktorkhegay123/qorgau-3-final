@@ -327,17 +327,18 @@ function createSlotHandlers(
       let dcIn = slot.dcPrevIn ?? 0;
       let dcOut = slot.dcPrevOut ?? 0;
       for (let i = 0; i < pcm.length; i++) {
-        const raw = pcm[i] / 32768.0;
-        // Однополюсный DC-block фильтр (~15 Гц), устраняющий постоянное смещение микрофона
-        const y = raw - dcIn + 0.995 * dcOut;
+        // Базовое предусиление x4 (+12 дБ) для малочувствительного микрофона INMP441
+        const raw = (pcm[i] / 32768.0) * 4.0;
+        // Фильтр высоких частот ~90 Гц + устранение DC-смещения и низкочастотных наводок USB/I2S
+        const y = raw - dcIn + 0.965 * dcOut;
         dcIn = raw;
         dcOut = y;
-        floatChunk[i] = y;
+        floatChunk[i] = y > 1 ? 1 : y < -1 ? -1 : y;
       }
       slot.dcPrevIn = dcIn;
       slot.dcPrevOut = dcOut;
 
-      if (!slot.autoGain) slot.autoGain = new AutoGain(loadStoredGain() || 20);
+      if (!slot.autoGain) slot.autoGain = new AutoGain(loadStoredGain() || 15);
       slot.autoGain.process(floatChunk);
 
       if (!slot.extractor) slot.extractor = new FeatureExtractor(16000);

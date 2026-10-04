@@ -26,8 +26,8 @@ export interface ThreeTuning {
   machine?: number;
 }
 
-/** Подобрано по 395 записям (окно 2 с): scripts/eval-ast-three.mjs. */
-export const AI_THREE_TUNING: ThreeTuning = { voice: 0.25, dog: 0.15, bird: 0.3, machine: 0.8 };
+/** Подобрано по 395 записям (окно 2 с): scripts/eval-ast-three.mjs. Порог собаки 0.30 исключает ложный лай на паузах речи. */
+export const AI_THREE_TUNING: ThreeTuning = { voice: 0.25, dog: 0.30, bird: 0.3, machine: 0.8 };
 
 const VOICE_LABELS = new Set([
   "Speech", "Male speech, man speaking", "Female speech, woman speaking", "Child speech, kid speaking",

@@ -120,11 +120,10 @@ export const FRAME_TUNING: FrameTuning = {
     // Выстрел: короткий, поэтому подтверждаем любой техникой AudioSet (находит 97 % вместо 95 % и держится
     // 88 % вместо 73 %), а порог головы выше (фейерверки, хлопки и гроза похожи). Тревогу держит readings.ts (4 с).
     gunshot: { enter: 0.8, keep: 0.4, minAudioSet: 0.15, evidence: 1, holdMs: 0, sureHead: 1.01, confirm: 1 },
-    // Бензопила: AudioSet часто зовёт её «Vehicle»/«Power tool», а не «Chainsaw», поэтому подтверждение — любая
-    // техника; голова не ниже 0.9 включает класс и без подтверждения (первые кадры звука); пила «газует» —
-    // класс держится секунду.
-    chainsaw: { enter: 0.6, keep: 0.4, minAudioSet: 0.05, evidence: 1, holdMs: 1000, sureHead: 0.9, confirm: 1 },
-    vehicle: { enter: 0.6, keep: 0.4, minAudioSet: 0.05, evidence: 1, holdMs: 1000, sureHead: 0.9, confirm: 2 },
+    // Бензопила: требует реального подтверждения техники в AudioSet (>= 0.20) и не меньше 2 кадров подряд,
+    // чтобы форманты человеческого голоса не вызывали ложную тревогу.
+    chainsaw: { enter: 0.65, keep: 0.45, minAudioSet: 0.20, evidence: 1, holdMs: 1000, sureHead: 0.95, confirm: 2 },
+    vehicle: { enter: 0.65, keep: 0.45, minAudioSet: 0.20, evidence: 1, holdMs: 1000, sureHead: 0.95, confirm: 2 },
   },
   machineBeatsThreat: 0.9,
   switchEnter: 0.85,
@@ -259,6 +258,12 @@ export class FrameDecider {
       const evidence = m.evidence === 1 ? Math.max(own, e.machine) : own;
       // AudioSet уверенно слышит природу и почти не слышит технику: это дождь, вода или ветер, а не техника.
       if (e.nature >= t.natureVeto && e.nature >= Math.max(evidence, e.machine) * t.natureOver) {
+        this.candidates[machine] = [];
+        return null;
+      }
+      // AudioSet уверенно слышит человеческую речь (голос звучит сильнее техники):
+      // форманты голоса не должны превращаться в бензопилу или машину.
+      if (e.voice >= 0.20 && e.voice > evidence * 1.1) {
         this.candidates[machine] = [];
         return null;
       }
