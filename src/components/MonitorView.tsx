@@ -68,7 +68,6 @@ export function MonitorView() {
     events,
     publish,
     forget,
-    logCamera,
     clearEvents,
     sensitivity,
     setSensitivity,
@@ -450,7 +449,6 @@ export function MonitorView() {
               onSensorDeviceChange={setSensorDeviceId}
               target={sensorTarget}
               publish={publish}
-              onCameraPerson={(score) => sensorDeviceId && logCamera(sensorDeviceId, score)}
               onSelectDevice={selectById}
               onMicChange={setMicOn}
               sensitivity={sensitivity}

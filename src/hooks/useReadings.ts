@@ -3,7 +3,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import type { AiVerdict } from "@/lib/audio/aiClassifier";
-import { tr } from "@/lib/i18n";
 import type { Features } from "@/lib/audio/features";
 import { ListeningWindow } from "@/lib/audio/window";
 import {
@@ -57,12 +56,6 @@ export interface ReadingsResult {
   /** Removes everything remembered about a device. */
   forget: (deviceId: string) => void;
   clearEvents: () => void;
-  /**
-   * Камера подтвердила человека. Отдельный путь, а не подделка признаков:
-   * у картинки нет ни спектра, ни громкости, и класть её в тот же вердикт
-   * значило бы врать о том, чем он получен.
-   */
-  logCamera: (deviceId: string, score: number, photoUrl?: string) => void;
   /** Microphone sensitivity profile */
   sensitivity: SensitivityMode;
   setSensitivity: (mode: SensitivityMode) => void;
@@ -104,6 +97,7 @@ export function useReadings(): ReadingsResult {
   const summaryRef = useRef<SummaryMap>({});
   const eventsRef = useRef<SoundEvent[]>([]);
   const saveTimer = useRef<number | null>(null);
+  const throttleTimerRef = useRef<number | null>(null);
 
   useEffect(() => {
     summaryRef.current = loadSummaries();
@@ -112,6 +106,7 @@ export function useReadings(): ReadingsResult {
     setEvents(eventsRef.current);
     return () => {
       if (saveTimer.current !== null) window.clearTimeout(saveTimer.current);
+      if (throttleTimerRef.current !== null) window.clearTimeout(throttleTimerRef.current);
     };
   }, []);
 
@@ -150,7 +145,25 @@ export function useReadings(): ReadingsResult {
           ),
         );
       latest.current = { ...latest.current, [deviceId]: merged };
-      setReadings(latest.current);
+
+      const stateChanged =
+        !previous ||
+        merged.status !== previous.status ||
+        merged.top !== previous.top ||
+        Math.abs(merged.topValue - previous.topValue) >= 15;
+
+      if (stateChanged) {
+        if (throttleTimerRef.current !== null) {
+          clearTimeout(throttleTimerRef.current);
+          throttleTimerRef.current = null;
+        }
+        setReadings({ ...latest.current });
+      } else if (throttleTimerRef.current === null) {
+        throttleTimerRef.current = (setTimeout(() => {
+          throttleTimerRef.current = null;
+          setReadings({ ...latest.current });
+        }, 160) as unknown as number);
+      }
 
       summaryRef.current[deviceId] = {
         at: merged.at,
@@ -200,28 +213,6 @@ export function useReadings(): ReadingsResult {
     [scheduleSave],
   );
 
-  const logCamera = useCallback((deviceId: string, score: number, photoUrl?: string) => {
-    const at = Date.now();
-    eventsRef.current = [
-      ...eventsRef.current,
-      {
-        id: eventId(at),
-        deviceId,
-        at,
-        sound: "voice" as const,
-        value: Math.round(score * 100),
-        source: "camera" as const,
-        reasons: [
-          tr("камера зафиксировала силуэт человека в охраняемой зоне"),
-          tr("детекция нейросетью COCO-SSD"),
-        ],
-        photoUrl,
-      },
-    ].slice(-MAX_EVENTS);
-    saveEvents(eventsRef.current);
-    setEvents(eventsRef.current);
-  }, []);
-
   const forget = useCallback((deviceId: string) => {
     const { [deviceId]: _dropped, ...rest } = latest.current;
     latest.current = rest;
@@ -251,10 +242,9 @@ export function useReadings(): ReadingsResult {
       publish,
       forget,
       clearEvents,
-      logCamera,
       sensitivity,
       setSensitivity,
     }),
-    [readings, summaries, events, publish, forget, clearEvents, logCamera, sensitivity],
+    [readings, summaries, events, publish, forget, clearEvents, sensitivity],
   );
 }

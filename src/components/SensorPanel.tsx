@@ -7,10 +7,6 @@ import { AudioVisualizer } from "@/components/AudioVisualizer";
 import { useLang } from "@/context/LanguageContext";
 import { tr } from "@/lib/i18n";
 import { AudioDiagramModal } from "@/components/AudioDiagramModal";
-import { CalibrationRecorder } from "@/components/CalibrationRecorder";
-import { MicDiagnostics } from "@/components/MicDiagnostics";
-import { TrainPanel } from "@/components/TrainPanel";
-import { CameraPanel } from "@/components/CameraPanel";
 import {
   YAMNET_WINDOW_SAMPLES,
   classifyYamnet,
@@ -66,8 +62,6 @@ interface SensorPanelProps {
   target: Device | null;
   /** Where every frame of features goes. */
   publish: PublishFeatures;
-  /** Камера подтвердила человека — в журнал тревог. */
-  onCameraPerson: (score: number, photoUrl?: string) => void;
   onSelectDevice: (id: string) => void;
   /** Tells the parent whether the microphone is on, for the header pill. */
   onMicChange: (on: boolean) => void;
@@ -251,7 +245,6 @@ export function SensorPanel({
   onSensorDeviceChange,
   target,
   publish,
-  onCameraPerson,
   onSelectDevice,
   onMicChange,
   sensitivity = "room",
@@ -324,8 +317,6 @@ export function SensorPanel({
 
   const micRef = useRef<SourceHandle | null>(null);
   const sampleRef = useRef<SourceHandle | null>(null);
-  const pcmBufferRef = useRef<Float32Array>(new Float32Array(YAMNET_WINDOW_SAMPLES));
-  const pcmHeadRef = useRef<number>(0);
   const lastAiInferenceRef = useRef<number>(0);
   const lastFullWindowRef = useRef<number>(0);
   const aiRunningRef = useRef<boolean>(false);
@@ -361,16 +352,6 @@ export function SensorPanel({
     }
   }, [aiMode, isAnyAiStreaming]);
 
-  /** Последние две секунды звука для записи обучающих примеров. */
-  const getTrainWindow = useCallback((): Float32Array | null => {
-    const buf = pcmBufferRef.current;
-    const head = pcmHeadRef.current;
-    const out = new Float32Array(buf.length);
-    out.set(buf.subarray(head));
-    out.set(buf.subarray(0, head), buf.length - head);
-    return out;
-  }, []);
-
   const handleAudioPcm = useCallback(
     async (
       deviceId: string,
@@ -399,12 +380,6 @@ export function SensorPanel({
         head = (head + 1) % buf.length;
       }
       deviceBuf.head = head;
-
-      // Keep single buffer updated for getTrainWindow (used by calibration / train panels)
-      if (source === "mic" || deviceId === sensorDeviceId) {
-        pcmBufferRef.current.set(buf);
-        pcmHeadRef.current = head;
-      }
 
       if (aiRunningRef.current) return;
 
@@ -688,7 +663,6 @@ export function SensorPanel({
               : t("Web Serial есть только в Chrome и Edge.")}
           </p>
 
-          {boards.boards.some((b) => b.state === "listening") && <CalibrationRecorder boards={boards} />}
 
           {/* ── The laptop's own sound ─────────────────────────────── */}
           <div className="mt-4 border-t border-edge pt-3">
@@ -847,10 +821,6 @@ export function SensorPanel({
             </p>
           )}
 
-          <MicDiagnostics defaultMode={micMode} />
-
-          <TrainPanel micOn={micOn} getWindow={getTrainWindow} />
-
           {error && (
             <p className="mt-2.5 rounded-xl bg-alarm-soft px-3 py-2 text-[12px] leading-relaxed text-alarm">
               {error}
@@ -873,7 +843,7 @@ export function SensorPanel({
                 )}
                 {live && (
                   <span className="ml-1.5 align-middle rounded bg-accent/15 px-1.5 py-0.5 text-[10px] font-medium text-accent">
-                    {aiMode ? "✨ AST AI" : "⚡ DSP Edge"}
+                    {aiMode ? t("✨ YAMNet ИИ") : "⚡ DSP Edge"}
                   </span>
                 )}
               </span>
@@ -977,8 +947,6 @@ export function SensorPanel({
             )}
           </div>
 
-          {/* Камера: второй, независимый ответ на вопрос «есть ли человек». */}
-          <CameraPanel onPerson={onCameraPerson} />
         </div>
       )}
 

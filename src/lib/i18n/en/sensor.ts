@@ -78,4 +78,16 @@ export const SENSOR: Record<string, string> = {
     "Enable YAMNet neural net for this board (high-accuracy recognition same as laptop mic).",
   "🧠 YAMNet ИИ": "🧠 YAMNet AI",
   "⚡ Включить ИИ": "⚡ Enable AI",
+
+  // Microphone and board status
+  "Автоусиление микрофона": "Microphone auto-gain",
+  "Тихий микрофон ноутбука подтягивается до рабочего уровня. Применяется при включении микрофона.":
+    "A quiet laptop microphone is lifted to the working level. Applies when the microphone is turned on.",
+  "Плата не подключена": "The board is not connected",
+  "Запись уже идёт": "A recording is already in progress",
+  "Плата не присылает звук. Обновите прошивку до версии 1.8.":
+    "The board is not sending sound. Update the firmware to version 1.8.",
+  "✨ YAMNet ИИ": "✨ YAMNet AI",
+  "Ваше обучение: «{label}» ({pct}%)": "Your training: “{label}” ({pct}%)",
 };
+
