@@ -95,7 +95,6 @@ export function AudioVisualizer({
   const [mode, setMode] = useState<VisualizerMode>(defaultMode);
   const [gain, setGain] = useState<number>(1);
   const [frozen, setFrozen] = useState<boolean>(false);
-  const [liveRmsDb, setLiveRmsDb] = useState<number | null>(null);
   const [analyserActive, setAnalyserActive] = useState<boolean>(false);
   const headingId = useId();
   const { t } = useLang();
@@ -292,10 +291,7 @@ export function AudioVisualizer({
       } else if (pushed) {
         specCtx.putImageData(specImg, 0, 0);
       }
-      if (now - lastRmsState >= 200) {
-        lastRmsState = now;
-        setLiveRmsDb(hasAudio && rmsNow > -95 ? Math.round(rmsNow) : null);
-      }
+
 
       const curMode = modeRef.current;
       const g = gainRef.current;
@@ -590,7 +586,7 @@ export function AudioVisualizer({
   const toggleFreeze = useCallback(() => setFrozen((f) => !f), []);
 
   const isEsp = live?.source === "esp32";
-  const db = liveRmsDb !== null ? liveRmsDb : live?.rms !== undefined && live.rms > -95 ? Math.round(live.rms) : null;
+  const db = live?.rms !== undefined && live.rms > -95 ? Math.round(live.rms) : null;
   const level = db !== null ? `${String(db).replace("-", "−")} dB` : "";
   const sourceLabel = frozen
     ? t("ЗАМОРОЖЕНО")

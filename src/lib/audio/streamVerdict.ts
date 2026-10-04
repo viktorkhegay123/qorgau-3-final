@@ -120,9 +120,9 @@ export const FRAME_TUNING: FrameTuning = {
     // Выстрел: короткий, поэтому подтверждаем любой техникой AudioSet (находит 97 % вместо 95 % и держится
     // 88 % вместо 73 %), а порог головы выше (фейерверки, хлопки и гроза похожи). Тревогу держит readings.ts (4 с).
     gunshot: { enter: 0.8, keep: 0.4, minAudioSet: 0.15, evidence: 1, holdMs: 0, sureHead: 1.01, confirm: 1 },
-    // Бензопила: требует реального подтверждения техники в AudioSet (>= 0.20) и не меньше 2 кадров подряд,
-    // чтобы форманты человеческого голоса не вызывали ложную тревогу.
-    chainsaw: { enter: 0.65, keep: 0.45, minAudioSet: 0.20, evidence: 1, holdMs: 1000, sureHead: 0.95, confirm: 2 },
+    // Бензопила: требует реального подтверждения в AudioSet по меткам пилы/электроинструмента (evidence: 0, >= 0.20),
+    // чтобы форманты человеческого голоса или вентилятор не вызывали ложную тревогу.
+    chainsaw: { enter: 0.65, keep: 0.45, minAudioSet: 0.20, evidence: 1, holdMs: 1000, sureHead: 0.95, confirm: 1 },
     vehicle: { enter: 0.65, keep: 0.45, minAudioSet: 0.20, evidence: 1, holdMs: 1000, sureHead: 0.95, confirm: 2 },
   },
   machineBeatsThreat: 0.9,
@@ -261,9 +261,9 @@ export class FrameDecider {
         this.candidates[machine] = [];
         return null;
       }
-      // AudioSet уверенно слышит человеческую речь (голос звучит сильнее техники):
-      // форманты голоса не должны превращаться в бензопилу или машину.
-      if (e.voice >= 0.20 && e.voice > evidence * 1.1) {
+      // AudioSet слышит человеческую речь (голос звучит сильнее или наравне с техникой):
+      // форманты голоса или согласные звуки не должны превращаться в бензопилу или машину.
+      if (e.voice >= 0.15 && e.voice >= own * 0.9) {
         this.candidates[machine] = [];
         return null;
       }
@@ -389,6 +389,10 @@ export class LiveVerdict {
     if (hit && v === hit.verdict) {
       this.lastFrameAt = now;
       if (hit.cls !== "animal") this.heldMachine = { verdict: hit.verdict, at: now, cls: hit.cls };
+    }
+    // Если слышна речь человека, сбрасываем удержание любой машины
+    if (v.top === "voice" || o.top === "voice") {
+      this.heldMachine = null;
     }
     // Пила и мотор «газуют»: на миг голова может промолчать, а звук продолжается. Класс держится `holdMs`.
     const held = this.heldMachine;
