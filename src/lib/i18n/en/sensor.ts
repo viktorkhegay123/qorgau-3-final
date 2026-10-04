@@ -68,4 +68,14 @@ export const SENSOR: Record<string, string> = {
   "Листва на ветру": "Leaves in the wind",
   "Водопад": "Waterfall",
   "Машина": "Car",
+
+  // ESP32 streaming to YAMNet
+  "Аудиопоток в ИИ YAMNet активен": "Audio stream to YAMNet AI is active",
+  "Анализ по правилам DSP платы": "Board DSP rule-based analysis",
+  "Звук с платы передаётся в Google YAMNet (как микрофон ноутбука). Нажмите для возврата к DSP платы.":
+    "Audio from the board is sent to Google YAMNet (same as laptop mic). Click to return to board DSP.",
+  "Включить нейросеть YAMNet для этой платы (точное распознавание как у микрофона ноутбука).":
+    "Enable YAMNet neural net for this board (high-accuracy recognition same as laptop mic).",
+  "🧠 YAMNet ИИ": "🧠 YAMNet AI",
+  "⚡ Включить ИИ": "⚡ Enable AI",
 };
