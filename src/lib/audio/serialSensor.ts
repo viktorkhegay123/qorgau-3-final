@@ -174,7 +174,7 @@ export interface SerialOptions {
  * self-test output and anything else that is not JSON are skipped.
  */
 export async function openPort(port: SerialPortLike, options: SerialOptions): Promise<SerialHandle> {
-  await port.open({ baudRate: options.baudRate ?? 115200 });
+  await port.open({ baudRate: options.baudRate ?? 921600 });
 
   // Assert DTR so ESP32-S3 native USB CDC activates transmission, but keep RTS low so auto-reset transistor circuit is not triggered
   try {
