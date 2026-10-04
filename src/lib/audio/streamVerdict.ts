@@ -39,9 +39,11 @@ export interface MachineTuning {
   /**
    * Сколько опросов подряд (в пределах `CONFIRM_WINDOW_MS`) класс должен быть назван, чтобы включиться. Один «шальной» кадр
    * (на старте дождя или водопада голова иногда один раз говорит «пила», с уверенностью около 0,8) тревогой не становится.
-   * Голова не ниже `sureHead` и уже включённый класс обходятся без подтверждения.
+   * Голова не ниже `confirmSure` и уже включённый класс обходятся без подтверждения.
    */
   confirm: number;
+  /** Уверенность головы, с которой класс включается без подтверждения несколькими опросами. */
+  confirmSure: number;
 }
 
 export interface FrameTuning {
@@ -119,12 +121,12 @@ export const FRAME_TUNING: FrameTuning = {
   machines: {
     // Выстрел: короткий, поэтому подтверждаем любой техникой AudioSet (находит 97 % вместо 95 % и держится
     // 88 % вместо 73 %), а порог головы выше (фейерверки, хлопки и гроза похожи). Тревогу держит readings.ts (4 с).
-    gunshot: { enter: 0.8, keep: 0.4, minAudioSet: 0.15, evidence: 1, holdMs: 0, sureHead: 1.01, confirm: 1 },
+    gunshot: { enter: 0.8, keep: 0.4, minAudioSet: 0.15, evidence: 1, holdMs: 0, sureHead: 1.01, confirm: 1, confirmSure: 1.01 },
     // Бензопила: AudioSet часто зовёт её «Vehicle»/«Power tool», а не «Chainsaw», поэтому подтверждение — любая
     // техника; голова не ниже 0.9 включает класс и без подтверждения (первые кадры звука); пила «газует» —
     // класс держится секунду.
-    chainsaw: { enter: 0.6, keep: 0.4, minAudioSet: 0.05, evidence: 1, holdMs: 1000, sureHead: 0.9, confirm: 1 },
-    vehicle: { enter: 0.6, keep: 0.4, minAudioSet: 0.05, evidence: 1, holdMs: 1000, sureHead: 0.9, confirm: 2 },
+    chainsaw: { enter: 0.6, keep: 0.4, minAudioSet: 0.05, evidence: 1, holdMs: 1000, sureHead: 0.9, confirm: 1, confirmSure: 0.9 },
+    vehicle: { enter: 0.6, keep: 0.4, minAudioSet: 0.05, evidence: 1, holdMs: 1000, sureHead: 0.9, confirm: 2, confirmSure: 0.9 },
   },
   machineBeatsThreat: 0.9,
   switchEnter: 0.85,
@@ -278,7 +280,7 @@ export class FrameDecider {
       // Смена устойчивой техники — только после `switchConfirm` опросов подряд, как бы ни была уверена голова.
       if (switching && seen.length < t.switchConfirm) return null;
       // Очень уверенная голова включает класс сразу (так начинается настоящий звук); подтверждение нужно полууверенным кадрам.
-      if (!switching && !active && seen.length < m.confirm && e.probability < m.sureHead) return null;
+      if (!switching && !active && seen.length < m.confirm && e.probability < m.confirmSure) return null;
       this.gates[machine].confirm(now);
       this.recent.push({ cls: machine, at: now });
       const label = (machine === "gunshot" ? e.gunLabel : machine === "chainsaw" ? e.sawLabel : e.carLabel) || machine;
