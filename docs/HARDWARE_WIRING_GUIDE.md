@@ -3,9 +3,11 @@
 
 Настоящее руководство содержит исчерпывающую информацию по сборке, подключению, согласованию уровней питания и настройке прошивки для автономного охранно-экологического узла **QORGAU** на базе микроконтроллера **ESP32-S3**.
 
-> **Прошивка 1.7: только микрофон.** Плата собирается из ESP32-S3 и микрофона INMP441. LoRa и камера из прошивки убраны
-> (камера и LoRa мешали чтению звука и ухудшали распознавание), микрофон подключается к **GPIO 14, 15, 16**.
-> Описания LoRa, камеры OV7670 и пинов GPIO 42/41/2 ниже оставлены как архив и к текущей прошивке не относятся.
+> **Прошивка 1.9: микрофон + GPS.** Плата собирается из ESP32-S3, микрофона INMP441 и (по желанию) GPS NEO-6M.
+> LoRa и камера из прошивки убраны (камера и LoRa мешали чтению звука и ухудшали распознавание).
+> Микрофон подключается к **GPIO 14 (BCLK), 15 (WS), 16 (SD)**, GPS — к **UART1: TX модуля → GPIO 18, RX модуля → GPIO 17**.
+> Пины LoRa (8–13) зарезервированы на будущее — см. [таблицу резерва LoRa](#резерв-пинов-под-lora-sx1278).
+> Описания камеры OV7670 и пинов микрофона GPIO 42/41/2 ниже оставлены как архив и к текущей прошивке не относятся.
 
 ---
 
@@ -54,9 +56,9 @@ ESP32-S3 имеет мощную матрицу GPIO, однако при одн
    - **GPIO 46**: Режим вывода ROM-сообщений.
 
 ### 🎯 Разделение шин без взаимных помех:
-- **I2S Микрофон**: вынесен на правый разъем (**GPIO 42, 41, 2**). Это полностью освобождает левый блок выводов (GPIO 14, 15, 16) под параллельную шину данных камеры!
+- **I2S Микрофон**: в текущей прошивке — **GPIO 14 (BCLK), 15 (WS), 16 (SD)**. *(Устарело: в версии с камерой микрофон был вынесен на GPIO 42, 41, 2, чтобы освободить 14/15/16 под шину камеры.)*
 - **LoRa DRF1278F**: занимает компактный последовательный SPI-блок выводов (**GPIO 8, 9, 10, 11, 12, 13**). Все 6 контактов идут подряд на разъеме платы.
-- **GPS Neo-6M**: выделен на аппаратный UART1 (**GPIO 18 - RX, GPIO 17 - TX**).
+- **GPS Neo-6M**: выделен на аппаратный UART1 (**GPIO 18 — RX платы, к нему TX модуля; GPIO 17 — TX платы, к нему RX модуля**).
 - **Камера OV7670**: задействует аппаратный контроллер `LCD_CAM`:
   - SCCB (I2C): **GPIO 39 (SCL), GPIO 40 (SDA)**.
   - Синхронизация и такты: **GPIO 1 (XCLK), GPIO 14 (PCLK), GPIO 47 (VSYNC), GPIO 21 (HREF)**. Вывод XCLK перенесен на GPIO 1, что полностью исключает конфликт с Octal PSRAM на GPIO 38!
@@ -72,9 +74,9 @@ ESP32-S3 имеет мощную матрицу GPIO, однако при одн
 | **INMP441** | `VDD` | **`3V3`** | Питание | 3.3V DC | Питание микрофона |
 | | `GND` | **`GND`** | Земля | 0V | Общий провод |
 | | `L/R` | **`GND`** | Земля | 0V | Левый слот I2S (Left channel) |
-| | `SCK` (BCLK) | **`GPIO 42`** | Правый ряд (J3, пин 6) | Цифровой I2S Clock | Тактовый сигнал I2S (Bit Clock) |
-| | `WS` (LRCL) | **`GPIO 41`** | Правый ряд (J3, пин 7) | Цифровой I2S Word | Выбор кадра/канала (Word Select) |
-| | `SD` (DOUT) | **`GPIO 2`** | Правый ряд (J3, пин 5) | Цифровой I2S Data | Данные оцифрованного звука |
+| | `SCK` (BCLK) | **`GPIO 14`** | Левый ряд (J1) | Цифровой I2S Clock | Тактовый сигнал I2S (Bit Clock). *Устарело: GPIO 42* |
+| | `WS` (LRCL) | **`GPIO 15`** | Левый ряд (J1) | Цифровой I2S Word | Выбор кадра/канала (Word Select). *Устарело: GPIO 41* |
+| | `SD` (DOUT) | **`GPIO 16`** | Левый ряд (J1) | Цифровой I2S Data | Данные оцифрованного звука. *Устарело: GPIO 2* |
 | **LoRa DRF1278F** | `VCC` | **`3V3`** | Питание | 3.3V DC (**НЕ 5V!**) | Питание радиомодуля (макс. 3.7V) |
 | | `GND` | **`GND`** | Земля | 0V | Общий провод |
 | | `SCK` | **`GPIO 12`** | Левый ряд (J1, пин 20) | SPI Clock | Тактовая частота SPI |
@@ -84,7 +86,7 @@ ESP32-S3 имеет мощную матрицу GPIO, однако при одн
 | | `RESET` | **`GPIO 9`** | Левый ряд (J1, пин 17) | GPIO Output | Аппаратный сброс радиомодуля |
 | | `DIO0` | **`GPIO 8`** | Левый ряд (J1, пин 12) | GPIO Input / IRQ | Сигнал прерывания TxDone/RxDone |
 | | `ANT` | **Антенна 433 МГц** | SMA / Спираль | ВЧ тракт 50 Ом | **Без антенны не включать!** |
-| **GPS Neo-6M** | `VCC` | **`5V` (или 3V3)** | Питание | 5V DC (LDO на модуле) | Питание GPS |
+| **GPS Neo-6M** | `VCC` | **`5V` (или 3V3)** | Питание | 5V — только если на плате модуля есть свой стабилизатор (у GY-NEO6MV2 есть), иначе 3.3V | Питание GPS |
 | | `GND` | **`GND`** | Земля | 0V | Общий провод |
 | | `TX` | **`GPIO 18`** | Левый ряд (J1, пин 11) | UART1 RX платы | Модуль говорит → ESP32 слушает |
 | | `RX` | **`GPIO 17`** | Левый ряд (J1, пин 10) | UART1 TX платы | Передача команд в GPS (опция) |
@@ -146,7 +148,19 @@ ESP32-S3 имеет мощную матрицу GPIO, однако при одн
 Популярный модуль навигации с керамической антенной и интерфейсом UART (NMEA 0183 на скорости 9600 бод).
 - **Питание**: На модуле GY-NEO6MV2 установлен встроенный линейный стабилизатор на 3.3 В, поэтому вход `VCC` рекомендуется подключать к пину **`5V`** (VBUS) платы ESP32-S3 — это обеспечивает чистую фильтрацию и стабильную работу генератора TCXO модуля. Если питания 5V нет, можно запитать от 3.3V.
 - **Антенна**: Квадратная керамическая пластина должна быть направлена **строго вверх к открытому небу**.
-- **Время первого захвата (Cold Start)**: 1–3 минуты на открытом воздухе. Внутри железобетонных зданий спутники не принимаются (модуль сообщает `{"gps":{"fix":false,"seen":true}}`).
+- **Питание 5V — только если на плате модуля есть свой стабилизатор 3.3 В** (у GY-NEO6MV2 он есть). Голый модуль без стабилизатора — строго от **3V3**.
+- **Время первого захвата (Cold Start)**: от 30 секунд до нескольких минут, и только под открытым небом. Внутри железобетонных зданий спутники не принимаются.
+- **Что плата пишет в порт** (раз в 2 секунды):
+
+| Строка | Что значит |
+|---|---|
+| `{"gps":{"fix":true,"lat":43.238900,"lng":76.889700,"sats":7,"hdop":1.1,"alt":1650,"age":800}}` | есть захват; `age` — сколько мс назад пришёл последний верный захват |
+| `{"gps":{"fix":false,"sats":2}}` | модуль отвечает, но захвата нет (например, в помещении) |
+| `{"gps":{"fix":false,"sats":2,"cached":true,"lat":...,"lng":...}}` | захвата нет, показана последняя сохранённая во флеш (NVS) точка |
+| `{"gps":{"fix":false,"seen":false}}` | модуль молчит больше 5 секунд — проверьте TX модуля → GPIO 18 и питание |
+
+- **Что нового в прошивке 1.9**: проверяется контрольная сумма каждой NMEA-строки (битые строки отбрасываются); захват старше 5 секунд считается потерянным (`"fix":false`); поле `age` — мс с последнего верного захвата; точка сохраняется во флеш (NVS) только при сдвиге больше 50 м, не чаще раза в 10 минут и только при `hdop < 2` и `sats ≥ 5`.
+- **Сайт** переносит устройство на карте по GPS только при `fix:true`, `sats ≥ 4`, `hdop ≤ 5`; координаты `0,0` игнорируются.
 
 ```
            GPS Neo-6M                       ESP32-S3 DevKitC-1
@@ -157,6 +171,17 @@ ESP32-S3 имеет мощную матрицу GPIO, однако при одн
         │ RX (приём)   ├─────────────────┤ GPIO 17 (TX1 платы) │
         └──────────────┘                 └─────────────────────┘
 ```
+
+#### Проверка GPS
+
+1. **Тест на улице.** Прошейте плату, вынесите её (с ноутбуком или повербанком) под открытое небо, антенной вверх.
+   Откройте Монитор порта на **921600** и ждите: сначала `{"gps":{"fix":false,"sats":N}}` с растущим `sats`,
+   через 30 секунд – несколько минут — `{"gps":{"fix":true,...}}`. Светодиод на модуле начнёт мигать раз в секунду.
+   Если всё время `"seen":false` — модуль не говорит: перепроверьте **TX модуля → GPIO 18**, GND и питание.
+2. **Проверка без спутников (петля GPS_SIM).** В начале скетча поставьте `#define GPS_SIM 1`,
+   отключите GPS-модуль и соедините перемычкой **GPIO 17 с GPIO 18**. Плата сама шлёт себе тестовые NMEA-строки
+   через UART1 и разбирает их — в порту должен появиться `{"gps":{"fix":true,...}}`. Так проверяются разбор NMEA
+   и сам UART без выхода на улицу. После теста уберите `GPS_SIM` и перемычку и перепрошейте плату.
 
 ---
 
@@ -207,11 +232,13 @@ ESP32-S3 имеет мощную матрицу GPIO, однако при одн
         │ VDD                     ├──────────┤ 3V3                     │
         │ GND                     ├──────────┤ GND                     │
         │ L/R                     ├──────────┤ GND (левый слот)        │
-        │ SD  (Serial Data Out)   ├──────────┤ GPIO 2  (I2S Data In)   │
-        │ WS  (Word Select/LRCLK) ├──────────┤ GPIO 41 (I2S WS/Frame)  │
-        │ SCK (Bit Clock/BCLK)    ├──────────┤ GPIO 42 (I2S Clock)     │
+        │ SD  (Serial Data Out)   ├──────────┤ GPIO 16 (I2S Data In)   │
+        │ WS  (Word Select/LRCLK) ├──────────┤ GPIO 15 (I2S WS/Frame)  │
+        │ SCK (Bit Clock/BCLK)    ├──────────┤ GPIO 14 (I2S Clock)     │
         └─────────────────────────┘          └─────────────────────────┘
 ```
+
+> *Устарело:* в версии с камерой микрофон сидел на SD → GPIO 2, WS → GPIO 41, SCK → GPIO 42.
 
 ---
 
@@ -242,13 +269,13 @@ ESP32-S3 имеет мощную матрицу GPIO, однако при одн
                  │ 3V3          │        │ GPIO 43      │ ◄── OV7670 D0
                  │ EN (Reset)   │        │ GPIO 44      │ ◄── OV7670 D1
    OV7670 D4 ──► │ GPIO 4       │        │ GPIO 1       │ ◄── OV7670 XCLK (10 МГц)
-   OV7670 D5 ──► │ GPIO 5       │        │ GPIO 2       │ ◄── INMP441 SD (DOUT)
-   OV7670 D6 ──► │ GPIO 6       │        │ GPIO 42      │ ◄── INMP441 SCK (BCLK)
-   OV7670 D7 ──► │ GPIO 7       │        │ GPIO 41      │ ◄── INMP441 WS (LRCL)
-   OV7670 D3 ──► │ GPIO 15      │        │ GPIO 40      │ ◄── OV7670 SIOD (SDA)
-   OV7670 D2 ──► │ GPIO 16      │        │ GPIO 39      │ ◄── OV7670 SIOC (SCL)
-      GPS TX ──► │ GPIO 17      │        │ GPIO 38      │     (Свободен / PSRAM)
-      GPS RX ──► │ GPIO 18      │        │ GPIO 0       │     (BOOT кнопка)
+   OV7670 D5 ──► │ GPIO 5       │        │ GPIO 2       │     (устарело: был INMP441 SD)
+   OV7670 D6 ──► │ GPIO 6       │        │ GPIO 42      │     (устарело: был INMP441 SCK)
+   OV7670 D7 ──► │ GPIO 7       │        │ GPIO 41      │     (устарело: был INMP441 WS)
+  INMP441 WS ──► │ GPIO 15      │        │ GPIO 40      │ ◄── OV7670 SIOD (SDA)
+  INMP441 SD ──► │ GPIO 16      │        │ GPIO 39      │ ◄── OV7670 SIOC (SCL)
+      GPS RX ──► │ GPIO 17      │        │ GPIO 38      │     (Свободен / PSRAM)
+      GPS TX ──► │ GPIO 18      │        │ GPIO 0       │     (BOOT кнопка)
    LoRa DIO0 ──► │ GPIO 8       │        │ GPIO 45      │     (НЕ трогать!)
                  │ GPIO 19 (D-) │        │ GPIO 47      │ ◄── OV7670 VSYNC
                  │ GPIO 20 (D+) │        │ GPIO 21      │ ◄── OV7670 HREF
@@ -259,11 +286,33 @@ ESP32-S3 имеет мощную матрицу GPIO, однако при одн
    LoRa MOSI ──► │ GPIO 11      │        │ NC           │
     LoRa SCK ──► │ GPIO 12      │        │ NC           │
    LoRa MISO ──► │ GPIO 13      │        │ GND          │ ◄── GND
-   OV7670 PCLK ─►│ GPIO 14      │        │ NC           │
+  INMP441 SCK ──►│ GPIO 14      │        │ NC           │
 Питание 5V GPS ─►│ 5V           │        │ NC           │
    GND Общая ──► │ GND          │        │ GND          │ ◄── GND
                  └──────────────┘        └──────────────┘
 ```
+
+> На схеме показана текущая разводка прошивки 1.9: микрофон INMP441 — **GPIO 14 (SCK/BCLK), 15 (WS), 16 (SD)**;
+> GPS — **TX модуля → GPIO 18, RX модуля → GPIO 17**. Подписи OV7670 (камера раньше занимала и 14/15/16 как PCLK/D3/D2)
+> и пины 42/41/2 — архив версии с камерой. Пины LoRa (8–13) — резерв, см. ниже.
+
+### Резерв пинов под LoRa SX1278
+
+В текущей прошивке LoRa не используется, но эти пины **оставлены свободными** под будущий модуль SX1278 (DRF1278F / Ra-02).
+Не занимайте их другими устройствами.
+
+| Вывод SX1278 | Пин ESP32-S3 |
+|---|:---:|
+| `SCK` | **GPIO 12** |
+| `MISO` | **GPIO 13** |
+| `MOSI` | **GPIO 11** |
+| `NSS` (CS) | **GPIO 10** |
+| `RST` | **GPIO 9** |
+| `DIO0` | **GPIO 8** |
+| `VCC` | **3V3 — только 3.3 В, от 5 В модуль сгорит** |
+| `GND` | GND |
+
+> ⚠️ **Никогда не включайте передачу без подключённой антенны 433 МГц** — выходной каскад передатчика сгорит.
 
 ---
 
@@ -294,9 +343,9 @@ ESP32-S3 имеет мощную матрицу GPIO, однако при одн
 2. **Шаг 2 (Шины питания)**: Соедините верхнюю и нижнюю шины `GND` макетной платы перемычкой. Соедините вывод `3V3` ESP32-S3 с красной шиной питания 3.3 В.
 3. **Шаг 3 (Микрофон INMP441)**:
    - `VDD` → к шине `3V3`, `GND` и `L/R` → к шине `GND`.
-   - `SCK` → **GPIO 42**, `WS` → **GPIO 41**, `SD` → **GPIO 2**.
+   - `SCK` → **GPIO 14**, `WS` → **GPIO 15**, `SD` → **GPIO 16**. *(Устарело: 42/41/2 — только для старой версии с камерой.)*
 4. **Шаг 4 (GPS модуль)**:
-   - `VCC` → к выводу `5V` платы ESP32, `GND` → к `GND`.
+   - `VCC` → к выводу `5V` платы ESP32 (только если на плате модуля есть стабилизатор, как у GY-NEO6MV2; иначе — к `3V3`), `GND` → к `GND`.
    - `TX` модуля → **GPIO 18**, `RX` модуля → **GPIO 17**.
 5. **Шаг 5 (LoRa DRF1278F)**:
    - Прикрутите или припаяйте антенну 433 МГц!
@@ -318,8 +367,14 @@ ESP32-S3 имеет мощную матрицу GPIO, однако при одн
 3. **PSRAM**: выберите **«OPI PSRAM»** (для плат N8R2 / N16R8) или **«Disabled»** (если плата без внешней памяти).
 4. Откройте скетч `firmware/qorgau_sensor/qorgau_sensor.ino`.
 
-### Проверка в Мониторе порта (115200 бод):
-При включении плата выводит расширенную строку самодиагностики периферии:
+### Проверка в Мониторе порта (921600 бод):
+> Скорость USB-порта платы — **921600** бод (так же настроен сайт). Старые прошивки работали на 115200:
+> после обновления сайта **плату нужно перепрошить**, иначе сайт её не услышит.
+
+В прошивке 1.9 плата при старте представляется строкой `{"hello":"qorgau","fw":"1.9","id":"QRG-001","mic":"ok",...}`,
+а раз в 2 секунды пишет строку `{"gps":{...}}` (см. раздел 4.2 и «Проверка GPS»).
+
+*Архив (версия 1.6 с LoRa и камерой)* — расширенная строка самодиагностики периферии:
 ```json
 {"hello":"qorgau","fw":"1.6","id":"QRG-001","mic":"ok","lora":"ok","cam":"ok"}
 {"lora":{"ready":true,"freq":433.175,"mode":"SX1278"}}
@@ -356,6 +411,12 @@ ESP32-S3 имеет мощную матрицу GPIO, однако при одн
 ## Master Hardware Wiring & Pinout Guide: DRF1278F LoRa (433 MHz), OV7670 Camera, GPS Neo-6M & INMP441
 
 This section provides complete English engineering documentation for assembling, wiring, level-shifting, and configuring the **QORGAU** autonomous wildlife and acoustic IoT sensor station based on **ESP32-S3**.
+
+> **Firmware 1.9: microphone + GPS.** The board is built from an ESP32-S3, an INMP441 microphone and (optionally) a NEO-6M GPS.
+> LoRa and the camera were removed from the firmware (they interfered with audio capture and hurt recognition).
+> Microphone: **GPIO 14 (BCLK), 15 (WS), 16 (SD)**. GPS on **UART1: module TX → GPIO 18, module RX → GPIO 17**, 9600 baud.
+> LoRa pins (8–13) are reserved for the future — see [LoRa pin reservation](#lora-sx1278-pin-reservation-en).
+> The OV7670 camera sections and the old microphone pins GPIO 42/41/2 below are kept as an archive and do not apply to the current firmware.
 
 ---
 
@@ -402,9 +463,9 @@ When combining 4 high-speed hardware peripherals on a single ESP32-S3 microcontr
    - **GPIO 46**: ROM boot message level.
 
 #### 🎯 Conflict-Free Bus Partitioning:
-- **I2S Microphone**: Routed to the right header (**GPIO 42, 41, 2**). This frees up the left header pins (GPIO 14, 15, 16) for the camera parallel data bus!
+- **I2S Microphone**: current firmware uses **GPIO 14 (BCLK), 15 (WS), 16 (SD)**. *(Outdated: the camera build moved the mic to GPIO 42, 41, 2 to free 14/15/16 for the camera data bus.)*
 - **LoRa DRF1278F**: Assigned to consecutive SPI pins (**GPIO 8, 9, 10, 11, 12, 13**).
-- **GPS Neo-6M**: Connected to hardware UART1 (**GPIO 18 - RX, GPIO 17 - TX**).
+- **GPS Neo-6M**: Connected to hardware UART1 (**GPIO 18 — board RX, wire the module TX to it; GPIO 17 — board TX, wire the module RX to it**).
 - **OV7670 Camera**: Uses the high-speed hardware `LCD_CAM` controller:
   - SCCB (I2C): **GPIO 39 (SCL), GPIO 40 (SDA)**.
   - Sync and Clock: **GPIO 1 (XCLK), GPIO 14 (PCLK), GPIO 47 (VSYNC), GPIO 21 (HREF)**. Moving XCLK to GPIO 1 completely avoids the Octal PSRAM collision on GPIO 38!
@@ -420,9 +481,9 @@ When combining 4 high-speed hardware peripherals on a single ESP32-S3 microcontr
 | **INMP441** | `VDD` | **`3V3`** | Power | 3.3V DC | Microphone power |
 | | `GND` | **`GND`** | Ground | 0V | Common ground |
 | | `L/R` | **`GND`** | Ground | 0V | Left I2S channel |
-| | `SCK` (BCLK) | **`GPIO 42`** | Right Header (J3, pin 6) | Digital I2S Clock | Bit Clock (16 kHz audio) |
-| | `WS` (LRCL) | **`GPIO 41`** | Right Header (J3, pin 7) | Digital I2S Word | Word Select / Frame Sync |
-| | `SD` (DOUT) | **`GPIO 2`** | Right Header (J3, pin 5) | Digital I2S Data | Digitized audio stream |
+| | `SCK` (BCLK) | **`GPIO 14`** | Left Header (J1) | Digital I2S Clock | Bit Clock (16 kHz audio). *Outdated: GPIO 42* |
+| | `WS` (LRCL) | **`GPIO 15`** | Left Header (J1) | Digital I2S Word | Word Select / Frame Sync. *Outdated: GPIO 41* |
+| | `SD` (DOUT) | **`GPIO 16`** | Left Header (J1) | Digital I2S Data | Digitized audio stream. *Outdated: GPIO 2* |
 | **LoRa DRF1278F** | `VCC` | **`3V3`** | Power | 3.3V DC (**NOT 5V!**) | Transceiver power (max 3.7V) |
 | | `GND` | **`GND`** | Ground | 0V | Common ground |
 | | `SCK` | **`GPIO 12`** | Left Header (J1, pin 20) | SPI Clock | SPI Bus Clock (2 MHz) |
@@ -539,11 +600,13 @@ When combining 4 high-speed hardware peripherals on a single ESP32-S3 microcontr
         │ VDD                     ├──────────┤ 3V3                     │
         │ GND                     ├──────────┤ GND                     │
         │ L/R                     ├──────────┤ GND (Left slot)         │
-        │ SD  (Serial Data Out)   ├──────────┤ GPIO 2  (I2S Data In)   │
-        │ WS  (Word Select/LRCLK) ├──────────┤ GPIO 41 (I2S WS/Frame)  │
-        │ SCK (Bit Clock/BCLK)    ├──────────┤ GPIO 42 (I2S Clock)     │
+        │ SD  (Serial Data Out)   ├──────────┤ GPIO 16 (I2S Data In)   │
+        │ WS  (Word Select/LRCLK) ├──────────┤ GPIO 15 (I2S WS/Frame)  │
+        │ SCK (Bit Clock/BCLK)    ├──────────┤ GPIO 14 (I2S Clock)     │
         └─────────────────────────┘          └─────────────────────────┘
 ```
+
+> *Outdated:* in the camera build the mic used SD → GPIO 2, WS → GPIO 41, SCK → GPIO 42.
 
 ---
 
@@ -561,13 +624,13 @@ Header mapping for standard **ESP32-S3-DevKitC-1 (2x22 pins)**:
                  │ 3V3          │        │ GPIO 43      │ ◄── OV7670 D0
                  │ EN (Reset)   │        │ GPIO 44      │ ◄── OV7670 D1
    OV7670 D4 ──► │ GPIO 4       │        │ GPIO 1       │ ◄── OV7670 XCLK (10 MHz)
-   OV7670 D5 ──► │ GPIO 5       │        │ GPIO 2       │ ◄── INMP441 SD (DOUT)
-   OV7670 D6 ──► │ GPIO 6       │        │ GPIO 42      │ ◄── INMP441 SCK (BCLK)
-   OV7670 D7 ──► │ GPIO 7       │        │ GPIO 41      │ ◄── INMP441 WS (LRCL)
-   OV7670 D3 ──► │ GPIO 15      │        │ GPIO 40      │ ◄── OV7670 SIOD (SDA)
-   OV7670 D2 ──► │ GPIO 16      │        │ GPIO 39      │ ◄── OV7670 SIOC (SCL)
-      GPS TX ──► │ GPIO 17      │        │ GPIO 38      │     (FREE / PSRAM safe)
-      GPS RX ──► │ GPIO 18      │        │ GPIO 0       │     (BOOT button)
+   OV7670 D5 ──► │ GPIO 5       │        │ GPIO 2       │     (outdated: was INMP441 SD)
+   OV7670 D6 ──► │ GPIO 6       │        │ GPIO 42      │     (outdated: was INMP441 SCK)
+   OV7670 D7 ──► │ GPIO 7       │        │ GPIO 41      │     (outdated: was INMP441 WS)
+  INMP441 WS ──► │ GPIO 15      │        │ GPIO 40      │ ◄── OV7670 SIOD (SDA)
+  INMP441 SD ──► │ GPIO 16      │        │ GPIO 39      │ ◄── OV7670 SIOC (SCL)
+      GPS RX ──► │ GPIO 17      │        │ GPIO 38      │     (FREE / PSRAM safe)
+      GPS TX ──► │ GPIO 18      │        │ GPIO 0       │     (BOOT button)
    LoRa DIO0 ──► │ GPIO 8       │        │ GPIO 45      │     (DO NOT TOUCH!)
                  │ GPIO 19 (D-) │        │ GPIO 47      │ ◄── OV7670 VSYNC
                  │ GPIO 20 (D+) │        │ GPIO 21      │ ◄── OV7670 HREF
@@ -578,11 +641,33 @@ Header mapping for standard **ESP32-S3-DevKitC-1 (2x22 pins)**:
    LoRa MOSI ──► │ GPIO 11      │        │ NC           │
     LoRa SCK ──► │ GPIO 12      │        │ NC           │
    LoRa MISO ──► │ GPIO 13      │        │ GND          │ ◄── GND
-   OV7670 PCLK ─►│ GPIO 14      │        │ NC           │
+  INMP441 SCK ──►│ GPIO 14      │        │ NC           │
    GPS 5V Pwr ─► │ 5V           │        │ NC           │
    Common GND ─► │ GND          │        │ GND          │ ◄── GND
                  └──────────────┘        └──────────────┘
 ```
+
+> The diagram shows the current firmware 1.9 wiring: INMP441 on **GPIO 14 (SCK/BCLK), 15 (WS), 16 (SD)**;
+> GPS **module TX → GPIO 18, module RX → GPIO 17**. OV7670 labels and pins 42/41/2 are an archive of the camera build.
+> LoRa pins (8–13) are reserved, see below.
+
+#### LoRa SX1278 Pin Reservation (EN)
+
+LoRa is not used by the current firmware, but these pins are **kept free** for a future SX1278 module (DRF1278F / Ra-02).
+Do not use them for other devices.
+
+| SX1278 pin | ESP32-S3 pin |
+|---|:---:|
+| `SCK` | **GPIO 12** |
+| `MISO` | **GPIO 13** |
+| `MOSI` | **GPIO 11** |
+| `NSS` (CS) | **GPIO 10** |
+| `RST` | **GPIO 9** |
+| `DIO0` | **GPIO 8** |
+| `VCC` | **3V3 — 3.3 V only, 5 V will destroy the module** |
+| `GND` | GND |
+
+> ⚠️ **Never transmit without a 433 MHz antenna connected** — the transmitter output stage will burn out.
 
 ---
 
@@ -600,10 +685,10 @@ Header mapping for standard **ESP32-S3-DevKitC-1 (2x22 pins)**:
 2. **Step 2 (Power)**: Connect common GND rails and 3.3V power rails.
 3. **Step 3 (Microphone)**:
    - `VDD` → `3V3`, `GND` & `L/R` → `GND`.
-   - `SCK` → **GPIO 42**, `WS` → **GPIO 41**, `SD` → **GPIO 2**.
+   - `SCK` → **GPIO 14**, `WS` → **GPIO 15**, `SD` → **GPIO 16**. *(Outdated: 42/41/2 — old camera build only.)*
 4. **Step 4 (GPS)**:
-   - `VCC` → `5V`, `GND` → `GND`.
-   - `TX` → **GPIO 18**, `RX` → **GPIO 17**.
+   - `VCC` → `5V` only if the module board has its own regulator (GY-NEO6MV2 does); otherwise → `3V3`. `GND` → `GND`.
+   - Module `TX` → **GPIO 18**, module `RX` → **GPIO 17**.
 5. **Step 5 (LoRa Transceiver)**:
    - Attach 433 MHz antenna!
    - `VCC` → **`3V3`** (**NEVER 5V!**), `GND` → `GND`.
@@ -622,8 +707,10 @@ Header mapping for standard **ESP32-S3-DevKitC-1 (2x22 pins)**:
 2. Select Board: **ESP32-S3 Dev Module**.
 3. Enable **USB CDC On Boot: Enabled**.
 4. Set **PSRAM: OPI PSRAM** (for N8R2 / N16R8) or **Disabled** (if no external RAM).
-5. Upload and open Serial Monitor at **115200 baud**.
-6. Verify the boot banner:
+5. Upload and open Serial Monitor at **921600 baud** (the website uses the same speed; boards still running an old 115200 firmware must be reflashed).
+6. Verify the boot banner. Firmware 1.9 greets with `{"hello":"qorgau","fw":"1.9","id":"QRG-001","mic":"ok",...}`
+   and then prints a `{"gps":{...}}` line every 2 seconds.
+   *Archive (firmware 1.6 with LoRa and camera)* — extended peripheral self-test lines:
    ```json
    {"hello":"qorgau","fw":"1.6","id":"QRG-001","mic":"ok","lora":"ok","cam":"ok"}
    {"lora":{"ready":true,"freq":433.175,"mode":"SX1278"}}

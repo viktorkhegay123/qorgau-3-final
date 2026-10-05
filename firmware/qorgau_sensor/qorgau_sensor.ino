@@ -74,11 +74,13 @@
  *   COM-порт может держать только одна программа.
  *
  * ── Что печатает плата ─────────────────────────────────────────────
- *   {"hello":"qorgau","fw":"1.2","id":"QRG-001","mic":"ok"}   при старте и по запросу
+ *   {"hello":"qorgau","fw":"1.9","id":"QRG-001","mic":"ok"}   при старте и по запросу
  *   {"id":"QRG-001","rms":-52.3,...,"crest":0.12,...,"top":"nature","conf":87,"danger":false,"bands":[...]}
  *                                                                ~15 раз в секунду
- *   {"gps":{"fix":true,"lat":43.05613,"lng":76.98481,"sats":7,"hdop":1.1,"alt":1650}}
+ *   {"gps":{"fix":true,"lat":43.238900,"lng":76.889700,"sats":7,"hdop":1.1,"alt":1650,"age":350}}
  *   {"gps":{"fix":false,"sats":2}}                              раз в 2 секунды
+ *     "age" — сколько мс прошло с последнего достоверного фикса (есть, только
+ *     если фикс был хоть раз после включения); без фикса > 5 с — "fix":false.
  *   {"gps":{"fix":false,"seen":false}}   модуль молчит: проверьте TX→GPIO18 и питание
  *
  * ── Команды с сайта (строка JSON в порт) ───────────────────────────
@@ -93,7 +95,8 @@
 
 // ─────────────────────────── Настройки ───────────────────────────
 
-#define FW_VERSION  "1.8"   // 1.8: усиление микрофона, DC-фильтр, запись звука для калибровки
+#define FW_VERSION  "1.9"   // 1.9: GPS — контрольная сумма NMEA, устаревание фикса, "age", бережная запись в NVS
+                            // 1.8: усиление микрофона, DC-фильтр, запись звука для калибровки
 #define DEFAULT_ID  "QRG-001"   // ID до того, как сайт запишет свой
 
 // ── Пины микрофона INMP441 ─────────────────────────────────────────
@@ -124,6 +127,16 @@
 #define GPS_BAUD     9600
 #define GPS_REPORT_MS 2000      // как часто сообщать координаты сайту
 #define GPS_SILENT_MS 5000      // сколько молчания считать «модуль не отвечает»
+#define GPS_FIX_STALE_MS 5000   // столько без достоверного фикса — и считаем, что фикса нет
+// Запись кэша в NVS (флеш изнашивается): только хорошая точка, сдвинувшаяся
+// дальше GPS_SAVE_MIN_M и не чаще раза в GPS_SAVE_MIN_MS.
+#define GPS_SAVE_MIN_M     50.0
+#define GPS_SAVE_MIN_MS    600000UL   // 10 минут
+#define GPS_SAVE_MAX_HDOP  2.0f
+#define GPS_SAVE_MIN_SATS  5
+// Проверка без модуля: 1 — раз в секунду пишем $GPRMC и $GPGGA в GPIO17 (TX).
+// Соедините GPIO17 с GPIO18 проводом — и весь путь разбора проверится. Обычно 0.
+#define GPS_SIM 0
 
 // Батарея. -1 — плата на USB и заряд не измеряет (в JSON поля "bat" не будет).
 // Заряд измеряется делителем напряжения на любом ADC-пине, например GPIO1.
@@ -202,12 +215,16 @@ static int      gpsSats = 0;
 static float    gpsHdop = 0.0f, gpsAlt = 0.0f;
 static uint32_t gpsLastByteMs = 0;    // 0 — модуль не сказал ещё ни байта
 static uint32_t gpsLastReportMs = 0;
+static uint32_t gpsFixMs = 0;         // millis() последнего достоверного фикса
+static bool     gpsEverFix = false;   // был ли фикс хоть раз после включения
 
 // Кэшированные координаты GPS (хранятся в NVS и сохраняются при потере спутников в чаще)
 static double   cachedLat = 0.0, cachedLng = 0.0;
 static float    cachedAlt = 0.0f;
 static bool     hasCachedGps = false;
 static double   savedLat = 0.0, savedLng = 0.0;
+static bool     hasSavedGps = false;  // есть ли точка в NVS (загружена или записана)
+static uint32_t gpsLastSaveMs = 0;    // когда писали в NVS; 0 — в этом включении не писали
 
 // ───────────────────────── Утилиты ────────────────────────────────
 
@@ -663,18 +680,20 @@ static void loadCachedGps() {
     double lat = prefs.getDouble("gps_lat", 0.0);
     double lng = prefs.getDouble("gps_lng", 0.0);
     float  alt = prefs.getFloat("gps_alt", 0.0f);
-    if (lat != 0.0 && lng != 0.0) {
+    if (lat != 0.0 && lng != 0.0 && lat >= -90.0 && lat <= 90.0 && lng >= -180.0 && lng <= 180.0) {
       cachedLat = lat;
       cachedLng = lng;
       cachedAlt = alt;
       savedLat = lat;
       savedLng = lng;
       hasCachedGps = true;
+      hasSavedGps = true;
     }
   }
   prefs.end();
 }
 
+/** Точка и высота пишутся вместе, одним заходом в NVS. */
 static void saveCachedGps(double lat, double lng, float alt) {
   prefs.begin("qorgau", false);
   prefs.putDouble("gps_lat", lat);
@@ -683,6 +702,9 @@ static void saveCachedGps(double lat, double lng, float alt) {
   prefs.end();
   savedLat = lat;
   savedLng = lng;
+  hasSavedGps = true;
+  gpsLastSaveMs = millis();
+  if (gpsLastSaveMs == 0) gpsLastSaveMs = 1;   // 0 занят под «не писали»
 }
 
 /** Так плата представляется: при старте и по запросу сайта. */
@@ -1231,14 +1253,102 @@ static void updateLed() {
 //   $GxGGA,время,ddmm.mmmm,N|S,dddmm.mmmm,E|W,fix,спутников,HDOP,высота,M,...
 // Gx — GP (только GPS), GN (GPS+ГЛОНАСС) и т.п.; префикс нам не важен.
 
-/** ddmm.mmmm → градусы. Пустое поле (нет захвата) даёт 0. */
+/** ddmm.mmmm → градусы. Пустое поле (нет захвата) даёт 0; мусор — NAN. */
 static double nmeaToDegrees(const char *field, char hemi) {
   double raw = atof(field);
   if (raw == 0.0) return 0.0;
+  if (raw < 0.0) return NAN;
+  if (hemi != 'N' && hemi != 'S' && hemi != 'E' && hemi != 'W') return NAN;
   int deg = (int)(raw / 100.0);
   double minutes = raw - deg * 100.0;
+  if (minutes >= 60.0) return NAN;
   double result = deg + minutes / 60.0;
   return (hemi == 'S' || hemi == 'W') ? -result : result;
+}
+
+/** Координаты похожи на правду: в допустимых пределах и не нулевые (пустое поле).
+ *  Сайт отбрасывает только пару 0,0, а прошивка — любую нулевую координату
+ *  (экватор/Гринвич). Для Казахстана это неважно, зато пустое поле не пройдёт. */
+static bool gpsCoordsValid(double lat, double lng) {
+  if (isnan(lat) || isnan(lng)) return false;
+  if (lat == 0.0 || lng == 0.0) return false;
+  return lat >= -90.0 && lat <= 90.0 && lng >= -180.0 && lng <= 180.0;
+}
+
+/** Высота похожа на правду: число в пределах -500..9000 м. */
+static bool gpsAltValid(float alt) {
+  return isfinite(alt) && alt >= -500.0f && alt <= 9000.0f;
+}
+
+/** snprintf в хвост buf; false, если не влезло (тогда строку не печатаем). */
+static bool gpsAppendf(char *buf, size_t size, size_t *len, const char *fmt, ...) {
+  if (*len >= size) return false;
+  va_list ap;
+  va_start(ap, fmt);
+  int n = vsnprintf(buf + *len, size - *len, fmt, ap);
+  va_end(ap);
+  if (n < 0 || (size_t)n >= size - *len) return false;
+  *len += (size_t)n;
+  return true;
+}
+
+/** Расстояние по дуге большого круга, метры. */
+static double haversineM(double lat1, double lng1, double lat2, double lng2) {
+  const double R = 6371000.0;
+  const double toRad = M_PI / 180.0;
+  double dLat = (lat2 - lat1) * toRad;
+  double dLng = (lng2 - lng1) * toRad;
+  double a = sin(dLat / 2) * sin(dLat / 2) +
+             cos(lat1 * toRad) * cos(lat2 * toRad) * sin(dLng / 2) * sin(dLng / 2);
+  return 2.0 * R * atan2(sqrt(a), sqrt(1.0 - a));
+}
+
+static int hexDigit(char c) {
+  if (c >= '0' && c <= '9') return c - '0';
+  if (c >= 'A' && c <= 'F') return c - 'A' + 10;
+  if (c >= 'a' && c <= 'f') return c - 'a' + 10;
+  return -1;
+}
+
+/** "$...*hh": XOR всех символов между '$' и '*' должен совпасть с hh.
+ *  Без '*hh' или с неверной суммой предложение выбрасываем. */
+static bool nmeaChecksumOk(const char *line) {
+  if (line[0] != '$') return false;
+  uint8_t sum = 0;
+  const char *p = line + 1;
+  while (*p && *p != '*') sum ^= (uint8_t)*p++;
+  if (*p != '*') return false;
+  int hi = hexDigit(p[1]);
+  int lo = hi < 0 ? -1 : hexDigit(p[2]);
+  if (hi < 0 || lo < 0 || p[3] != '\0') return false;
+  return sum == (uint8_t)((hi << 4) | lo);
+}
+
+/** Пишем в NVS, только если точка хорошая и стоит того (флеш изнашивается). */
+static void maybeSaveCachedGps() {
+  bool good = gpsHdop > 0.0f && gpsHdop < GPS_SAVE_MAX_HDOP && gpsSats >= GPS_SAVE_MIN_SATS;
+  if (!good) return;
+  if (!hasSavedGps) {                        // в NVS пусто — первую хорошую точку сразу
+    saveCachedGps(cachedLat, cachedLng, cachedAlt);
+    return;
+  }
+  // При gpsLastSaveMs == 0 это время с включения: перезагрузки по кругу тоже не изнашивают флеш.
+  if (millis() - gpsLastSaveMs < GPS_SAVE_MIN_MS) return;
+  if (haversineM(savedLat, savedLng, cachedLat, cachedLng) <= GPS_SAVE_MIN_M) return;
+  saveCachedGps(cachedLat, cachedLng, cachedAlt);
+}
+
+/** Достоверный фикс: запоминаем точку и время. */
+static void acceptGpsFix(double lat, double lng) {
+  gpsFix = true;
+  gpsFixMs = millis();
+  gpsEverFix = true;
+  gpsLat = lat;
+  gpsLng = lng;
+  cachedLat = lat;
+  cachedLng = lng;
+  hasCachedGps = true;
+  maybeSaveCachedGps();
 }
 
 /** Режет предложение по запятым на месте. Возвращает число полей. */
@@ -1258,6 +1368,7 @@ static int splitFields(char *line, char *fields[], int maxFields) {
 
 static void handleNmea(char *line) {
   if (strlen(line) < 6 || line[0] != '$') return;
+  if (!nmeaChecksumOk(line)) return;           // битое или без '*hh' — не верим
   const char *type = line + 3;                 // пропускаем "$GP" / "$GN"
   bool rmc = strncmp(type, "RMC", 3) == 0;
   bool gga = strncmp(type, "GGA", 3) == 0;
@@ -1267,49 +1378,73 @@ static void handleNmea(char *line) {
   int n = splitFields(line, f, 20);
 
   if (rmc && n >= 7) {
-    bool valid = f[2][0] == 'A';
-    gpsFix = valid;
-    if (valid) {
+    if (f[2][0] != 'A') {
+      gpsFix = false;                          // V — модуль сам говорит, что фикса нет
+    } else {
       double lat = nmeaToDegrees(f[3], f[4][0]);
       double lng = nmeaToDegrees(f[5], f[6][0]);
-      if (lat != 0.0 && lng != 0.0) {
-        gpsLat = lat;
-        gpsLng = lng;
-        cachedLat = lat;
-        cachedLng = lng;
-        hasCachedGps = true;
-        if (fabs(savedLat - cachedLat) > 0.0001 || fabs(savedLng - cachedLng) > 0.0001) {
-          saveCachedGps(cachedLat, cachedLng, cachedAlt);
-        }
-      }
+      if (gpsCoordsValid(lat, lng)) acceptGpsFix(lat, lng);
     }
   } else if (gga && n >= 10) {
     gpsSats = atoi(f[7]);
     gpsHdop = atof(f[8]);
-    gpsAlt  = atof(f[9]);
-    if (hasCachedGps) cachedAlt = gpsAlt;
+    // Мусорный HDOP — «неизвестен» (0): не выводим и не сохраняем по нему.
+    if (!isfinite(gpsHdop) || gpsHdop < 0.0f || gpsHdop > 99.9f) gpsHdop = 0.0f;
     // GGA приходит чаще RMC у некоторых модулей; координаты берём и отсюда.
     if (atoi(f[6]) > 0) {
-      gpsFix = true;
       double lat = nmeaToDegrees(f[2], f[3][0]);
       double lng = nmeaToDegrees(f[4], f[5][0]);
-      if (lat != 0.0 && lng != 0.0) {
-        gpsLat = lat;
-        gpsLng = lng;
-        cachedLat = lat;
-        cachedLng = lng;
-        hasCachedGps = true;
-        if (fabs(savedLat - cachedLat) > 0.0001 || fabs(savedLng - cachedLng) > 0.0001) {
-          saveCachedGps(cachedLat, cachedLng, cachedAlt);
-        }
+      if (gpsCoordsValid(lat, lng)) {
+        // Высоту берём только при фиксе: без него поле пустое и затёрло бы кэш нулём.
+        // Мусорная высота — NAN (не выводится), кэш при этом не трогаем.
+        float alt = atof(f[9]);
+        gpsAlt = gpsAltValid(alt) ? alt : NAN;
+        if (gpsAltValid(alt)) cachedAlt = alt;
+        acceptGpsFix(lat, lng);
       }
+    } else {
+      gpsFix = false;                          // качество 0 — фикса нет
     }
   }
 }
 
+#if PIN_GPS_RX >= 0 && GPS_SIM
+/** Пишет в TX предложение "$<body>*hh\r\n" с правильной контрольной суммой. */
+static void gpsSimSend(const char *body) {
+  uint8_t sum = 0;
+  for (const char *p = body; *p; p++) sum ^= (uint8_t)*p;
+  char line[100];
+  snprintf(line, sizeof(line), "$%s*%02X\r\n", body, sum);
+  GPS.print(line);
+}
+
+/** Режим проверки: раз в секунду — RMC и GGA с фиксом около 43.2389 N, 76.8897 E. */
+static void gpsSimTick() {
+  static uint32_t last = 0;
+  uint32_t now = millis();
+  if (now - last < 1000) return;
+  last = now;
+  uint32_t s = now / 1000;
+  char hms[12];
+  snprintf(hms, sizeof(hms), "%02lu%02lu%02lu.00",
+           (unsigned long)((s / 3600) % 24), (unsigned long)((s / 60) % 60), (unsigned long)(s % 60));
+  char body[90];
+  // 43.2389° = 43° 14.334'; 76.8897° = 76° 53.382'
+  snprintf(body, sizeof(body), "GPRMC,%s,A,4314.3340,N,07653.3820,E,0.0,0.0,010125,,,A", hms);
+  gpsSimSend(body);
+  snprintf(body, sizeof(body), "GPGGA,%s,4314.3340,N,07653.3820,E,1,08,0.9,850.0,M,0.0,M,,", hms);
+  gpsSimSend(body);
+}
+#endif
+
 /** Собирает байты с модуля в предложения. Не блокирует. */
 static void pollGps() {
 #if PIN_GPS_RX >= 0
+#if GPS_SIM
+  gpsSimTick();
+#endif
+  // Давно не было достоверного фикса — фикса нет, что бы ни говорили раньше.
+  if (gpsFix && millis() - gpsFixMs > GPS_FIX_STALE_MS) gpsFix = false;
   while (GPS.available() > 0) {
     char c = (char)GPS.read();
     gpsLastByteMs = millis();
@@ -1336,24 +1471,30 @@ static void reportGps() {
   gpsLastReportMs = now;
 
   bool silent = gpsLastByteMs == 0 || now - gpsLastByteMs > GPS_SILENT_MS;
-  if (silent) {
-    if (hasCachedGps) {
-      Serial.printf("{\"gps\":{\"fix\":false,\"seen\":false,\"cached\":true,\"lat\":%.6f,\"lng\":%.6f,\"alt\":%.0f}}\n",
-                    cachedLat, cachedLng, cachedAlt);
-    } else {
-      Serial.println("{\"gps\":{\"fix\":false,\"seen\":false}}");
-    }
-  } else if (gpsFix) {
-    Serial.printf("{\"gps\":{\"fix\":true,\"lat\":%.6f,\"lng\":%.6f,\"sats\":%d,\"hdop\":%.1f,\"alt\":%.0f}}\n",
-                  gpsLat, gpsLng, gpsSats, gpsHdop, gpsAlt);
-  } else {
-    if (hasCachedGps) {
-      Serial.printf("{\"gps\":{\"fix\":false,\"sats\":%d,\"cached\":true,\"lat\":%.6f,\"lng\":%.6f,\"alt\":%.0f}}\n",
-                    gpsSats, cachedLat, cachedLng, cachedAlt);
-    } else {
-      Serial.printf("{\"gps\":{\"fix\":false,\"sats\":%d}}\n", gpsSats);
-    }
+  if (gpsFix && now - gpsFixMs > GPS_FIX_STALE_MS) gpsFix = false;
+  bool fix = gpsFix && !silent;
+
+  // Поля всегда в одном порядке: fix, lat, lng, sats, hdop, alt, age, cached, seen.
+  char buf[200];
+  size_t len = 0;
+  bool ok = gpsAppendf(buf, sizeof(buf), &len, "{\"gps\":{\"fix\":%s", fix ? "true" : "false");
+  if (fix) {
+    ok = ok && gpsAppendf(buf, sizeof(buf), &len, ",\"lat\":%.6f,\"lng\":%.6f,\"sats\":%d",
+                          gpsLat, gpsLng, gpsSats);
+    if (gpsHdop > 0.0f) ok = ok && gpsAppendf(buf, sizeof(buf), &len, ",\"hdop\":%.1f", (double)gpsHdop);
+    if (gpsAltValid(gpsAlt)) ok = ok && gpsAppendf(buf, sizeof(buf), &len, ",\"alt\":%.0f", (double)gpsAlt);
+  } else if (hasCachedGps) {
+    ok = ok && gpsAppendf(buf, sizeof(buf), &len, ",\"lat\":%.6f,\"lng\":%.6f", cachedLat, cachedLng);
+    if (!silent) ok = ok && gpsAppendf(buf, sizeof(buf), &len, ",\"sats\":%d", gpsSats);
+    if (gpsAltValid(cachedAlt)) ok = ok && gpsAppendf(buf, sizeof(buf), &len, ",\"alt\":%.0f", (double)cachedAlt);
+  } else if (!silent) {
+    ok = ok && gpsAppendf(buf, sizeof(buf), &len, ",\"sats\":%d", gpsSats);
   }
+  if (gpsEverFix) ok = ok && gpsAppendf(buf, sizeof(buf), &len, ",\"age\":%lu", (unsigned long)(now - gpsFixMs));
+  if (!fix && hasCachedGps) ok = ok && gpsAppendf(buf, sizeof(buf), &len, ",\"cached\":true");
+  if (silent) ok = ok && gpsAppendf(buf, sizeof(buf), &len, ",\"seen\":false");
+  ok = ok && gpsAppendf(buf, sizeof(buf), &len, "}}\n");
+  if (ok) Serial.print(buf);   // не влезло — лучше промолчать, чем отдать обрубок JSON
 #endif
 }
 
@@ -1385,6 +1526,10 @@ void setup() {
   // Кадр звука читается 64 мс с блокировкой; на 9600 бод за это время
   // приходит ~60 байт, штатного буфера хватает, но запас не помешает.
   GPS.setRxBufferSize(1024);
+#if GPS_SIM
+  // ~150 байт имитации в секунду: с буфером запись не ждёт UART и не тормозит звук.
+  GPS.setTxBufferSize(256);
+#endif
   GPS.begin(GPS_BAUD, SERIAL_8N1, PIN_GPS_RX, PIN_GPS_TX);
 #endif
 

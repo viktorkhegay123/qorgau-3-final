@@ -140,9 +140,11 @@ export function DeviceList({
                       ? gps
                         ? gps.fix
                           ? t("GPS · {n} спут.", { n: gps.sats })
-                          : gps.seen
-                            ? t("GPS ищет спутники")
-                            : t("GPS молчит")
+                          : gps.cached
+                            ? t("GPS из памяти NVS · поиск")
+                            : gps.seen
+                              ? t("GPS ищет спутники")
+                              : t("GPS молчит")
                         : t("слушает сейчас")
                       : top
                         ? `${device.id} · ${SOUND_CLASS_LABELS[top.name]} ${Math.round(top.value)}%`

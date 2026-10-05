@@ -21,6 +21,7 @@ import { AutoGain, loadStoredGain } from "@/lib/audio/autogain";
 import { FeatureExtractor, type Features } from "@/lib/audio/features";
 import { QuietTracker } from "@/lib/audio/endpoint";
 import { isLegacyFakeDevice, isValidId, normaliseId } from "@/lib/devices/store";
+import { gpsPlacement, type GpsPlacementSource } from "@/lib/gps";
 import type { PublishFeatures } from "@/hooks/useReadings";
 import { tr } from "@/lib/i18n";
 
@@ -75,8 +76,12 @@ export interface BoardsOptions {
   hasDevice: (deviceId: string) => boolean;
   /** For firmware that sends no id at all. */
   fallbackDeviceId: string | null;
-  /** A GPS fix for the device this board feeds. Called at most every few seconds. */
-  onFix: (deviceId: string, point: { lat: number; lng: number }) => void;
+  /**
+   * A GPS position for the device this board feeds, at most every few seconds.
+   * "live" has passed the quality gate (see shouldFollowGps); "cached" is the
+   * board's NVS copy while it has no fix.
+   */
+  onFix: (deviceId: string, point: { lat: number; lng: number }, source: GpsPlacementSource) => void;
 }
 
 export interface BoardsResult {
@@ -232,8 +237,11 @@ function createSlotHandlers(
 
   const onGps = (gps: BoardGps) => {
     slot.board.gps = gps;
-    if ((gps.fix || gps.cached) && gps.lat !== null && gps.lng !== null && slot.board.deviceId) {
-      opts.current.onFix(slot.board.deviceId, { lat: gps.lat, lng: gps.lng });
+    // Only positions that pass the quality gate (live) or come from the NVS
+    // cache reach the map; the map decides whether a cached one may move it.
+    const placement = gpsPlacement(gps);
+    if (placement && slot.board.deviceId) {
+      opts.current.onFix(slot.board.deviceId, { lat: placement.lat, lng: placement.lng }, placement.source);
     }
     flush();
   };

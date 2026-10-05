@@ -91,6 +91,8 @@ const selectClass =
 function gpsNote(board: Board): string {
   if (!board.gps) return "";
   if (board.gps.fix) return ` · GPS ${board.gps.sats} ${plural(board.gps.sats, "спутник", "спутника", "спутников")}`;
+  // A position from the NVS cache is shown, but labelled as such, not as live.
+  if (board.gps.cached) return ` · ${tr("GPS из памяти NVS · поиск")}`;
   return board.gps.seen ? ` · ${tr("GPS ищет спутники")}` : ` · ${tr("GPS молчит")}`;
 }
 

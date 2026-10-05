@@ -22,6 +22,12 @@ import { useNow } from "@/hooks/useNow";
 import { useReadings } from "@/hooks/useReadings";
 import { PARK_CENTER, isLegacyFakeDevice, isValidId, normaliseId } from "@/lib/devices/store";
 import { distanceMeters } from "@/lib/geo";
+import {
+  manualGpsPosition,
+  mayAutoPlaceFromCached,
+  shouldFollowGps,
+  type GpsPlacementSource,
+} from "@/lib/gps";
 import { tr } from "@/lib/i18n";
 import { plural } from "@/lib/time";
 import type { Device, DeviceFilter, SoundEvent } from "@/lib/types";
@@ -128,7 +134,7 @@ export function MonitorView() {
       });
       setNotice({
         title: tr("Новая плата: {id}", { id: record.id }),
-        text: tr("Она добавлена в систему. Как только её GPS поймает спутники, она сама встанет на место; без GPS откройте её и нажмите «Переставить»."),
+        text: tr("Она добавлена в систему и пока стоит в центре карты. Если у платы есть GPS, метка сама переместится по его координатам, как только они будут надёжными; иначе откройте её и нажмите «Переставить»."),
       });
       return record.id;
     },
@@ -164,11 +170,17 @@ export function MonitorView() {
   // GPS moves a device only when it is set to follow, and only by a real
   // distance: consumer GPS wanders a few metres on its own, and a marker that
   // twitches every two seconds is noise, not information.
+  // Live positions arrive here already through the quality gate
+  // (shouldFollowGps: fix, ≥4 satellites, HDOP ≤5). A cached NVS position may
+  // place the device only while it has never been placed — still on the spot
+  // where it was dropped at creation (mayAutoPlaceFromCached); after a live fix
+  // or a drag, a stale cache must not pull the marker back.
   const storeRef = useRef(store);
   storeRef.current = store;
-  const onFix = useCallback((deviceId: string, point: LatLng) => {
+  const onFix = useCallback((deviceId: string, point: LatLng, source: GpsPlacementSource) => {
     const record = storeRef.current.records.find((r) => r.id === deviceId);
     if (!record || !record.followGps) return;
+    if (source === "cached" && !mayAutoPlaceFromCached(record, PARK_CENTER)) return;
     if (distanceMeters(record, point) < GPS_MOVE_METERS) return;
     storeRef.current.update(deviceId, point);
   }, []);
@@ -339,7 +351,8 @@ export function MonitorView() {
       store.update(device.id, { followGps: follow });
       // Switching it on should show its effect right away, not in two seconds.
       const gps = boards.boards.find((board) => board.deviceId === device.id)?.gps;
-      if (follow && gps?.fix && gps.lat !== null && gps.lng !== null) {
+      // Same quality gate as the automatic updates.
+      if (follow && gps && shouldFollowGps(gps) && gps.lat !== null && gps.lng !== null) {
         store.update(device.id, { lat: gps.lat, lng: gps.lng });
         flyTo({ lat: gps.lat, lng: gps.lng });
       }
@@ -350,9 +363,12 @@ export function MonitorView() {
   const moveToGps = useCallback(
     (device: Device) => {
       const gps = boards.boards.find((board) => board.deviceId === device.id)?.gps;
-      if (!gps?.fix || gps.lat === null || gps.lng === null) return;
-      store.update(device.id, { lat: gps.lat, lng: gps.lng });
-      flyTo({ lat: gps.lat, lng: gps.lng });
+      // A person asked for it, so any live fix will do and, without one, the
+      // cached NVS position; the button in DevicePanel says which it will use.
+      const position = manualGpsPosition(gps);
+      if (!position) return;
+      store.update(device.id, { lat: position.lat, lng: position.lng });
+      flyTo({ lat: position.lat, lng: position.lng });
     },
     [store, boards.boards, flyTo],
   );
