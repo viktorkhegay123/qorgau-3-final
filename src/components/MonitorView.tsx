@@ -15,7 +15,7 @@ import { IncidentHistoryModal } from "@/components/IncidentHistoryModal";
 import { useDocumentTitle, useLang } from "@/context/LanguageContext";
 import { InspectionActModal } from "@/components/InspectionActModal";
 import { useAlertSiren } from "@/hooks/useAlertSiren";
-import { useBoards, type Board } from "@/hooks/useBoards";
+import { useBoards, type Board, type BoardsResult } from "@/hooks/useBoards";
 import { useDeviceStore } from "@/hooks/useDeviceStore";
 import { useDevices } from "@/hooks/useDevices";
 import { useNow } from "@/hooks/useNow";
@@ -115,30 +115,73 @@ export function MonitorView() {
     return center ? { lat: center.lat, lng: center.lng } : PARK_CENTER;
   }, []);
 
+  const flyTo = useCallback((point: LatLng, zoom?: number) => {
+    const map = mapRef.current;
+    if (!map) return;
+    map.flyTo({
+      center: [point.lng, point.lat],
+      zoom: zoom ?? Math.max(13.5, map.getZoom()),
+      duration: 1400,
+      essential: true,
+    });
+  }, []);
+
+  const boardsRef = useRef<BoardsResult | null>(null);
+
   // A board that introduces itself with an id nobody has heard of becomes a
   // device on the spot. That is the whole "plug it in and it appears" flow:
   // the user then drags it to where the trap actually stands.
   const resolveDevice = useCallback(
-    (boardId: string): string => {
+    (boardId: string, initialGps?: LatLng): string => {
       const id = normaliseId(boardId);
       if (store.has(id)) return id;
-      if (isLegacyFakeDevice({ id }) || !isValidId(id)) {
+      if (isLegacyFakeDevice({ id }) && id !== "QRG-001") {
         return "QRG-001";
       }
+
+      // Check if board currently has a GPS fix with coordinates
+      const matchingBoard = boardsRef.current?.boards.find(
+        (b) => b.boardId === id || b.deviceId === id,
+      );
+      const boardGps =
+        matchingBoard?.gps?.fix &&
+        typeof matchingBoard.gps.lat === "number" &&
+        typeof matchingBoard.gps.lng === "number"
+          ? { lat: matchingBoard.gps.lat, lng: matchingBoard.gps.lng }
+          : null;
+      const gps = initialGps ?? boardGps;
+      const lat = gps ? gps.lat : PARK_CENTER.lat;
+      const lng = gps ? gps.lng : PARK_CENTER.lng;
+
       const record = store.add({
         id,
         name: tr("Датчик {id}", { id }),
-        lat: PARK_CENTER.lat,
-        lng: PARK_CENTER.lng,
+        lat,
+        lng,
         origin: "board",
+        followGps: true,
       });
-      setNotice({
-        title: tr("Новая плата: {id}", { id: record.id }),
-        text: tr("Она добавлена в систему и пока стоит в центре карты. Если у платы есть GPS, метка сама переместится по его координатам, как только они будут надёжными; иначе откройте её и нажмите «Переставить»."),
-      });
+
+      if (gps) {
+        flyTo({ lat, lng }, 14.5);
+        setNotice({
+          title: tr("GPS координаты получены"),
+          text: tr("Датчик перемещён в {lat}, {lng}", {
+            lat: lat.toFixed(5),
+            lng: lng.toFixed(5),
+          }),
+        });
+      } else {
+        setNotice({
+          title: tr("Новая плата: {id}", { id: record.id }),
+          text: tr(
+            "Она добавлена в систему и пока стоит в центре карты. Если у платы есть GPS, метка сама переместится по его координатам, как только они будут надёжными; иначе откройте её и нажмите «Переставить».",
+          ),
+        });
+      }
       return record.id;
     },
-    [store],
+    [store, flyTo],
   );
 
   // The laptop microphone must work on a fresh browser too: with no device on the
@@ -177,13 +220,58 @@ export function MonitorView() {
   // or a drag, a stale cache must not pull the marker back.
   const storeRef = useRef(store);
   storeRef.current = store;
-  const onFix = useCallback((deviceId: string, point: LatLng, source: GpsPlacementSource) => {
-    const record = storeRef.current.records.find((r) => r.id === deviceId);
-    if (!record || !record.followGps) return;
-    if (source === "cached" && !mayAutoPlaceFromCached(record, PARK_CENTER)) return;
-    if (distanceMeters(record, point) < GPS_MOVE_METERS) return;
-    storeRef.current.update(deviceId, point);
-  }, []);
+  const onFix = useCallback(
+    (deviceId: string, point: LatLng, source: GpsPlacementSource) => {
+      const record = storeRef.current.records.find((r) => r.id === deviceId);
+      if (!record) {
+        storeRef.current.add({
+          id: deviceId,
+          name: tr("Датчик {id}", { id: deviceId }),
+          lat: point.lat,
+          lng: point.lng,
+          origin: "board",
+          followGps: true,
+        });
+        flyTo(point, Math.max(14, mapRef.current?.getZoom() ?? 14));
+        setNotice({
+          title: tr("GPS координаты получены"),
+          text: tr("Датчик перемещён в {lat}, {lng}", {
+            lat: point.lat.toFixed(5),
+            lng: point.lng.toFixed(5),
+          }),
+        });
+        return;
+      }
+
+      if (source === "cached" && !mayAutoPlaceFromCached(record, PARK_CENTER)) return;
+
+      const wasAtParkCenter =
+        Math.abs(record.lat - PARK_CENTER.lat) < 0.001 &&
+        Math.abs(record.lng - PARK_CENTER.lng) < 0.001;
+      const dist = distanceMeters(record, point);
+
+      if (dist < GPS_MOVE_METERS && !wasAtParkCenter) return;
+
+      storeRef.current.update(deviceId, {
+        lat: point.lat,
+        lng: point.lng,
+        followGps: true,
+      });
+
+      const isFar = wasAtParkCenter || dist > 30;
+      if (isFar) {
+        flyTo(point, Math.max(14, mapRef.current?.getZoom() ?? 14));
+        setNotice({
+          title: tr("GPS координаты получены"),
+          text: tr("Датчик перемещён в {lat}, {lng}", {
+            lat: point.lat.toFixed(5),
+            lng: point.lng.toFixed(5),
+          }),
+        });
+      }
+    },
+    [flyTo],
+  );
 
   const boards = useBoards({
     publish,
@@ -192,6 +280,7 @@ export function MonitorView() {
     fallbackDeviceId: sensorDeviceId || null,
     onFix,
   });
+  boardsRef.current = boards;
 
   const counts = useMemo(
     () => ({
@@ -239,17 +328,6 @@ export function MonitorView() {
     () => devices.find((device) => device.id === sensorDeviceId) ?? null,
     [devices, sensorDeviceId],
   );
-
-  const flyTo = useCallback((point: LatLng, zoom?: number) => {
-    const map = mapRef.current;
-    if (!map) return;
-    map.flyTo({
-      center: [point.lng, point.lat],
-      zoom: zoom ?? Math.max(13.5, map.getZoom()),
-      duration: 1400,
-      essential: true,
-    });
-  }, []);
 
   const select = useCallback(
     (device: Device) => {

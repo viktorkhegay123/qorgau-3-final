@@ -72,7 +72,7 @@ export interface BoardsOptions {
    * board, the first time it identifies itself — this is where an unknown id
    * becomes a new device on the map.
    */
-  resolveDevice: (boardId: string) => string;
+  resolveDevice: (boardId: string, initialGps?: { lat: number; lng: number }) => string;
   hasDevice: (deviceId: string) => boolean;
   /** For firmware that sends no id at all. */
   fallbackDeviceId: string | null;
@@ -200,7 +200,7 @@ function createSlotHandlers(
   slot: Slot,
   key: string,
   flush: () => void,
-  routeFor: (boardId: string) => string,
+  routeFor: (boardId: string, initialGps?: { lat: number; lng: number }) => string,
   opts: { current: BoardsOptions },
   slots: { current: Map<string, Slot> },
   audioListener?: {
@@ -217,11 +217,15 @@ function createSlotHandlers(
     ) {
       return;
     }
-    if (isLegacyFakeDevice({ id: norm }) || !isValidId(norm)) {
+    if (norm !== "QRG-001" && (isLegacyFakeDevice({ id: norm }) || !isValidId(norm))) {
       return;
     }
     slot.board.boardId = norm;
-    slot.board.deviceId = routeFor(norm);
+    const initialGps =
+      slot.board.gps?.fix && typeof slot.board.gps.lat === "number" && typeof slot.board.gps.lng === "number"
+        ? { lat: slot.board.gps.lat, lng: slot.board.gps.lng }
+        : undefined;
+    slot.board.deviceId = routeFor(norm, initialGps);
     flush();
   };
 
@@ -231,7 +235,11 @@ function createSlotHandlers(
     if (hello.lora !== undefined) slot.board.lora = hello.lora;
     if (hello.cam !== undefined) slot.board.cam = hello.cam;
     if (hello.gain !== undefined) slot.board.gain = hello.gain;
-    identify(hello.boardId);
+    if (!slot.board.deviceId) {
+      identify(hello.boardId ?? "QRG-001");
+    } else if (hello.boardId) {
+      identify(hello.boardId);
+    }
     flush();
   };
 
@@ -240,8 +248,15 @@ function createSlotHandlers(
     // Only positions that pass the quality gate (live) or come from the NVS
     // cache reach the map; the map decides whether a cached one may move it.
     const placement = gpsPlacement(gps);
-    if (placement && slot.board.deviceId) {
-      opts.current.onFix(slot.board.deviceId, { lat: placement.lat, lng: placement.lng }, placement.source);
+    if (placement && placement.lat !== undefined && placement.lng !== undefined) {
+      if (!slot.board.deviceId) {
+        const boardId = slot.board.boardId ?? "QRG-001";
+        slot.board.boardId = boardId;
+        slot.board.deviceId = routeFor(boardId, { lat: placement.lat, lng: placement.lng });
+      }
+      if (slot.board.deviceId) {
+        opts.current.onFix(slot.board.deviceId, { lat: placement.lat, lng: placement.lng }, placement.source);
+      }
     }
     flush();
   };
@@ -267,7 +282,7 @@ function createSlotHandlers(
       const boardId = slot.board.boardId ?? frame.boardId;
       if (boardId) {
         const norm = normaliseId(boardId);
-        if (!isLegacyFakeDevice({ id: norm }) && isValidId(norm)) {
+        if (norm === "QRG-001" || (!isLegacyFakeDevice({ id: norm }) && isValidId(norm))) {
           slot.board.boardId = norm;
           slot.board.deviceId = routeFor(norm);
         }
@@ -392,15 +407,15 @@ export function useBoards(options: BoardsOptions): BoardsResult {
     setBoards([...slots.current.values()].map((slot) => ({ ...slot.board })));
   }, []);
 
-  const routeFor = useCallback((boardId: string): string => {
+  const routeFor = useCallback((boardId: string, initialGps?: { lat: number; lng: number }): string => {
     const norm = normaliseId(boardId);
-    if (isLegacyFakeDevice({ id: norm }) || !isValidId(norm)) {
+    if (norm !== "QRG-001" && (isLegacyFakeDevice({ id: norm }) || !isValidId(norm))) {
       return "QRG-001";
     }
     const remembered = bindings.current[norm] ?? bindings.current[boardId];
     if (remembered && opts.current.hasDevice(remembered)) return remembered;
 
-    const deviceId = opts.current.resolveDevice(norm);
+    const deviceId = opts.current.resolveDevice(norm, initialGps);
     bindings.current = { ...bindings.current, [norm]: deviceId, [boardId]: deviceId };
     saveBindings(bindings.current);
     return deviceId;
@@ -564,6 +579,12 @@ export function useBoards(options: BoardsOptions): BoardsResult {
       if (slot.board.boardId) {
         bindings.current = { ...bindings.current, [slot.board.boardId]: deviceId };
         saveBindings(bindings.current);
+      }
+      if (slot.board.gps) {
+        const placement = gpsPlacement(slot.board.gps);
+        if (placement && placement.lat !== undefined && placement.lng !== undefined) {
+          opts.current.onFix(deviceId, { lat: placement.lat, lng: placement.lng }, placement.source);
+        }
       }
       flush();
     },

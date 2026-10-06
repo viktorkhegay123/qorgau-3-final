@@ -210,4 +210,6 @@ export const COMMON: Record<string, string> = {
   "Оставить": "Keep",
   "Удалить навсегда": "Delete permanently",
   "Удалить устройство": "Delete device",
+  "GPS координаты получены": "GPS coordinates received",
+  "Датчик перемещён в {lat}, {lng}": "Sensor moved to {lat}, {lng}",
 };
