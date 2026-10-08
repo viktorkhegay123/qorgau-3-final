@@ -1,24 +1,29 @@
 /*
- * QORGAU — изолированный тест LoRa (SX1278): DRF1278F и Ra-02, оба 433 МГц.
+ * QORGAU — изолированный тест LoRa (SX1278): XL1278-SMT и Ra-01 v4.0, оба 433 МГц.
  * Библиотека: RadioLib (Менеджер библиотек → "RadioLib" by Jan Gromeš).
  *
  * Прошей ОДИН скетч на ДВЕ платы: на первой ROLE_TX = 1, на второй ROLE_TX = 0.
  * TX шлёт "QRG-PING #n" раз в 2 с, RX печатает пакет, RSSI и SNR.
  *
  * Питание модулей — только 3V3 (НЕ 5V). Антенна подключена ВСЕГДА до включения.
- * Ra-02 на пике передачи берёт ~120 мА: поставьте 100 мкФ между VCC и GND модуля.
+ * На пике передачи модуль берёт ~120 мА: поставьте 100 мкФ между VCC и GND модуля.
  */
 #include <SPI.h>
 #include <RadioLib.h>
 
 #define ROLE_TX    1        // 1 = передатчик, 0 = приёмник
 
-// Ra-02 (16 пинов) → ESP32-S3:
-//   пин 1,2,9,16 GND → GND      пин 3 3.3V → 3V3 (не 5 В!)
-//   пин 4 RESET → GPIO 9        пин 5 DIO0 → GPIO 8
-//   пин 12 SCK → GPIO 12        пин 13 MISO → GPIO 13
-//   пин 14 MOSI → GPIO 11       пин 15 NSS → GPIO 10
-//   DIO1..DIO5 не подключать
+// Подключение по ПОДПИСЯМ на модуле (не по номерам ножек):
+//   сигнал     XL1278-SMT   Ra-01 v4.0   ESP32-S3
+//   питание    VCC          3V3          3V3 (не 5 В!)
+//   земля      GND          GND          GND
+//   SCK        SLCK         SCK          GPIO 12
+//   MISO       MISO         MISO         GPIO 13
+//   MOSI       MOSI         MOSI         GPIO 11
+//   CS         NSS          NSS          GPIO 10
+//   сброс      REST         RST          GPIO 9   (НЕ пин RST платы ESP32 — это её сброс)
+//   прерывание DIO0         IO0          GPIO 8
+//   DIO1..DIO3 на XL1278-SMT не подключать.
 // Если Serial пустой на плате с USB-C: Tools → USB CDC On Boot → Enabled.
 #define PIN_SCK    12
 #define PIN_MISO   13

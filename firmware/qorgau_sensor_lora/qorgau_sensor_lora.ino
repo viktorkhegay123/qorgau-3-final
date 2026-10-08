@@ -101,8 +101,12 @@
                             // 1.8: усиление микрофона, DC-фильтр, запись звука для калибровки
 #define DEFAULT_ID  "QRG-001"   // ID до того, как сайт запишет свой
 
-// ── LoRa: DRF1278F (SX1278), 433 МГц ───────────────────────────────
+// ── LoRa: XL1278-SMT (SX1278), 433 МГц ─────────────────────────────
 // ДОБАВЛЕНО к прошивке 1.9 из ветки feat/gps-hardening; остальной код не менялся.
+// Подключение по подписям на модуле:
+//   VCC → 3V3   GND → GND   SLCK → 12   MISO → 13   MOSI → 11
+//   NSS → 10    REST → 9    DIO0 → 8    DIO1..DIO3 не подключать
+//   REST — только на GPIO 9, не на пин RST платы ESP32 (это её собственный сброс).
 // Пины SPI не пересекаются с микрофоном (14-16), GPS (17-18) и светодиодом (48).
 // Параметры радио должны совпадать с приёмником (шлюзом) один в один.
 #define LORA_ENABLED         1       // 0 — вернуть прошивку 1.9 без радио
@@ -1567,7 +1571,7 @@ static void loraSetup() {
   SPI.begin(PIN_LORA_SCK, PIN_LORA_MISO, PIN_LORA_MOSI, PIN_LORA_NSS);
   int st = radio.begin(LORA_FREQ, LORA_BW, LORA_SF, LORA_CR, LORA_SYNC, LORA_POWER);
   if (st != RADIOLIB_ERR_NONE) {
-    // -2 — чип не отвечает: проверьте SCK/MISO/MOSI/NSS/RST и питание 3V3.
+    // -2 — чип не отвечает: проверьте SLCK→12, MISO→13, MOSI→11, NSS→10, REST→9 и питание 3V3.
     // Без радио плата продолжает работать как прошивка 1.9.
     Serial.printf("{\"error\":\"LoRa: чип не найден, код %d\"}\n", st);
     return;
