@@ -13,7 +13,13 @@
 
 #define ROLE_TX    1        // 1 = передатчик, 0 = приёмник
 
-// Пины из docs/HARDWARE_WIRING_GUIDE.md (ESP32-S3). Для другой платы — поменяйте.
+// Ra-02 (16 пинов) → ESP32-S3:
+//   пин 1,2,9,16 GND → GND      пин 3 3.3V → 3V3 (не 5 В!)
+//   пин 4 RESET → GPIO 9        пин 5 DIO0 → GPIO 8
+//   пин 12 SCK → GPIO 12        пин 13 MISO → GPIO 13
+//   пин 14 MOSI → GPIO 11       пин 15 NSS → GPIO 10
+//   DIO1..DIO5 не подключать
+// Если Serial пустой на плате с USB-C: Tools → USB CDC On Boot → Enabled.
 #define PIN_SCK    12
 #define PIN_MISO   13
 #define PIN_MOSI   11
@@ -48,7 +54,7 @@ void setup() {
   int st = radio.begin(LORA_FREQ, LORA_BW, LORA_SF, LORA_CR, LORA_SYNC, LORA_POWER);
   if (st != RADIOLIB_ERR_NONE) halt("radio.begin", st);
   radio.setCRC(true);
-  Serial.println("SX1278 инициализирован");
+  Serial.println("SX1278 найден, SPI и питание в порядке");
 }
 
 void loop() {
