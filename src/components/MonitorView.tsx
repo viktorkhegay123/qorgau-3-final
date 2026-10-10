@@ -321,10 +321,6 @@ export function MonitorView() {
     [boards.boards, selected],
   );
 
-  const selectedEvents = useMemo(
-    () => (selected ? events.filter((event) => event.deviceId === selected.id).reverse() : []),
-    [events, selected],
-  );
 
   const sensorTarget = useMemo(
     () => devices.find((device) => device.id === sensorDeviceId) ?? null,
@@ -577,7 +573,6 @@ export function MonitorView() {
         <DevicePanel
           device={form ? null : selected}
           board={selectedBoard}
-          events={selectedEvents}
           now={now}
           onClose={() => setSelectedId(null)}
           onEdit={openEdit}

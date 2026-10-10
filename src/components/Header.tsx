@@ -45,17 +45,6 @@ export function Header({
           href="/"
           className="flex items-center gap-2.5 transition-opacity duration-300 ease-apple hover:opacity-70"
         >
-          <svg width="18" height="20" viewBox="0 0 18 20" aria-hidden="true" className="shrink-0">
-            <path
-              d="M9 1 1.5 4v6.2c0 4.3 3 8 7.5 8.8 4.5-.8 7.5-4.5 7.5-8.8V4L9 1Z"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="1.4"
-              strokeLinejoin="round"
-              className="text-ink"
-            />
-            <circle cx="9" cy="9.6" r="1.7" className="fill-accent" />
-          </svg>
           {/* Two-tone wordmark */}
           <span className="text-[17px] font-semibold tracking-tight text-ink">
             Qor<span className="text-accent">gau</span>

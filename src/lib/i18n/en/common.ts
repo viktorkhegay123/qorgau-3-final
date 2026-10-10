@@ -26,9 +26,6 @@ export const COMMON: Record<string, string> = {
   "Фильтр устройств": "Device filter",
   "Все": "All",
   "Тревога": "Alert",
-  "Заряд не сообщается": "Battery not reported",
-  "Заряд": "Battery",
-  "Плата не сообщает заряд": "The board does not report its battery",
   "Нет сигнала": "No signal",
 
   // Relative time
@@ -199,7 +196,6 @@ export const COMMON: Record<string, string> = {
   "Звуковой поток · {name}": "Sound stream · {name}",
   "Почему такой вывод": "Why this verdict",
   "Источник: {source} · уровень {level} дБ": "Source: {source} · level {level} dB",
-  "Журнал тревог": "Alert log",
   "Последний сигнал": "Last signal",
   "Координаты": "Coordinates",
   "Изменить": "Edit",

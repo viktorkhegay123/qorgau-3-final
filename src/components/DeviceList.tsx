@@ -1,6 +1,6 @@
 "use client";
 
-import { BatteryIcon, StatusPill } from "@/components/BatteryIcon";
+import { StatusPill } from "@/components/BatteryIcon";
 import { useDebugMode } from "@/context/DebugModeContext";
 import { useLang } from "@/context/LanguageContext";
 import { formatRelativeTime } from "@/lib/time";
@@ -156,7 +156,6 @@ export function DeviceList({
                         ? `${device.id} · ${SOUND_CLASS_LABELS[top.name].toLowerCase()}, ${Math.round(top.value)} %`
                         : device.id}
                 </span>
-                <BatteryIcon level={device.battery} />
               </div>
             </button>
           </li>

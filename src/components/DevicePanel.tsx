@@ -2,12 +2,12 @@
 
 import { useEffect, useState } from "react";
 
-import { BatteryStat, StatusPill } from "@/components/BatteryIcon";
+import { StatusPill } from "@/components/BatteryIcon";
 import { AudioVisualizer } from "@/components/AudioVisualizer";
 import { useDebugMode } from "@/context/DebugModeContext";
 import { useLang } from "@/context/LanguageContext";
 import type { Board } from "@/hooks/useBoards";
-import { formatClock, formatRelativeTime, plural } from "@/lib/time";
+import { formatRelativeTime, plural } from "@/lib/time";
 import { gpsAgeSeconds, manualGpsPosition, shouldFollowGps } from "@/lib/gps";
 import {
   SAFETY_LABELS,
@@ -20,15 +20,12 @@ import {
   type Classification,
   type Device,
   type SoundClass,
-  type SoundEvent,
 } from "@/lib/types";
 
 interface DevicePanelProps {
   device: Device | null;
   /** The ESP32 currently feeding this device, if one is. */
   board: Board | null;
-  /** This device's alerts, newest first. */
-  events: SoundEvent[];
   now: number;
   onClose: () => void;
   onEdit: (device: Device) => void;
@@ -140,7 +137,6 @@ function ActionButton({
 export function DevicePanel({
   device,
   board,
-  events,
   now,
   onClose,
   onEdit,
@@ -539,30 +535,7 @@ export function DevicePanel({
             />
           )}
 
-          {events.length > 0 && (
-            <div className="mt-6">
-              <h3 className="stat-label mb-3">{t("Журнал тревог")}</h3>
-              <ul className="divide-y divide-edge rounded-2xl bg-subtle px-4">
-                {events.slice(0, 8).map((event) => (
-                  <li key={event.id} className="flex items-baseline justify-between gap-3 py-2.5">
-                    <span className="min-w-0">
-                      <span className="text-[13px] font-medium">{SOUND_CLASS_LABELS[event.sound]}</span>
-                      <span className="ml-2 text-[12px] tabular-nums text-muted">{event.value}%</span>
-                      <span className="mt-0.5 block truncate text-[11px] text-faint">
-                        {event.reasons.join(", ") || SOURCE_LABELS[event.source]}
-                      </span>
-                    </span>
-                    <span className="shrink-0 text-[12px] tabular-nums text-faint" title={formatClock(event.at)}>
-                      {formatRelativeTime(new Date(event.at), now)}
-                    </span>
-                  </li>
-                ))}
-              </ul>
-            </div>
-          )}
-
-          <div className="mt-6 grid grid-cols-2 gap-3">
-            <BatteryStat level={shown.battery} />
+          <div className="mt-6">
             <InfoTile label={t("Последний сигнал")} value={formatRelativeTime(shown.lastSignal, now)} />
           </div>
 
