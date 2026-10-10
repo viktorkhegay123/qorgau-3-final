@@ -89,5 +89,7 @@ export const SENSOR: Record<string, string> = {
     "The board is not sending sound. Update the firmware to version 1.8.",
   "✨ YAMNet ИИ": "✨ YAMNet AI",
   "Ваше обучение: «{label}» ({pct}%)": "Your training: “{label}” ({pct}%)",
+  "подключение платы…": "connecting board…",
+  "Подключение платы…": "Connecting board…",
 };
 

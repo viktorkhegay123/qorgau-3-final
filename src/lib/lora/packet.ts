@@ -4,16 +4,18 @@ import { isAlertClass } from "@/lib/audio/classify";
 import { type SoundClass } from "@/lib/types";
 
 /**
- * Компактный 12-байтный бинарный формат LoRaWAN пакета QORGAU:
+ * Компактный 12-байтный бинарный формат пакета QORGAU (LoRa P2P, без LoRaWAN):
  *
  * Байт 0..3:  Node_ID       — uint32 big-endian или 4 ASCII символа (напр. "Q001")
  * Байт 4:     Event_Code    — uint8 (0..7 код акустического события)
  * Байт 5:     Confidence    — uint8 (0..100 процент уверенности классификатора)
  * Байт 6:     Battery_Level — uint8 (0..100 процент заряда аккумулятора)
- * Байт 7:     Flags         — uint8 (бит 0: тревога danger, бит 1: тампер, и т.д.)
+ * Байт 7:     Flags         — uint8 (бит 0: тревога danger, бит 1: есть GPS-фикс, бит 2: снимок камеры)
  * Байт 8..11: Sequence_Num  — uint32 big-endian (порядковый номер переданного пакета)
  *
- * Итого: ровно 12 байт (96 бит) — минимальный оверхед для радиоканала LoRa 868 МГц.
+ * Итого: ровно 12 байт (96 бит) — минимальный оверхед для радиоканала LoRa P2P 433 МГц
+ * (SX1278, BW125, SF9, CR4/7, sync 0x12). Отправляет firmware/qorgau_sensor_lora,
+ * принимает firmware/lora_gateway.
  */
 
 export const LORA_PACKET_SIZE = 12;
@@ -342,7 +344,9 @@ export function syntheticFeaturesForSound(sound: SoundClass, confidence: number)
  * Преобразует распарсенный LoRa пакет в BoardFrame для системы обработки live-чтений.
  */
 export function loraPacketToBoardFrame(packet: LoraPacket): BoardFrame {
-  const isDanger = (packet.flags & 0x01) !== 0 || isAlertClass(packet.sound);
+  // Тревогу решает нода — бит 0 флагов. Класс сам по себе её не означает:
+  // «я жив» раз в минуту несёт последний класс (хоть «выстрел») без тревоги.
+  const isDanger = (packet.flags & 0x01) !== 0;
 
   const verdict: BoardVerdict = {
     top: packet.sound,

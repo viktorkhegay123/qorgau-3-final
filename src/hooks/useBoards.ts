@@ -21,6 +21,7 @@ import { AutoGain, loadStoredGain } from "@/lib/audio/autogain";
 import { FeatureExtractor, type Features } from "@/lib/audio/features";
 import { QuietTracker } from "@/lib/audio/endpoint";
 import { isLegacyFakeDevice, isValidId, normaliseId } from "@/lib/devices/store";
+import { gpsPlacement, type GpsPlacementSource } from "@/lib/gps";
 import type { PublishFeatures } from "@/hooks/useReadings";
 import { tr } from "@/lib/i18n";
 
@@ -62,6 +63,11 @@ export interface Board {
   verdict: BoardVerdict | null;
   /** Включен ли живой аудиопоток с платы в ИИ YAMNet */
   streamAi?: boolean;
+  /**
+   * LoRa-шлюз (firmware/lora_gateway, "fw":"gw-…"): своего звука нет, устройства на
+   * карте не заводит, а принятые пакеты нод раздаёт по их собственным id.
+   */
+  gateway?: boolean;
 }
 
 export interface BoardsOptions {
@@ -71,12 +77,16 @@ export interface BoardsOptions {
    * board, the first time it identifies itself — this is where an unknown id
    * becomes a new device on the map.
    */
-  resolveDevice: (boardId: string) => string;
+  resolveDevice: (boardId: string, initialGps?: { lat: number; lng: number }) => string;
   hasDevice: (deviceId: string) => boolean;
   /** For firmware that sends no id at all. */
   fallbackDeviceId: string | null;
-  /** A GPS fix for the device this board feeds. Called at most every few seconds. */
-  onFix: (deviceId: string, point: { lat: number; lng: number }) => void;
+  /**
+   * A GPS position for the device this board feeds, at most every few seconds.
+   * "live" has passed the quality gate (see shouldFollowGps); "cached" is the
+   * board's NVS copy while it has no fix.
+   */
+  onFix: (deviceId: string, point: { lat: number; lng: number }, source: GpsPlacementSource) => void;
 }
 
 export interface BoardsResult {
@@ -166,6 +176,11 @@ interface Slot {
 
 let slotCounter = 0;
 
+/** LoRa-шлюз представляется прошивкой "gw-…" (firmware/lora_gateway). */
+function isGatewayHello(hello: BoardHello): boolean {
+  return typeof hello.firmware === "string" && /^gw-/i.test(hello.firmware);
+}
+
 /**
  * Opens and closes on one physical port happen strictly one after another.
  * React's dev-mode double mount, or a quick navigate-away-and-back, otherwise
@@ -195,7 +210,7 @@ function createSlotHandlers(
   slot: Slot,
   key: string,
   flush: () => void,
-  routeFor: (boardId: string) => string,
+  routeFor: (boardId: string, initialGps?: { lat: number; lng: number }) => string,
   opts: { current: BoardsOptions },
   slots: { current: Map<string, Slot> },
   audioListener?: {
@@ -212,28 +227,56 @@ function createSlotHandlers(
     ) {
       return;
     }
-    if (isLegacyFakeDevice({ id: norm }) || !isValidId(norm)) {
+    if (norm !== "QRG-001" && (isLegacyFakeDevice({ id: norm }) || !isValidId(norm))) {
       return;
     }
     slot.board.boardId = norm;
-    slot.board.deviceId = routeFor(norm);
+    const initialGps =
+      slot.board.gps?.fix && typeof slot.board.gps.lat === "number" && typeof slot.board.gps.lng === "number"
+        ? { lat: slot.board.gps.lat, lng: slot.board.gps.lng }
+        : undefined;
+    slot.board.deviceId = routeFor(norm, initialGps);
     flush();
   };
 
   const onHello = (hello: BoardHello) => {
     slot.board.firmware = hello.firmware;
+    if (isGatewayHello(hello)) {
+      // Шлюз — не датчик: его id только для подписи, на карту он не идёт.
+      // Микрофона у него нет по устройству ("none"), это не жалоба.
+      slot.board.gateway = true;
+      slot.board.mic = null;
+      if (hello.lora !== undefined) slot.board.lora = hello.lora;
+      if (hello.boardId) slot.board.boardId = normaliseId(hello.boardId);
+      flush();
+      return;
+    }
     slot.board.mic = hello.mic;
     if (hello.lora !== undefined) slot.board.lora = hello.lora;
     if (hello.cam !== undefined) slot.board.cam = hello.cam;
     if (hello.gain !== undefined) slot.board.gain = hello.gain;
-    identify(hello.boardId);
+    if (!slot.board.deviceId) {
+      identify(hello.boardId ?? "QRG-001");
+    } else if (hello.boardId) {
+      identify(hello.boardId);
+    }
     flush();
   };
 
   const onGps = (gps: BoardGps) => {
     slot.board.gps = gps;
-    if ((gps.fix || gps.cached) && gps.lat !== null && gps.lng !== null && slot.board.deviceId) {
-      opts.current.onFix(slot.board.deviceId, { lat: gps.lat, lng: gps.lng });
+    // Only positions that pass the quality gate (live) or come from the NVS
+    // cache reach the map; the map decides whether a cached one may move it.
+    const placement = gpsPlacement(gps);
+    if (placement && placement.lat !== undefined && placement.lng !== undefined) {
+      // Плата ещё не представилась: QRG-001 не выдумываем — позиция ждёт в
+      // slot.board.gps, и identify() отдаст её новому устройству как initialGps.
+      if (!slot.board.deviceId && slot.board.boardId && !slot.board.gateway) {
+        slot.board.deviceId = routeFor(slot.board.boardId, { lat: placement.lat, lng: placement.lng });
+      }
+      if (slot.board.deviceId) {
+        opts.current.onFix(slot.board.deviceId, { lat: placement.lat, lng: placement.lng }, placement.source);
+      }
     }
     flush();
   };
@@ -242,6 +285,22 @@ function createSlotHandlers(
     // The board's own LoRa transmit log: synthetic numbers, no sound. Letting it
     // into the window would inject made-up frames into the classifier.
     if (frame.echo) return;
+    // Пакет, принятый из эфира: boardId — это нода-отправитель, а не плата на
+    // этом порту. Её личность, заряд и вердикт не трогаем, кадр уходит ноде.
+    if (frame.remote) {
+      slot.board.frames += 1;
+      slot.board.lastAt = Date.now();
+      if (!frame.boardId) return;
+      const node = normaliseId(frame.boardId);
+      if (node !== "QRG-001" && (isLegacyFakeDevice({ id: node }) || !isValidId(node))) return;
+      opts.current.publish(routeFor(node), "esp32", frame.features, {
+        battery: frame.battery,
+        board: frame.verdict,
+      });
+      return;
+    }
+    // Шлюз своих кадров со звуком не шлёт; на всякий случай не заводим ему устройство.
+    if (slot.board.gateway) return;
     if (!slot.board.boardId && frame.boardId) {
       identify(frame.boardId);
     } else if (
@@ -259,7 +318,7 @@ function createSlotHandlers(
       const boardId = slot.board.boardId ?? frame.boardId;
       if (boardId) {
         const norm = normaliseId(boardId);
-        if (!isLegacyFakeDevice({ id: norm }) && isValidId(norm)) {
+        if (norm === "QRG-001" || (!isLegacyFakeDevice({ id: norm }) && isValidId(norm))) {
           slot.board.boardId = norm;
           slot.board.deviceId = routeFor(norm);
         }
@@ -384,15 +443,15 @@ export function useBoards(options: BoardsOptions): BoardsResult {
     setBoards([...slots.current.values()].map((slot) => ({ ...slot.board })));
   }, []);
 
-  const routeFor = useCallback((boardId: string): string => {
+  const routeFor = useCallback((boardId: string, initialGps?: { lat: number; lng: number }): string => {
     const norm = normaliseId(boardId);
-    if (isLegacyFakeDevice({ id: norm }) || !isValidId(norm)) {
+    if (norm !== "QRG-001" && (isLegacyFakeDevice({ id: norm }) || !isValidId(norm))) {
       return "QRG-001";
     }
     const remembered = bindings.current[norm] ?? bindings.current[boardId];
     if (remembered && opts.current.hasDevice(remembered)) return remembered;
 
-    const deviceId = opts.current.resolveDevice(norm);
+    const deviceId = opts.current.resolveDevice(norm, initialGps);
     bindings.current = { ...bindings.current, [norm]: deviceId, [boardId]: deviceId };
     saveBindings(bindings.current);
     return deviceId;
@@ -556,6 +615,12 @@ export function useBoards(options: BoardsOptions): BoardsResult {
       if (slot.board.boardId) {
         bindings.current = { ...bindings.current, [slot.board.boardId]: deviceId };
         saveBindings(bindings.current);
+      }
+      if (slot.board.gps) {
+        const placement = gpsPlacement(slot.board.gps);
+        if (placement && placement.lat !== undefined && placement.lng !== undefined) {
+          opts.current.onFix(deviceId, { lat: placement.lat, lng: placement.lng }, placement.source);
+        }
       }
       flush();
     },

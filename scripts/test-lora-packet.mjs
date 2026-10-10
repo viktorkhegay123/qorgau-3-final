@@ -1,5 +1,5 @@
 /**
- * Тестирование сериализации и десериализации пакетов LoRa DRF1278F (SX1278),
+ * Тестирование сериализации и десериализации пакетов LoRa (SX1278, 433 МГц P2P),
  * согласования кодов акустических событий между C++ прошивкой и сайтом,
  * и разбора телеметрии GPS с кэшированием в NVS.
  */
@@ -14,6 +14,7 @@ const {
   encodeLoraPacket,
   EVENT_CODE_TO_SOUND,
   SOUND_TO_EVENT_CODE,
+  loraPacketToBoardFrame,
 } = await import("../src/lib/lora/packet.ts");
 const { openPort } = await import("../src/lib/audio/serialSensor.ts");
 
@@ -157,7 +158,57 @@ assert.equal(receivedFrames[0].battery, 88);
 // The board's own transmit log must be flagged so the site never feeds it to the classifier.
 assert.equal(receivedFrames[0].echo, true, "tx log must be marked as echo");
 
+assert.notEqual(receivedFrames[0].remote, true, "tx log is not a packet from the air");
+
 console.log("  ✓ Firmware LoRa JSON log with hex payload parsed correctly into BoardFrame");
+
+// ── Тест 4b: тревога — только бит 0 флагов, а не класс ──
+console.log("\nTest 4b: Danger comes from flag bit 0 only");
+
+const heartbeat = parseLoraPacket(
+  encodeLoraPacket({ nodeId: "QRG-007", sound: "gunshot", confidence: 90, battery: 77, sequence: 5, flags: 0x00 }),
+);
+assert.ok(heartbeat);
+assert.equal(loraPacketToBoardFrame(heartbeat).verdict?.danger, false, "heartbeat with gunshot class but flag 0 is not danger");
+assert.equal(loraPacketToBoardFrame(heartbeat).verdict?.top, "gunshot");
+const alarm = parseLoraPacket(
+  encodeLoraPacket({ nodeId: "QRG-007", sound: "nature", confidence: 60, battery: 77, sequence: 6, flags: 0x01 }),
+);
+assert.equal(loraPacketToBoardFrame(alarm).verdict?.danger, true, "flag bit 0 is danger whatever the class");
+const gpsOnly = parseLoraPacket(
+  encodeLoraPacket({ nodeId: "QRG-007", sound: "chainsaw", confidence: 80, battery: 77, sequence: 7, flags: 0x02 }),
+);
+assert.equal(loraPacketToBoardFrame(gpsOnly).verdict?.danger, false, "bit 1 (GPS fix) is not danger");
+
+console.log("  ✓ Heartbeat with a dangerous class but flag 0 does not raise an alarm");
+
+// ── Тест 4c: пакет, принятый шлюзом из эфира, помечен remote и несёт id ноды ──
+console.log("\nTest 4c: Gateway-received packets are remote and carry the node id");
+
+const remoteFrames = [];
+const remoteLines = [
+  // firmware/lora_gateway: нода QRG-007, chainsaw, 81 %, заряд 64 %, флаги 0x03, seq 9
+  '{"lora":{"hex":"000000070251400300000009","rssi":-71,"snr":9.5}}\n',
+  "000000070251400300000009\n",
+  '{"lora":"000000070251400300000009"}\n',
+].join("");
+const port1b = makeFakePort(remoteLines);
+const handle1b = await openPort(port1b, { onFrame: (frame) => remoteFrames.push(frame) });
+await new Promise((r) => setTimeout(r, 50));
+await handle1b.stop();
+
+assert.equal(remoteFrames.length, 3, "Should receive 3 remote LoRa frames");
+for (const frame of remoteFrames) {
+  assert.equal(frame.remote, true, "received-from-air frame must be remote");
+  assert.notEqual(frame.echo, true, "received-from-air frame is not an echo");
+  assert.equal(frame.boardId, "QRG-007", "frame carries the sending node's id");
+  assert.equal(frame.verdict?.top, "chainsaw");
+  assert.equal(frame.verdict?.conf, 81);
+  assert.equal(frame.verdict?.danger, true);
+  assert.equal(frame.battery, 64);
+}
+
+console.log("  ✓ Gateway JSON, bare hex and {lora:\"hex\"} lines become remote frames for the node");
 
 // ── Тест 5: Разбор GPS с кэшированием в NVS и fallback координатами ──
 console.log("\nTest 5: GPS Caching & Fallback Telemetry Parsing");

@@ -107,7 +107,7 @@ export function useDeviceStore(): DeviceStore {
         createdAt: Date.now(),
         origin,
         // A board-made device was dropped at the map centre; its GPS knows better.
-        followGps: input.followGps ?? origin === "board",
+        followGps: input.followGps ?? true,
       };
       commit([...latest.current, record]);
       return record;

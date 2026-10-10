@@ -7,6 +7,7 @@ import { AudioVisualizer } from "@/components/AudioVisualizer";
 import { useLang } from "@/context/LanguageContext";
 import type { Board } from "@/hooks/useBoards";
 import { formatClock, formatRelativeTime, plural } from "@/lib/time";
+import { gpsAgeSeconds, manualGpsPosition, shouldFollowGps } from "@/lib/gps";
 import {
   SAFETY_LABELS,
   MIC_CLASSES,
@@ -187,6 +188,8 @@ export function DevicePanel({
   const top = topSoundClass(shown.classification);
   const boardVerdict = board?.state === "listening" ? board.verdict : null;
   const boardNeedsId = board !== null && board.boardId !== null && board.boardId !== shown.id;
+  const gpsAge = gpsAgeSeconds(board?.gps);
+  const manualGps = manualGpsPosition(board?.gps);
 
   const writeId = async () => {
     if (!board) return;
@@ -424,12 +427,25 @@ export function DevicePanel({
                       📍 {t("Сохранённая позиция из памяти NVS (модуль ищет спутники...)")}
                     </p>
                   )}
+                  {board.gps.fix && !shouldFollowGps(board.gps) && (
+                    <p className="mt-1 text-[11px] text-warn">
+                      {t("Слабый сигнал (спутников < 4 или HDOP > 5) — метка на карте не двигается.")}
+                    </p>
+                  )}
                 </div>
               ) : (
                 <p className="mt-1.5 text-[12px] leading-relaxed text-faint">
                   {board.gps.seen
                     ? t("Первый захват под открытым небом — от одной до пяти минут. В помещении GPS не работает.")
                     : t("Ни одного байта от модуля. Проверьте TX модуля → GPIO18 и питание.")}
+                </p>
+              )}
+
+              {!board.gps.fix && gpsAge !== null && (
+                <p className="mt-1 text-[11px] text-faint">
+                  {gpsAge < 120
+                    ? t("последний фикс {n} с назад", { n: gpsAge })
+                    : t("последний фикс {n} мин назад", { n: Math.round(gpsAge / 60) })}
                 </p>
               )}
 
@@ -452,13 +468,17 @@ export function DevicePanel({
                 </button>
               </label>
 
-              {!shown.followGps && board.gps.fix && (
+              {/* With follow on, a live fix moves the marker by itself; a cached
+                  position may not (see MonitorView onFix), so offer it by hand. */}
+              {manualGps && (!shown.followGps || manualGps.source === "cached") && (
                 <button
                   type="button"
                   onClick={() => onMoveToGps(shown)}
                   className="mt-2.5 w-full rounded-xl bg-raised px-3 py-2.5 text-[13px] font-medium transition-all duration-300 ease-apple hover:bg-raised/70 active:scale-[0.98]"
                 >
-                  {t("Переставить по GPS один раз")}
+                  {manualGps.source === "live"
+                    ? t("Переставить по GPS один раз")
+                    : t("Переставить по сохранённой позиции (NVS) один раз")}
                 </button>
               )}
             </div>

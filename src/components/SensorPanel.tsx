@@ -91,6 +91,8 @@ const selectClass =
 function gpsNote(board: Board): string {
   if (!board.gps) return "";
   if (board.gps.fix) return ` · GPS ${board.gps.sats} ${plural(board.gps.sats, "спутник", "спутника", "спутников")}`;
+  // A position from the NVS cache is shown, but labelled as such, not as live.
+  if (board.gps.cached) return ` · ${tr("GPS из памяти NVS · поиск")}`;
   return board.gps.seen ? ` · ${tr("GPS ищет спутники")}` : ` · ${tr("GPS молчит")}`;
 }
 
@@ -537,10 +539,17 @@ export function SensorPanel({
       setError(null);
       sampleRef.current?.stop();
       if (devices.length === 0) {
-        setError(tr("Сначала добавьте устройство на карте, нажав кнопку «+» или «Добавить устройство»."));
-        return;
+        let ensuredId: string | undefined;
+        if (onEnsureDevice) ensuredId = onEnsureDevice() ?? undefined;
+        if (!ensuredId && boards.boards.length > 0) {
+          ensuredId = boards.boards[0]?.deviceId ?? undefined;
+        }
+        if (!ensuredId) {
+          setError(tr("Сначала добавьте устройство на карте, нажав кнопку «+» или «Добавить устройство»."));
+          return;
+        }
       }
-      const targetId = sensorDeviceId || devices[0]?.id;
+      const targetId = sensorDeviceId || devices[0]?.id || boards.boards[0]?.deviceId;
       if (!targetId) {
         setError(tr("Выберите устройство для воспроизведения аудио."));
         return;
@@ -673,7 +682,13 @@ export function SensorPanel({
               disabled={devices.length === 0}
               className={`${selectClass} mb-2`}
             >
-              {devices.length === 0 && <option value="">{t("сначала добавьте устройство на карте")}</option>}
+              {devices.length === 0 && (
+                <option value="">
+                  {boards.boards.length > 0
+                    ? t("подключение платы…")
+                    : t("сначала добавьте устройство на карте")}
+                </option>
+              )}
               {devices.map((device) => (
                 <option key={device.id} value={device.id}>
                   {device.name}
@@ -860,7 +875,9 @@ export function SensorPanel({
               <p className="mt-1 text-[12px] text-faint">
                 {target
                   ? t("Подключите плату, включите микрофон или проиграйте файл — сайт разберёт звук.")
-                  : t("Добавьте устройство, чтобы было к чему привязать звук.")}
+                  : boards.boards.length > 0
+                    ? t("Подключение платы…")
+                    : t("Добавьте устройство, чтобы было к чему привязать звук.")}
               </p>
             )}
 
@@ -932,8 +949,12 @@ export function SensorPanel({
                     key={sample.file}
                     type="button"
                     onClick={() => void playFile(sample)}
-                    disabled={playing !== null || devices.length === 0}
-                    title={devices.length === 0 ? t("Сначала добавьте устройство на карте") : undefined}
+                    disabled={playing !== null || (devices.length === 0 && !onEnsureDevice && boards.boards.length === 0)}
+                    title={
+                      devices.length === 0 && !onEnsureDevice && boards.boards.length === 0
+                        ? t("Сначала добавьте устройство на карте")
+                        : undefined
+                    }
                     className={`rounded-full px-3 py-1.5 text-[12px] font-medium transition-all duration-300 ease-apple active:scale-95 disabled:opacity-40 ${
                       playing === sample.file
                         ? "bg-accent text-canvas"
