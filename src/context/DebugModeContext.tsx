@@ -3,7 +3,7 @@
 import React, { createContext, useCallback, useContext, useEffect, useState } from "react";
 
 /**
- * Debug mode shows the technical controls (board connection, neural net,
+ * Debug mode ("Сервисный режим" / "Service mode" in the UI) shows the technical controls (board connection, neural net,
  * sensitivity, test sounds, device editing). Off by default; `?debug=1` in
  * the address turns it on and the choice is remembered.
  */

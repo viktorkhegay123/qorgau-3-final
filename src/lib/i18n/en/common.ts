@@ -13,7 +13,10 @@ export const COMMON: Record<string, string> = {
   "Переключить на тёмную тему": "Switch to dark theme",
   "Светлая тема": "Light theme",
   "Тёмная тема": "Dark theme",
-  "Режим отладки": "Debug mode",
+  "Сервисный режим": "Service mode",
+  "Выйти": "Exit",
+  "Выйти из сервисного режима": "Exit service mode",
+  "Сервис": "Service",
 
   // Stats bar, filter, battery, status
   "Устройств": "Devices",

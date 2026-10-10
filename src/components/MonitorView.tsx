@@ -64,7 +64,7 @@ const GPS_MOVE_METERS = 8;
 
 export function MonitorView() {
   const { t } = useLang();
-  const { debug } = useDebugMode();
+  const { debug, setDebug } = useDebugMode();
   useDocumentTitle("Qorgau — акустический мониторинг");
   // Everything lives in this page: the roster in localStorage, the readings in
   // memory, the classifier in the bundle. The site is static files, so it
@@ -505,6 +505,17 @@ export function MonitorView() {
               loading={!store.hydrated}
             />
           </div>
+          {!debug && (
+            <div className="flex justify-end px-5 pb-4">
+              <button
+                type="button"
+                onClick={() => setDebug(true)}
+                className="text-[12px] text-faint transition-colors duration-300 ease-apple hover:text-muted"
+              >
+                {t("Сервис")}
+              </button>
+            </div>
+          )}
         </aside>
 
         {listOpen && (

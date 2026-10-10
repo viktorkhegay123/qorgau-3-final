@@ -35,7 +35,7 @@ export function Header({
 }: HeaderProps) {
   const { theme, toggleTheme } = useTheme();
   const { lang, setLang, t } = useLang();
-  const { debug, toggleDebug } = useDebugMode();
+  const { debug, setDebug } = useDebugMode();
   const state = connection ? CONNECTION[connection] : null;
 
   return (
@@ -102,16 +102,18 @@ export function Header({
             </Link>
           )}
 
-          <button
-            type="button"
-            onClick={toggleDebug}
-            aria-pressed={debug}
-            className={`rounded-full px-2.5 py-1 text-[12px] font-medium transition-all duration-300 ease-apple ${
-              debug ? "bg-accent-soft text-accent" : "bg-subtle text-muted hover:bg-raised hover:text-ink"
-            }`}
-          >
-            {t("Режим отладки")}
-          </button>
+          {/* Only while service mode is on: a reminder that it is on, and the way out.
+              The way in is a quiet link at the bottom of the device list. */}
+          {debug && (
+            <button
+              type="button"
+              onClick={() => setDebug(false)}
+              aria-label={t("Выйти из сервисного режима")}
+              className="rounded-full bg-accent-soft px-2.5 py-1 text-[12px] font-medium text-accent transition-all duration-300 ease-apple hover:opacity-80"
+            >
+              {t("Сервисный режим")} · <span className="underline underline-offset-2">{t("Выйти")}</span>
+            </button>
+          )}
 
           {/* Theme switcher (dark / light) */}
           <button
