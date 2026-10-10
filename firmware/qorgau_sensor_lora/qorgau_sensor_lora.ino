@@ -1,5 +1,5 @@
 /*
- * Qorgau — акустический датчик на ESP32-S3: I2S-микрофон + GPS.
+ * Qorgau — акустический датчик на ESP32-S3: I2S-микрофон + GPS + LoRa SX1278 (433 МГц).
  * ------------------------------------------------------------------
  *
  * Что делает плата:
@@ -74,7 +74,8 @@
  *   COM-порт может держать только одна программа.
  *
  * ── Что печатает плата ─────────────────────────────────────────────
- *   {"hello":"qorgau","fw":"1.9","id":"QRG-001","mic":"ok"}   при старте и по запросу
+ *   {"hello":"qorgau","fw":"1.9","id":"QRG-001","mic":"ok","gain":0.0,"lora":"ok"}   при старте и по запросу
+ *   {"lora":{"hex":"<24 hex>","tx":true}}   эхо своего LoRa-пакета (тревога, повтор, «я жив» раз в минуту)
  *   {"id":"QRG-001","rms":-52.3,...,"crest":0.12,...,"top":"nature","conf":87,"danger":false,"bands":[...]}
  *                                                                ~15 раз в секунду
  *   {"gps":{"fix":true,"lat":43.238900,"lng":76.889700,"sats":7,"hdop":1.1,"alt":1650,"age":350}}
@@ -121,12 +122,16 @@
 #define LORA_SF                9
 #define LORA_CR                7     // 4/7
 #define LORA_SYNC           0x12
-#define LORA_POWER            10     // дБм; для стенда хватает
+#define LORA_POWER             2     // дБм; 2 дБм проверены в lora_tx.ino (docs/LORA_LINK.md).
+                                    // Поднимать только после конденсатора 100 мкФ у VCC модуля:
+                                    // без него на большей мощности просадка питания сбивает чип.
+#define LORA_TX_TIMEOUT_MS  2000UL   // пакет 12 байт на SF9 летит ~0,2 с; 2 с — значит DIO0 не пришёл
 #define LORA_HEARTBEAT_MS  60000UL   // «я жив» раз в минуту, даже если тихо
 #define LORA_DANGER_REPEAT_MS 3000UL // пока тревога горит — повтор не чаще раза в 3 с
+static bool loraOk = false;          // радио нашлось при старте; объявлено здесь, его читает printHello()
 
 // ── Пины микрофона INMP441 ─────────────────────────────────────────
-// Плата собрана из ESP32-S3 и микрофона: без камеры и без LoRa.
+// Плата собрана из ESP32-S3, микрофона и LoRa-модуля SX1278 (без камеры).
 #define PIN_BCLK    14          // SCK на модуле микрофона
 #define PIN_LRCL    15          // WS
 #define PIN_DOUT    16          // SD
@@ -222,7 +227,7 @@ static char cmdBuf[128];              // строка команды с сайт
 static int  cmdLen = 0;
 
 // Вердикт: индекс класса и уверенность, плюс защёлка тревоги для светодиода.
-static int      lastTop = 6;          // CLS_OTHER
+static int      lastTop = 7;          // CLS_OTHER (= 7 в enum CLS_* ниже; 6 — это CLS_GUNSHOT)
 static int      lastConf = 0;
 static bool     lastDanger = false;
 static int      dangerStreak = 0;     // подряд кадров с ОДНИМ И ТЕМ ЖЕ опасным вердиктом
@@ -735,8 +740,9 @@ static void saveCachedGps(double lat, double lng, float alt) {
 
 /** Так плата представляется: при старте и по запросу сайта. */
 static void printHello() {
-  Serial.printf("{\"hello\":\"qorgau\",\"fw\":\"%s\",\"id\":\"%s\",\"mic\":\"%s\",\"gain\":%.1f}\n",
-                FW_VERSION, deviceId, micStatus, (double)(MIC_GAIN_DB));
+  const char *lora = loraOk ? "ok" : "нет";   // для значка «LoRa 433» на сайте
+  Serial.printf("{\"hello\":\"qorgau\",\"fw\":\"%s\",\"id\":\"%s\",\"mic\":\"%s\",\"gain\":%.1f,\"lora\":\"%s\"}\n",
+                FW_VERSION, deviceId, micStatus, (double)(MIC_GAIN_DB), lora);
 }
 
 // ──────────────── Запись звука для калибровки ────────────────────
@@ -1545,9 +1551,10 @@ static void pollBattery() {
 // transmit() держал бы цикл ~0,2 с на пакет и ронял кадры микрофона.
 #if LORA_ENABLED
 static SX1278 radio = new Module(PIN_LORA_NSS, PIN_LORA_DIO0, PIN_LORA_RST, RADIOLIB_NC);
-static bool          loraOk = false;
 static bool          loraBusy = false;           // пакет сейчас в эфире
 static volatile bool loraTxDone = false;
+static uint32_t      loraTxStartMs = 0;          // когда начали передачу — для сторожа
+static uint8_t       loraTimeouts = 0;           // подряд передач без DIO0
 static uint32_t      loraSeq = 0;
 static uint32_t      loraLastTxMs = 0;
 static uint32_t      loraLastDangerTxMs = 0;
@@ -1585,10 +1592,26 @@ static void loraSetup() {
 
 /** Забирает конец передачи; зовётся из loop() каждый проход. */
 static void loraPoll() {
-  if (!loraOk || !loraBusy || !loraTxDone) return;
+  if (!loraOk || !loraBusy) return;
+  if (!loraTxDone) {
+    // Сторож: прерывание DIO0 не пришло (провод DIO0→8, сбой питания чипа).
+    // Без него loraBusy остался бы true навсегда и нода замолчала бы в эфире.
+    if (millis() - loraTxStartMs <= LORA_TX_TIMEOUT_MS) return;
+    radio.finishTransmit();
+    loraBusy = false;
+    Serial.println("{\"error\":\"LoRa: TX timeout\"}");
+    if (++loraTimeouts >= 3) {
+      // Три раза подряд — чип, похоже, сбился: инициализируем заново.
+      loraTimeouts = 0;
+      loraOk = false;
+      loraSetup();
+    }
+    return;
+  }
   radio.finishTransmit();
   radio.sleep();
   loraBusy = false;
+  loraTimeouts = 0;
 }
 
 static void loraSend(bool danger) {
@@ -1611,6 +1634,7 @@ static void loraSend(bool danger) {
     return;
   }
   loraBusy = true;
+  loraTxStartMs = millis();
   loraSeq++;
 
   // Эхо в Serial в том виде, который сайт уже понимает ("tx":true — это своя передача).
@@ -1687,13 +1711,18 @@ void loop() {
   loraPoll();
   if (!readFrame()) return;
 
-  // Идёт запись для калибровки: вместо признаков — сырой звук.
+  // Идёт запись для калибровки (или поток для ИИ): сырой звук уходит сайту,
+  // а строка признаков ниже не печатается. Классификатор, светодиод и LoRa
+  // при этом работают как обычно — иначе нода молчала бы в эфире до 10 минут.
+  // pcmRaw заполнен readFrame() вместе с frame[], поэтому шлём его сразу.
+  // По времени влезает: БПФ 1024 + ~1,4 КБ base64 на 921600 ≈ 15 мс из 64.
+  bool streaming = false;
   if (streamPcm) {
     if ((int32_t)(millis() - streamUntilMs) >= 0) {
       streamPcm = false;                    // сайт не остановил — останавливаемся сами
     } else {
       sendPcmFrame();
-      return;
+      streaming = true;
     }
   }
 
@@ -1749,7 +1778,7 @@ void loop() {
   updateLed();
   loraMaybeSend();
 
-  if (!printFrame) return;
+  if (streaming || !printFrame) return;
 
   // ── одна строка JSON ──
   char line[640];

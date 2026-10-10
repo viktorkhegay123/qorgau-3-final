@@ -196,7 +196,7 @@ static char cmdBuf[128];              // строка команды с сайт
 static int  cmdLen = 0;
 
 // Вердикт: индекс класса и уверенность, плюс защёлка тревоги для светодиода.
-static int      lastTop = 6;          // CLS_OTHER
+static int      lastTop = 7;          // CLS_OTHER (= 7 в enum CLS_* ниже; 6 — это CLS_GUNSHOT)
 static int      lastConf = 0;
 static bool     lastDanger = false;
 static int      dangerStreak = 0;     // подряд кадров с ОДНИМ И ТЕМ ЖЕ опасным вердиктом

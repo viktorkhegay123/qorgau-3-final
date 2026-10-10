@@ -106,6 +106,13 @@ export interface BoardFrame {
    * the listening window as if it were a real audio frame.
    */
   echo?: boolean;
+  /**
+   * True for a packet another node sent over the air and this board (a LoRa
+   * gateway) only received. `boardId` is then the sending node, not the board on
+   * this port, so the site routes the frame to that node's device and leaves the
+   * port's own identity, battery and verdict alone.
+   */
+  remote?: boolean;
 }
 
 /** The board introducing itself: printed at boot and on request. */
@@ -307,7 +314,8 @@ function handleLine(line: string, options: SerialOptions): void {
     ) {
       const lora = parseLoraPacket(trimmed);
       if (lora) {
-        options.onFrame(loraPacketToBoardFrame(lora));
+        // Bare hex, "LORA:" and "+RCV=" lines are what a receiver prints: from the air.
+        options.onFrame({ ...loraPacketToBoardFrame(lora), remote: true });
       }
     }
     return;
@@ -347,7 +355,7 @@ function handleLine(line: string, options: SerialOptions): void {
   if (typeof packet.lora === "string") {
     const lora = parseLoraPacket(packet.lora);
     if (lora) {
-      options.onFrame(loraPacketToBoardFrame(lora));
+      options.onFrame({ ...loraPacketToBoardFrame(lora), remote: true });
       return;
     }
   } else if (packet.lora && typeof packet.lora === "object") {
@@ -357,7 +365,8 @@ function handleLine(line: string, options: SerialOptions): void {
       const lora = parseLoraPacket(rawHex);
       if (lora) {
         const frame = loraPacketToBoardFrame(lora);
-        options.onFrame(lObj.tx === true ? { ...frame, echo: true } : frame);
+        // "tx": true — the board's own transmit log; anything else was received from the air.
+        options.onFrame(lObj.tx === true ? { ...frame, echo: true } : { ...frame, remote: true });
         return;
       }
     }

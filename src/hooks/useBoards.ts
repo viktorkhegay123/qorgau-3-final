@@ -63,6 +63,11 @@ export interface Board {
   verdict: BoardVerdict | null;
   /** Включен ли живой аудиопоток с платы в ИИ YAMNet */
   streamAi?: boolean;
+  /**
+   * LoRa-шлюз (firmware/lora_gateway, "fw":"gw-…"): своего звука нет, устройства на
+   * карте не заводит, а принятые пакеты нод раздаёт по их собственным id.
+   */
+  gateway?: boolean;
 }
 
 export interface BoardsOptions {
@@ -171,6 +176,11 @@ interface Slot {
 
 let slotCounter = 0;
 
+/** LoRa-шлюз представляется прошивкой "gw-…" (firmware/lora_gateway). */
+function isGatewayHello(hello: BoardHello): boolean {
+  return typeof hello.firmware === "string" && /^gw-/i.test(hello.firmware);
+}
+
 /**
  * Opens and closes on one physical port happen strictly one after another.
  * React's dev-mode double mount, or a quick navigate-away-and-back, otherwise
@@ -231,6 +241,16 @@ function createSlotHandlers(
 
   const onHello = (hello: BoardHello) => {
     slot.board.firmware = hello.firmware;
+    if (isGatewayHello(hello)) {
+      // Шлюз — не датчик: его id только для подписи, на карту он не идёт.
+      // Микрофона у него нет по устройству ("none"), это не жалоба.
+      slot.board.gateway = true;
+      slot.board.mic = null;
+      if (hello.lora !== undefined) slot.board.lora = hello.lora;
+      if (hello.boardId) slot.board.boardId = normaliseId(hello.boardId);
+      flush();
+      return;
+    }
     slot.board.mic = hello.mic;
     if (hello.lora !== undefined) slot.board.lora = hello.lora;
     if (hello.cam !== undefined) slot.board.cam = hello.cam;
@@ -249,10 +269,10 @@ function createSlotHandlers(
     // cache reach the map; the map decides whether a cached one may move it.
     const placement = gpsPlacement(gps);
     if (placement && placement.lat !== undefined && placement.lng !== undefined) {
-      if (!slot.board.deviceId) {
-        const boardId = slot.board.boardId ?? "QRG-001";
-        slot.board.boardId = boardId;
-        slot.board.deviceId = routeFor(boardId, { lat: placement.lat, lng: placement.lng });
+      // Плата ещё не представилась: QRG-001 не выдумываем — позиция ждёт в
+      // slot.board.gps, и identify() отдаст её новому устройству как initialGps.
+      if (!slot.board.deviceId && slot.board.boardId && !slot.board.gateway) {
+        slot.board.deviceId = routeFor(slot.board.boardId, { lat: placement.lat, lng: placement.lng });
       }
       if (slot.board.deviceId) {
         opts.current.onFix(slot.board.deviceId, { lat: placement.lat, lng: placement.lng }, placement.source);
@@ -265,6 +285,22 @@ function createSlotHandlers(
     // The board's own LoRa transmit log: synthetic numbers, no sound. Letting it
     // into the window would inject made-up frames into the classifier.
     if (frame.echo) return;
+    // Пакет, принятый из эфира: boardId — это нода-отправитель, а не плата на
+    // этом порту. Её личность, заряд и вердикт не трогаем, кадр уходит ноде.
+    if (frame.remote) {
+      slot.board.frames += 1;
+      slot.board.lastAt = Date.now();
+      if (!frame.boardId) return;
+      const node = normaliseId(frame.boardId);
+      if (node !== "QRG-001" && (isLegacyFakeDevice({ id: node }) || !isValidId(node))) return;
+      opts.current.publish(routeFor(node), "esp32", frame.features, {
+        battery: frame.battery,
+        board: frame.verdict,
+      });
+      return;
+    }
+    // Шлюз своих кадров со звуком не шлёт; на всякий случай не заводим ему устройство.
+    if (slot.board.gateway) return;
     if (!slot.board.boardId && frame.boardId) {
       identify(frame.boardId);
     } else if (
