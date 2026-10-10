@@ -1,4 +1,5 @@
 import type { Metadata, Viewport } from "next";
+import { DebugModeProvider } from "@/context/DebugModeContext";
 import { LanguageProvider } from "@/context/LanguageContext";
 import { ThemeProvider } from "@/context/ThemeContext";
 import "./globals.css";
@@ -28,7 +29,9 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
       </head>
       <body className="font-sans antialiased">
         <ThemeProvider>
-          <LanguageProvider>{children}</LanguageProvider>
+          <LanguageProvider>
+            <DebugModeProvider>{children}</DebugModeProvider>
+          </LanguageProvider>
         </ThemeProvider>
       </body>
     </html>

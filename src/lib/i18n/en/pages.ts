@@ -19,6 +19,8 @@ export const PAGES: Record<string, string> = {
   "Чувствительность графика ×{n}": "Graph sensitivity ×{n}",
   "Возобновить": "Resume",
   "Заморозить кадр": "Freeze frame",
+  "Пауза": "Pause",
+  "Дальше": "Resume",
   "Развернуть график на весь экран": "Expand the graph to full screen",
   "Развернуть в детальный монитор": "Expand into the detailed monitor",
   "Аудио осциллограмма и частотная диаграмма": "Audio waveform and frequency diagram",
@@ -206,7 +208,4 @@ export const PAGES: Record<string, string> = {
   "непрерывность": "continuity",
   "резких начал": "sharp onsets",
   "ровность": "steadiness",
-
-  // About page
-  "О проекте — Qorgau": "About — Qorgau",
 };

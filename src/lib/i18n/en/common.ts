@@ -8,12 +8,12 @@ export const COMMON: Record<string, string> = {
   "В эфире": "Live",
   "Датчики не подключены": "No sensors connected",
   "Офлайн": "Offline",
-  "О проекте": "About",
   "Карта": "Map",
   "Переключить на светлую тему": "Switch to light theme",
   "Переключить на тёмную тему": "Switch to dark theme",
   "Светлая тема": "Light theme",
   "Тёмная тема": "Dark theme",
+  "Режим отладки": "Debug mode",
 
   // Stats bar, filter, battery, status
   "Устройств": "Devices",
@@ -23,7 +23,6 @@ export const COMMON: Record<string, string> = {
   "Фильтр устройств": "Device filter",
   "Все": "All",
   "Тревога": "Alert",
-  "Молчат": "Silent",
   "Заряд не сообщается": "Battery not reported",
   "Заряд": "Battery",
   "Плата не сообщает заряд": "The board does not report its battery",
@@ -96,13 +95,13 @@ export const COMMON: Record<string, string> = {
   "Устройств пока нет": "No devices yet",
   "Добавьте точку на карте — или просто подключите плату по USB, и она появится сама.":
     "Add a point on the map — or just plug a board in over USB and it will appear by itself.",
+  "Платы, подключённые раньше, появятся здесь сами.": "Boards connected before will appear here by themselves.",
   "Очистить все устройства ({total})": "Clear all devices ({total})",
   "GPS · {n} спут.": "GPS · {n} sats",
   "GPS ищет спутники": "GPS is searching for satellites",
   "GPS молчит": "GPS is silent",
   "GPS из памяти NVS · поиск": "GPS from NVS memory · searching",
   "слушает сейчас": "listening now",
-  "Очистить список устройств": "Clear device list",
 
   // Monitor view
   "Qorgau — акустический мониторинг": "Qorgau — acoustic monitoring",
@@ -171,8 +170,8 @@ export const COMMON: Record<string, string> = {
   "OV7670 готова": "OV7670 ready",
   "Фотокадр": "Photo frame",
   "КБ": "KB",
-  "📸 Захват кадра с OV7670...": "📸 Capturing a frame from the OV7670...",
-  "📸 Сделать тестовый снимок с OV7670": "📸 Take a test shot with the OV7670",
+  "Захват кадра с OV7670...": "Capturing a frame from the OV7670...",
+  "Сделать тестовый снимок с OV7670": "Take a test shot with the OV7670",
   "Плата привязана к этому устройству только на этом ноутбуке. Запишите ID в плату — и она будет находить его везде.":
     "The board is linked to this device only on this laptop. Write the ID to the board and it will find it anywhere.",
   "Записываю…": "Writing…",

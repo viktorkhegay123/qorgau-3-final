@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { useDebugMode } from "@/context/DebugModeContext";
 import { useLang } from "@/context/LanguageContext";
 import { useTheme } from "@/context/ThemeContext";
 
@@ -34,6 +35,7 @@ export function Header({
 }: HeaderProps) {
   const { theme, toggleTheme } = useTheme();
   const { lang, setLang, t } = useLang();
+  const { debug, toggleDebug } = useDebugMode();
   const state = connection ? CONNECTION[connection] : null;
 
   return (
@@ -83,22 +85,14 @@ export function Header({
           </div>
 
           {state ? (
-            <>
-              <Link
-                href="/about"
-                className="transition-colors duration-300 ease-apple hover:text-ink"
-              >
-                {t("О проекте")}
-              </Link>
-              <span
-                className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[12px] font-medium transition-colors duration-300 ease-apple ${state.pill}`}
-              >
-                <span className={`h-1.5 w-1.5 rounded-full ${state.dot}`} />
-                <span className="hidden sm:inline">{t(state.label)}</span>
-                <span className="sm:hidden">{connection === "live" ? t("В эфире") : t("Офлайн")}</span>
-                {detail && <span className="hidden sm:inline">· {detail}</span>}
-              </span>
-            </>
+            <span
+              className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[12px] font-medium transition-colors duration-300 ease-apple ${state.pill}`}
+            >
+              <span className={`h-1.5 w-1.5 rounded-full ${state.dot}`} />
+              <span className="hidden sm:inline">{t(state.label)}</span>
+              <span className="sm:hidden">{connection === "live" ? t("В эфире") : t("Офлайн")}</span>
+              {detail && <span className="hidden sm:inline">· {detail}</span>}
+            </span>
           ) : (
             <Link
               href="/"
@@ -107,6 +101,17 @@ export function Header({
               {t("Карта")}
             </Link>
           )}
+
+          <button
+            type="button"
+            onClick={toggleDebug}
+            aria-pressed={debug}
+            className={`rounded-full px-2.5 py-1 text-[12px] font-medium transition-all duration-300 ease-apple ${
+              debug ? "bg-accent-soft text-accent" : "bg-subtle text-muted hover:bg-raised hover:text-ink"
+            }`}
+          >
+            {t("Режим отладки")}
+          </button>
 
           {/* Theme switcher (dark / light) */}
           <button

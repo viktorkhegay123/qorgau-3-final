@@ -645,13 +645,12 @@ export function AudioVisualizer({
               <button
                 type="button"
                 onClick={toggleFreeze}
-                aria-pressed={frozen}
                 title={frozen ? t("Возобновить") : t("Заморозить кадр")}
                 className={`rounded-lg px-2 py-1 text-[11px] font-medium transition-colors ${
                   frozen ? "bg-warn text-white" : "bg-raised text-muted hover:text-ink"
                 }`}
               >
-                {frozen ? "▶" : "⏸"}
+                {frozen ? t("Дальше") : t("Пауза")}
               </button>
               {onExpand && (
                 <button

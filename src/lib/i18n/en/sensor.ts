@@ -4,7 +4,9 @@ export const SENSOR: Record<string, string> = {
   "открываю порт…": "opening port…",
   "жду первый кадр…": "waiting for the first frame…",
   "кадры не идут": "no frames arriving",
-  "{n} кадров": "{n} frames",
+  "кадр": "frame",
+  "кадра": "frames",
+  "кадров": "frames",
   "микрофон": "microphone",
   "Отключить плату": "Disconnect board",
   "Отключить": "Disconnect",
@@ -31,10 +33,8 @@ export const SENSOR: Record<string, string> = {
   "Выбор порта…": "Choosing a port…",
   "Подключить ещё плату": "Connect another board",
   "Подключить плату ESP32": "Connect an ESP32 board",
-  "Выбрать порт нужно один раз. Дальше плата подключается сама, как только её воткнули, и находит своё устройство по ID.":
-    "You only need to pick the port once. After that the board connects by itself as soon as it is plugged in and finds its device by ID.",
   "Web Serial есть только в Chrome и Edge.": "Web Serial is only available in Chrome and Edge.",
-  "Микрофон и файлы → устройство": "Microphone and files → device",
+  "Устройство для микрофона и файлов": "Device for the microphone and files",
   "сначала добавьте устройство на карте": "first add a device on the map",
   "Нейросеть AST": "AST neural network",
   "DSP Движок (ESP32)": "DSP engine (ESP32)",
@@ -42,11 +42,7 @@ export const SENSOR: Record<string, string> = {
   "Переключить на быстрый процессор DSP": "Switch to the fast DSP processor",
   "Включить экспериментальную нейросеть AST": "Enable the experimental AST neural network",
   "ИИ (Тяжёлый)": "AI (Heavy)",
-  "⚡ Быстрый DSP": "⚡ Fast DSP",
   "Чувствительность": "Sensitivity",
-  "🛡️ Помещение": "🛡️ Indoors",
-  "⚖️ Баланс": "⚖️ Balanced",
-  "🌲 Лес": "🌲 Forest",
   "Сначала добавьте устройство на карте": "First add a device on the map",
   "Выключить микрофон": "Turn off microphone",
   "Микрофон ноутбука": "Laptop microphone",
@@ -76,8 +72,6 @@ export const SENSOR: Record<string, string> = {
     "Audio from the board is sent to Google YAMNet (same as laptop mic). Click to return to board DSP.",
   "Включить нейросеть YAMNet для этой платы (точное распознавание как у микрофона ноутбука).":
     "Enable YAMNet neural net for this board (high-accuracy recognition same as laptop mic).",
-  "🧠 YAMNet ИИ": "🧠 YAMNet AI",
-  "⚡ Включить ИИ": "⚡ Enable AI",
 
   // Microphone and board status
   "Автоусиление микрофона": "Microphone auto-gain",
@@ -87,7 +81,7 @@ export const SENSOR: Record<string, string> = {
   "Запись уже идёт": "A recording is already in progress",
   "Плата не присылает звук. Обновите прошивку до версии 1.8.":
     "The board is not sending sound. Update the firmware to version 1.8.",
-  "✨ YAMNet ИИ": "✨ YAMNet AI",
+  "YAMNet ИИ": "YAMNet AI",
   "Ваше обучение: «{label}» ({pct}%)": "Your training: “{label}” ({pct}%)",
   "подключение платы…": "connecting board…",
   "Подключение платы…": "Connecting board…",

@@ -12,6 +12,7 @@ import { SegmentedControl } from "@/components/SegmentedControl";
 import { SensorPanel } from "@/components/SensorPanel";
 import { StatsBar } from "@/components/StatsBar";
 import { IncidentHistoryModal } from "@/components/IncidentHistoryModal";
+import { useDebugMode } from "@/context/DebugModeContext";
 import { useDocumentTitle, useLang } from "@/context/LanguageContext";
 import { InspectionActModal } from "@/components/InspectionActModal";
 import { useAlertSiren } from "@/hooks/useAlertSiren";
@@ -63,6 +64,7 @@ const GPS_MOVE_METERS = 8;
 
 export function MonitorView() {
   const { t } = useLang();
+  const { debug } = useDebugMode();
   useDocumentTitle("Qorgau — акустический мониторинг");
   // Everything lives in this page: the roster in localStorage, the readings in
   // memory, the classifier in the bundle. The site is static files, so it
@@ -192,14 +194,14 @@ export function MonitorView() {
     const at = viewCenter();
     const record = store.add({
       id: store.suggestId(),
-      name: tr("Ноутбук"),
+      name: tr("Тестовый микрофон"),
       lat: at.lat,
       lng: at.lng,
       origin: "manual",
     });
     setSensorDeviceId(record.id);
     setNotice({
-      title: tr("Добавлено устройство «Ноутбук»"),
+      title: tr("Добавлено устройство «Тестовый микрофон»"),
       text: tr("Микрофон ноутбука отчитывается от него. Перетащите его на карте, куда нужно."),
     });
     return record.id;
@@ -451,6 +453,11 @@ export function MonitorView() {
     [store, boards.boards, flyTo],
   );
 
+  // The form is a debug tool: leaving debug mode closes it, and the point picking with it.
+  useEffect(() => {
+    if (!debug) closeForm();
+  }, [debug, closeForm]);
+
   const pick = useMemo(
     () => (picking ? { draft, onPick: (point: LatLng) => setDraft(point) } : null),
     [picking, draft],
@@ -534,8 +541,10 @@ export function MonitorView() {
             {t("Устройства")}
           </button>
 
-          {/* The sensor panel gets out of the way while a point is being picked. */}
-          {!picking && (
+          {/* The sensor panel is debug-only and gets out of the way while a point
+              is being picked, but it stays mounted: it runs the neural net for the
+              boards, so unmounting it would switch recognition off. */}
+          <div className={debug && !picking ? "contents" : "hidden"}>
             <SensorPanel
               devices={devices}
               boards={boards}
@@ -549,7 +558,7 @@ export function MonitorView() {
               onSensitivityChange={setSensitivity}
               onEnsureDevice={ensureLaptopDevice}
             />
-          )}
+          </div>
 
           {notice && !picking && <MapNotice title={notice.title}>{notice.text}</MapNotice>}
         </main>
@@ -569,7 +578,7 @@ export function MonitorView() {
           onMoveToGps={moveToGps}
         />
 
-        {form && (
+        {debug && form && (
           <DeviceForm
             key={`${form.mode}-${form.initial.id}`}
             mode={form.mode}

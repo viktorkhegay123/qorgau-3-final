@@ -144,7 +144,7 @@ export function IncidentHistoryModal({
               <option value="all">{t("Все классы")}</option>
               {SOUND_CLASSES.map((cls) => (
                 <option key={cls} value={cls}>
-                  {SOUND_CLASS_LABELS[cls]} {SOUND_SAFETY[cls] === "danger" ? "🚨" : ""}
+                  {SOUND_CLASS_LABELS[cls]}
                 </option>
               ))}
             </select>

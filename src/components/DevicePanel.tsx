@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 
 import { BatteryStat, StatusPill } from "@/components/BatteryIcon";
 import { AudioVisualizer } from "@/components/AudioVisualizer";
+import { useDebugMode } from "@/context/DebugModeContext";
 import { useLang } from "@/context/LanguageContext";
 import type { Board } from "@/hooks/useBoards";
 import { formatClock, formatRelativeTime, plural } from "@/lib/time";
@@ -155,6 +156,7 @@ export function DevicePanel({
   const [writing, setWriting] = useState<"idle" | "busy" | "done" | "failed">("idle");
   const [snapping, setSnapping] = useState(false);
   const { t } = useLang();
+  const { debug } = useDebugMode();
 
   useEffect(() => {
     if (device) {
@@ -300,8 +302,9 @@ export function DevicePanel({
           )}
 
           {/* The board behind this device, and the one thing it may need:
-              to be told its own id so it finds this device on any laptop. */}
-          {board && (
+              to be told its own id so it finds this device on any laptop.
+              Technical, so debug mode only. */}
+          {debug && board && (
             <div className="mt-4 rounded-2xl bg-subtle p-4">
               <p className="stat-label mb-2">{t("Плата")}</p>
               <p className="text-[13px] leading-relaxed text-muted">
@@ -318,20 +321,20 @@ export function DevicePanel({
                 <span className={`inline-flex items-center gap-1 rounded-md px-2 py-0.5 font-medium ${
                   board.mic === "ok" ? "bg-accent-soft text-accent" : "bg-alarm-soft text-alarm"
                 }`}>
-                  🎤 {t("Микрофон")}: {board.mic ?? "—"}
+                  {t("Микрофон")}: {board.mic ?? "—"}
                 </span>
                 {board.lora && (
                   <span className={`inline-flex items-center gap-1 rounded-md px-2 py-0.5 font-medium ${
                     board.lora === "ok" ? "bg-accent-soft text-accent" : "bg-raised text-muted"
                   }`}>
-                    📡 LoRa 433: {board.lora === "ok" ? t("SX1278 готов") : board.lora}
+                    LoRa 433: {board.lora === "ok" ? t("SX1278 готов") : board.lora}
                   </span>
                 )}
                 {board.cam && (
                   <span className={`inline-flex items-center gap-1 rounded-md px-2 py-0.5 font-medium ${
                     board.cam === "ok" ? "bg-accent-soft text-accent" : "bg-raised text-muted"
                   }`}>
-                    📷 {t("Камера")}: {board.cam === "ok" ? t("OV7670 готова") : board.cam}
+                    {t("Камера")}: {board.cam === "ok" ? t("OV7670 готова") : board.cam}
                   </span>
                 )}
               </div>
@@ -342,7 +345,7 @@ export function DevicePanel({
               )}
               {board.camSnap && (
                 <div className="mt-2 rounded-xl bg-accent-soft px-3 py-2 text-[12px] leading-relaxed text-accent">
-                  📸 {t("Фотокадр")} #{board.camSnap.seq} ({Math.round(board.camSnap.bytes / 1024)} {t("КБ")})
+                  {t("Фотокадр")} #{board.camSnap.seq} ({Math.round(board.camSnap.bytes / 1024)} {t("КБ")})
                   {board.camSnap.top && board.camSnap.top !== "none"
                     ? ` · ${SOUND_CLASS_LABELS[board.camSnap.top as SoundClass] ?? board.camSnap.top}`
                     : ` · ${board.camSnap.reason}`}
@@ -355,19 +358,17 @@ export function DevicePanel({
                   disabled={snapping}
                   className="mt-2.5 w-full rounded-xl border border-line bg-raised/60 px-3 py-2 text-[12px] font-medium text-ink transition-all duration-300 ease-apple hover:bg-raised active:scale-[0.98] disabled:opacity-60"
                 >
-                  {snapping ? t("📸 Захват кадра с OV7670...") : t("📸 Сделать тестовый снимок с OV7670")}
+                  {snapping ? t("Захват кадра с OV7670...") : t("Сделать тестовый снимок с OV7670")}
                 </button>
               )}
               {boardNeedsId && (
                 <div className="mt-3">
-                  <p className="text-[12px] leading-relaxed text-faint">
-                    {t("Плата привязана к этому устройству только на этом ноутбуке. Запишите ID в плату — и она будет находить его везде.")}
-                  </p>
                   <button
                     type="button"
                     onClick={() => void writeId()}
                     disabled={writing === "busy" || writing === "done"}
-                    className="mt-2.5 w-full rounded-xl bg-accent px-3 py-2.5 text-[13px] font-medium text-white transition-all duration-300 ease-apple hover:bg-accent-dim active:scale-[0.98] disabled:opacity-60"
+                    title={t("Плата привязана к этому устройству только на этом ноутбуке. Запишите ID в плату — и она будет находить его везде.")}
+                    className="w-full rounded-xl bg-accent px-3 py-2.5 text-[13px] font-medium text-white transition-all duration-300 ease-apple hover:bg-accent-dim active:scale-[0.98] disabled:opacity-60"
                   >
                     {writing === "busy"
                        ? t("Записываю…")
@@ -389,6 +390,11 @@ export function DevicePanel({
               <div className="flex items-center justify-between gap-3">
                 <p className="stat-label">{t("GPS платы")}</p>
                 <span
+                  title={
+                    board.gps.seen && !board.gps.fix
+                      ? t("Первый захват под открытым небом — от одной до пяти минут. В помещении GPS не работает.")
+                      : undefined
+                  }
                   className={`text-[11px] font-medium ${
                     board.gps.fix
                       ? "text-accent"
@@ -417,28 +423,30 @@ export function DevicePanel({
                 <div>
                   <p className="mt-1.5 font-mono text-[13px] tabular-nums">
                     {board.gps.lat.toFixed(5)}, {board.gps.lng.toFixed(5)}
-                    <span className="ml-2 text-[11px] text-faint">
-                      {board.gps.hdop !== null && `HDOP ${board.gps.hdop.toFixed(1)}`}
-                      {board.gps.alt !== null && ` · ${Math.round(board.gps.alt)} ${t("м")}`}
-                    </span>
+                    {debug && (
+                      <span className="ml-2 text-[11px] text-faint">
+                        {board.gps.hdop !== null && `HDOP ${board.gps.hdop.toFixed(1)}`}
+                        {board.gps.alt !== null && ` · ${Math.round(board.gps.alt)} ${t("м")}`}
+                      </span>
+                    )}
                   </p>
                   {board.gps.cached && !board.gps.fix && (
                     <p className="mt-1 text-[11px] text-muted">
-                      📍 {t("Сохранённая позиция из памяти NVS (модуль ищет спутники...)")}
+                      {t("Сохранённая позиция из памяти NVS (модуль ищет спутники...)")}
                     </p>
                   )}
-                  {board.gps.fix && !shouldFollowGps(board.gps) && (
+                  {debug && board.gps.fix && !shouldFollowGps(board.gps) && (
                     <p className="mt-1 text-[11px] text-warn">
                       {t("Слабый сигнал (спутников < 4 или HDOP > 5) — метка на карте не двигается.")}
                     </p>
                   )}
                 </div>
               ) : (
-                <p className="mt-1.5 text-[12px] leading-relaxed text-faint">
-                  {board.gps.seen
-                    ? t("Первый захват под открытым небом — от одной до пяти минут. В помещении GPS не работает.")
-                    : t("Ни одного байта от модуля. Проверьте TX модуля → GPIO18 и питание.")}
-                </p>
+                debug && !board.gps.seen && (
+                  <p className="mt-1.5 text-[12px] leading-relaxed text-faint">
+                    {t("Ни одного байта от модуля. Проверьте TX модуля → GPIO18 и питание.")}
+                  </p>
+                )
               )}
 
               {!board.gps.fix && gpsAge !== null && (
@@ -449,28 +457,30 @@ export function DevicePanel({
                 </p>
               )}
 
-              <label className="mt-3 flex cursor-pointer items-center justify-between gap-3">
-                <span className="text-[13px] text-muted">{t("Координаты с GPS")}</span>
-                <button
-                  type="button"
-                  role="switch"
-                  aria-checked={shown.followGps}
-                  onClick={() => onFollowGps(shown, !shown.followGps)}
-                  className={`relative h-[26px] w-[44px] shrink-0 rounded-full transition-colors duration-300 ease-apple ${
-                    shown.followGps ? "bg-accent" : "bg-raised"
-                  }`}
-                >
-                  <span
-                    className={`absolute top-[3px] h-5 w-5 rounded-full bg-white shadow-card transition-transform duration-300 ease-apple ${
-                      shown.followGps ? "translate-x-[21px]" : "translate-x-[3px]"
+              {debug && (
+                <label className="mt-3 flex cursor-pointer items-center justify-between gap-3">
+                  <span className="text-[13px] text-muted">{t("Координаты с GPS")}</span>
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={shown.followGps}
+                    onClick={() => onFollowGps(shown, !shown.followGps)}
+                    className={`relative h-[26px] w-[44px] shrink-0 rounded-full transition-colors duration-300 ease-apple ${
+                      shown.followGps ? "bg-accent" : "bg-raised"
                     }`}
-                  />
-                </button>
-              </label>
+                  >
+                    <span
+                      className={`absolute top-[3px] h-5 w-5 rounded-full bg-white shadow-card transition-transform duration-300 ease-apple ${
+                        shown.followGps ? "translate-x-[21px]" : "translate-x-[3px]"
+                      }`}
+                    />
+                  </button>
+                </label>
+              )}
 
               {/* With follow on, a live fix moves the marker by itself; a cached
                   position may not (see MonitorView onFix), so offer it by hand. */}
-              {manualGps && (!shown.followGps || manualGps.source === "cached") && (
+              {debug && manualGps && (!shown.followGps || manualGps.source === "cached") && (
                 <button
                   type="button"
                   onClick={() => onMoveToGps(shown)}
@@ -485,7 +495,7 @@ export function DevicePanel({
           )}
 
           {/* Live audio diagram / oscilloscope */}
-          {shown.live && (
+          {debug && shown.live && (
             <div className="mt-4">
               <AudioVisualizer
                 live={shown.live}
@@ -501,7 +511,7 @@ export function DevicePanel({
 
           {/* What the classifier keyed on. The point of the demo is that the
               verdict can be justified, not just displayed. */}
-          {shown.live && shown.live.reasons.length > 0 && (
+          {debug && shown.live && shown.live.reasons.length > 0 && (
             <div className="mt-4 rounded-2xl bg-subtle p-4">
               <p className="stat-label mb-2">{t("Почему такой вывод")}</p>
               <ul className="space-y-1">
@@ -521,7 +531,7 @@ export function DevicePanel({
             </div>
           )}
 
-          {shown.classification && (
+          {debug && shown.classification && (
             <ClassificationSection
               classification={shown.classification}
               stale={offline}
@@ -563,24 +573,28 @@ export function DevicePanel({
             />
           </div>
 
-          <div className="mt-6 flex gap-2">
-            <ActionButton onClick={() => onEdit(shown)}>{t("Изменить")}</ActionButton>
-            <ActionButton onClick={() => onMove(shown)}>{t("Переставить")}</ActionButton>
-          </div>
-          <div className="mt-2 flex gap-2">
-            {confirmDelete ? (
-              <>
-                <ActionButton onClick={() => setConfirmDelete(false)}>{t("Оставить")}</ActionButton>
-                <ActionButton tone="danger" onClick={() => onDelete(shown)}>
-                  {t("Удалить навсегда")}
-                </ActionButton>
-              </>
-            ) : (
-              <ActionButton tone="danger" onClick={() => setConfirmDelete(true)}>
-                {t("Удалить устройство")}
-              </ActionButton>
-            )}
-          </div>
+          {debug && (
+            <>
+              <div className="mt-6 flex gap-2">
+                <ActionButton onClick={() => onEdit(shown)}>{t("Изменить")}</ActionButton>
+                <ActionButton onClick={() => onMove(shown)}>{t("Переставить")}</ActionButton>
+              </div>
+              <div className="mt-2 flex gap-2">
+                {confirmDelete ? (
+                  <>
+                    <ActionButton onClick={() => setConfirmDelete(false)}>{t("Оставить")}</ActionButton>
+                    <ActionButton tone="danger" onClick={() => onDelete(shown)}>
+                      {t("Удалить навсегда")}
+                    </ActionButton>
+                  </>
+                ) : (
+                  <ActionButton tone="danger" onClick={() => setConfirmDelete(true)}>
+                    {t("Удалить устройство")}
+                  </ActionButton>
+                )}
+              </div>
+            </>
+          )}
         </div>
       </aside>
     </>

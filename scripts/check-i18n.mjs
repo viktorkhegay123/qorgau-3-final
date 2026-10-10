@@ -27,8 +27,6 @@ const { EN } = await import("../src/lib/i18n/en.ts");
 /** Файлы, где русский текст — это данные, а не интерфейс. */
 const DATA_FILES = new Set([
   "src/lib/devices/store.ts",
-  // Свой словарь ru/en, выбирается по языку страницы.
-  "src/app/about/page.tsx",
 ]);
 
 function walk(dir) {

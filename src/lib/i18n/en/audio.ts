@@ -131,7 +131,6 @@ export const AUDIO: Record<string, string> = {
     "The model did not download — the camera needs internet on first use.",
   "Настройки Telegram сохранены": "Telegram settings saved",
   "Камера наблюдения": "Surveillance camera",
-  "🚨 человек в кадре": "🚨 person in frame",
   "никого": "nobody",
   "человек": "person",
   "Включаю камеру и качаю модель…": "Turning the camera on and downloading the model…",
