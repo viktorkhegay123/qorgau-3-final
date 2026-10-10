@@ -1,8 +1,9 @@
 "use client";
 
-import { StatusPill } from "@/components/BatteryIcon";
+import { StatusPill } from "@/components/StatusPill";
 import { useDebugMode } from "@/context/DebugModeContext";
 import { useLang } from "@/context/LanguageContext";
+import { displayDeviceName, nameShowsId } from "@/lib/devices/store";
 import { formatRelativeTime } from "@/lib/time";
 import type { Board } from "@/hooks/useBoards";
 import {
@@ -29,8 +30,8 @@ interface DeviceListProps {
   loading: boolean;
 }
 
-const EMPTY_FILTER: Record<DeviceFilter, string> = {
-  all: "Здесь пусто.",
+// "all" never gets here: with nothing in the list at all, the empty roster shows instead.
+const EMPTY_FILTER: Record<Exclude<DeviceFilter, "all">, string> = {
   alert: "Тревог нет.",
   online: "Сейчас никто не в сети. Подключите плату или включите микрофон.",
   offline: "Все устройства в сети.",
@@ -90,7 +91,7 @@ export function DeviceList({
   if (devices.length === 0) {
     return (
       <p className="px-1 py-10 text-center text-[14px] leading-relaxed text-muted">
-        {t(EMPTY_FILTER[filter])}
+        {filter !== "all" && t(EMPTY_FILTER[filter])}
       </p>
     );
   }
@@ -114,6 +115,24 @@ export function DeviceList({
         const top = topSoundClass(device.classification);
         const alert = device.status === "alert";
         const gps = boards.find((board) => board.deviceId === device.id && board.state === "listening")?.gps;
+        const name = displayDeviceName(device, t);
+        // A device nobody is listening to shows no stale verdict here — only its
+        // ID, and only when the name does not already carry it.
+        const footer = alert
+          ? formatRelativeTime(device.lastSignal, now)
+          : device.status === "online"
+            ? gps
+              ? gps.fix
+                ? t("GPS · {n} спут.", { n: gps.sats })
+                : gps.cached
+                  ? t("GPS из памяти NVS · поиск")
+                  : gps.seen
+                    ? t("GPS ищет спутники")
+                    : t("GPS молчит")
+              : t("слушает сейчас")
+            : nameShowsId(name, device.id)
+              ? null
+              : device.id;
 
         return (
           <li key={device.id}>
@@ -126,7 +145,7 @@ export function DeviceList({
               } ${device.status === "offline" ? "opacity-80" : ""}`}
             >
               <div className="flex items-start justify-between gap-3">
-                <span className="min-w-0 truncate text-[15px] font-medium">{device.name}</span>
+                <span className="min-w-0 truncate text-[15px] font-medium">{name}</span>
                 <StatusPill status={device.status} compact />
               </div>
 
@@ -138,25 +157,11 @@ export function DeviceList({
                     : formatRelativeTime(device.lastSignal, now)}
               </p>
 
-              <div className="mt-3 flex items-center justify-between gap-3">
-                <span className="truncate text-[11px] text-faint">
-                  {alert
-                    ? formatRelativeTime(device.lastSignal, now)
-                    : device.status === "online"
-                      ? gps
-                        ? gps.fix
-                          ? t("GPS · {n} спут.", { n: gps.sats })
-                          : gps.cached
-                            ? t("GPS из памяти NVS · поиск")
-                            : gps.seen
-                              ? t("GPS ищет спутники")
-                              : t("GPS молчит")
-                        : t("слушает сейчас")
-                      : top
-                        ? `${device.id} · ${SOUND_CLASS_LABELS[top.name].toLowerCase()}, ${Math.round(top.value)} %`
-                        : device.id}
-                </span>
-              </div>
+              {footer && (
+                <div className="mt-3 flex items-center justify-between gap-3">
+                  <span className="truncate text-[11px] text-faint">{footer}</span>
+                </div>
+              )}
             </button>
           </li>
         );

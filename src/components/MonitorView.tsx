@@ -11,27 +11,19 @@ import { Header, type ConnectionState } from "@/components/Header";
 import { SegmentedControl } from "@/components/SegmentedControl";
 import { SensorPanel } from "@/components/SensorPanel";
 import { StatsBar } from "@/components/StatsBar";
-import { IncidentHistoryModal } from "@/components/IncidentHistoryModal";
 import { useDebugMode } from "@/context/DebugModeContext";
 import { useDocumentTitle, useLang } from "@/context/LanguageContext";
-import { InspectionActModal } from "@/components/InspectionActModal";
-import { useAlertSiren } from "@/hooks/useAlertSiren";
 import { useBoards, type Board, type BoardsResult } from "@/hooks/useBoards";
 import { useDeviceStore } from "@/hooks/useDeviceStore";
 import { useDevices } from "@/hooks/useDevices";
 import { useNow } from "@/hooks/useNow";
 import { useReadings } from "@/hooks/useReadings";
-import { PARK_CENTER, isLegacyFakeDevice, isValidId, normaliseId } from "@/lib/devices/store";
+import { PARK_CENTER, displayDeviceName, isLegacyFakeDevice, normaliseId } from "@/lib/devices/store";
 import { distanceMeters } from "@/lib/geo";
-import {
-  manualGpsPosition,
-  mayAutoPlaceFromCached,
-  shouldFollowGps,
-  type GpsPlacementSource,
-} from "@/lib/gps";
+import { manualGpsPosition, mayAutoPlaceFromCached, type GpsPlacementSource } from "@/lib/gps";
 import { tr } from "@/lib/i18n";
 import { plural } from "@/lib/time";
-import type { Device, DeviceFilter, SoundEvent } from "@/lib/types";
+import type { Device, DeviceFilter } from "@/lib/types";
 
 /** Soft glass notice shown over the map, gone by itself after a moment. */
 function MapNotice({ title, children }: { title: string; children: React.ReactNode }) {
@@ -70,16 +62,7 @@ export function MonitorView() {
   // memory, the classifier in the bundle. The site is static files, so it
   // opens from a URL with nothing installed — and nothing is faked to get there.
   const store = useDeviceStore();
-  const {
-    readings,
-    summaries,
-    events,
-    publish,
-    forget,
-    clearEvents,
-    sensitivity,
-    setSensitivity,
-  } = useReadings();
+  const { readings, summaries, publish, forget, sensitivity, setSensitivity } = useReadings();
   const devices = useDevices(store.records, readings, summaries);
   const now = useNow();
   const mapRef = useRef<MapRef | null>(null);
@@ -90,9 +73,6 @@ export function MonitorView() {
   const [sensorDeviceId, setSensorDeviceId] = useState("");
   const [micOn, setMicOn] = useState(false);
   const [notice, setNotice] = useState<Notice | null>(null);
-
-  const [incidentsOpen, setIncidentsOpen] = useState(false);
-  const [actEvent, setActEvent] = useState<SoundEvent | null>(null);
 
   const [form, setForm] = useState<FormState | null>(null);
   const [picking, setPicking] = useState(false);
@@ -212,7 +192,7 @@ export function MonitorView() {
     [store],
   );
 
-  // GPS moves a device only when it is set to follow, and only by a real
+  // GPS moves a device only by a real
   // distance: consumer GPS wanders a few metres on its own, and a marker that
   // twitches every two seconds is noise, not information.
   // Live positions arrive here already through the quality gate
@@ -293,8 +273,6 @@ export function MonitorView() {
     }),
     [devices],
   );
-
-  const siren = useAlertSiren(counts.alert > 0);
 
   const listeningBoards = boards.boards.filter((board) => board.state === "listening").length;
   const connection: ConnectionState = listeningBoards > 0 || micOn ? "live" : "idle";
@@ -384,18 +362,13 @@ export function MonitorView() {
     (values: DeviceFormValues) => {
       if (!form) return;
       if (form.mode === "add") {
-        try {
-          const record = store.add(values);
-          setNotice({
-            title: tr("{name} добавлено", { name: record.name }),
-            text: tr("ID {id}. Подключите плату — она найдёт устройство по этому ID.", { id: record.id }),
-          });
-          setSelectedId(record.id);
-          flyTo(record, 13.5);
-        } catch (error) {
-          setNotice({ title: tr("Не добавлено"), text: error instanceof Error ? error.message : String(error) });
-          return;
-        }
+        const record = store.add(values);
+        setNotice({
+          title: tr("Устройство «{name}» добавлено", { name: displayDeviceName(record, tr) }),
+          text: tr("ID {id}. Подключите плату — она найдёт устройство по этому ID.", { id: record.id }),
+        });
+        setSelectedId(record.id);
+        flyTo(record, 13.5);
       } else {
         store.update(form.initial.id, { name: values.name, lat: values.lat, lng: values.lng });
         setSelectedId(form.initial.id);
@@ -412,7 +385,7 @@ export function MonitorView() {
       forget(device.id);
       setSelectedId(null);
       setNotice({
-        title: tr("{name} удалено", { name: device.name }),
+        title: tr("Устройство «{name}» удалено", { name: displayDeviceName(device, tr) }),
         text: tr("Точка и её история убраны с этого ноутбука."),
       });
     },
@@ -421,20 +394,6 @@ export function MonitorView() {
 
   const writeId = useCallback((board: Board) => boards.writeId(board.key), [boards]);
   const onSnapshot = useCallback((board: Board) => boards.requestSnapshot(board.key), [boards]);
-
-  const setFollowGps = useCallback(
-    (device: Device, follow: boolean) => {
-      store.update(device.id, { followGps: follow });
-      // Switching it on should show its effect right away, not in two seconds.
-      const gps = boards.boards.find((board) => board.deviceId === device.id)?.gps;
-      // Same quality gate as the automatic updates.
-      if (follow && gps && shouldFollowGps(gps) && gps.lat !== null && gps.lng !== null) {
-        store.update(device.id, { lat: gps.lat, lng: gps.lng });
-        flyTo({ lat: gps.lat, lng: gps.lng });
-      }
-    },
-    [store, boards.boards, flyTo],
-  );
 
   const moveToGps = useCallback(
     (device: Device) => {
@@ -461,15 +420,7 @@ export function MonitorView() {
 
   return (
     <div className="flex h-[100dvh] flex-col overflow-hidden">
-      <Header
-        connection={connection}
-        detail={connectionDetail}
-        incidentCount={events.length}
-        onOpenIncidents={() => setIncidentsOpen(true)}
-        isSirenMuted={siren.isMuted}
-        onToggleSiren={siren.toggleMute}
-        isSirenAlerting={counts.alert > 0}
-      />
+      <Header connection={connection} detail={connectionDetail} />
 
       <div className="relative flex min-h-0 flex-1">
         {/* Sidebar — a drawer under md, a column from md up */}
@@ -580,7 +531,6 @@ export function MonitorView() {
           onDelete={deleteDevice}
           onWriteId={writeId}
           onSnapshot={onSnapshot}
-          onFollowGps={setFollowGps}
           onMoveToGps={moveToGps}
         />
 
@@ -604,30 +554,6 @@ export function MonitorView() {
           />
         )}
       </div>
-
-      {incidentsOpen && (
-        <IncidentHistoryModal
-          events={events}
-          deviceIds={devices.map((d) => d.id)}
-          onClose={() => setIncidentsOpen(false)}
-          onClear={clearEvents}
-          onSelectEventForAct={(ev) => {
-            setIncidentsOpen(false);
-            setActEvent(ev);
-          }}
-          onLocateOnMap={(lat, lng) => {
-            setIncidentsOpen(false);
-            flyTo({ lat, lng }, 14.5);
-          }}
-        />
-      )}
-
-      {actEvent && (
-        <InspectionActModal
-          event={actEvent}
-          onClose={() => setActEvent(null)}
-        />
-      )}
     </div>
   );
 }

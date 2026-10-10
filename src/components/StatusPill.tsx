@@ -32,6 +32,13 @@ const STATUS: Record<DeviceStatus, { label: string; pill: string; dot: string }>
   offline: { label: "Нет сигнала", pill: "bg-subtle text-muted", dot: "bg-faint" },
 };
 
+/** The status in words (Russian source text; pass it through t()). */
+export const STATUS_LABELS: Record<DeviceStatus, string> = {
+  alert: STATUS.alert.label,
+  online: STATUS.online.label,
+  offline: STATUS.offline.label,
+};
+
 interface StatusPillProps {
   status: DeviceStatus;
   /** Compact drops the dot's breathing room for tight rows. */
@@ -53,14 +60,5 @@ export function StatusPill({ status, compact = false, className = "" }: StatusPi
       <span className={`h-1.5 w-1.5 rounded-full ${tone.dot}`} />
       {t(tone.label)}
     </span>
-  );
-}
-
-export function StatusDot({ status, className = "" }: { status: DeviceStatus; className?: string }) {
-  return (
-    <span
-      aria-hidden="true"
-      className={`inline-block h-2 w-2 shrink-0 rounded-full transition-colors duration-300 ease-apple ${STATUS[status].dot} ${className}`}
-    />
   );
 }

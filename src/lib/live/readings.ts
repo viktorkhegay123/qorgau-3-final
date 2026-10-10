@@ -149,7 +149,6 @@ const EVIDENCE_SECONDS: Record<SoundClass, number> = {
 export type SensitivityMode = "room" | "balanced" | "outdoor";
 
 export interface SensitivityConfig {
-  label: string;
   shortLabel: string;
   description: string;
   threshold: number;
@@ -158,7 +157,6 @@ export interface SensitivityConfig {
 
 export const SENSITIVITY_CONFIGS: Record<SensitivityMode, SensitivityConfig> = {
   room: {
-    label: "Помещение (фильтр шума)",
     shortLabel: "Помещение",
     description: "Фильтрует дыхание, шепот и шум кулера ноутбука",
     threshold: 50,
@@ -174,7 +172,6 @@ export const SENSITIVITY_CONFIGS: Record<SensitivityMode, SensitivityConfig> = {
     },
   },
   balanced: {
-    label: "Баланс (стандартный)",
     shortLabel: "Баланс",
     description: "Оптимально для тестов с динамиков и обычных звуков",
     threshold: 50,
@@ -190,7 +187,6 @@ export const SENSITIVITY_CONFIGS: Record<SensitivityMode, SensitivityConfig> = {
     },
   },
   outdoor: {
-    label: "Лес / Поле (высокая)",
     shortLabel: "Лес / Поле",
     description: "Максимальная чувствительность для дальних звуков",
     threshold: 45,

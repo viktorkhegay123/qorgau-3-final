@@ -18,10 +18,11 @@ export const COMMON: Record<string, string> = {
   "Выйти из сервисного режима": "Exit service mode",
   "Сервис": "Service",
 
-  // Stats bar, filter, battery, status
+  // Stats bar, filter, status
   "Устройств": "Devices",
   "В сети": "Online",
   "Тревог": "Alerts",
+  "Тревоги": "Alerts",
   "Добавить устройство": "Add device",
   "Фильтр устройств": "Device filter",
   "Все": "All",
@@ -60,15 +61,6 @@ export const COMMON: Record<string, string> = {
   "Выстрел": "Gunshot",
   "Тишина": "Silence",
   "Посторонний шум": "Other noise",
-  "фон, тишина, всё остальное": "background, silence, everything else",
-  "листва, ветер, вода, дождь": "leaves, wind, water, rain",
-  "птичье пение, крики зверей": "birdsong, animal calls",
-  "голос, речь, смех, кашель": "voice, speech, laughter, coughing",
-  "лай — рядом человек": "barking — a person is nearby",
-  "двигатель машины, мотоцикла": "car or motorcycle engine",
-  "бензопила, незаконная рубка": "chainsaw, illegal logging",
-  "выстрел, браконьеры": "gunshot, poachers",
-  "фон, ничего заметного": "background, nothing notable",
   "безопасно": "safe",
   "опасно": "dangerous",
   "ESP32 · INMP441": "ESP32 · INMP441",
@@ -76,13 +68,7 @@ export const COMMON: Record<string, string> = {
   "проигрывание файла": "file playback",
   "камера ноутбука": "laptop camera",
 
-  // Map
-  "Акустическая триангуляция ({count} датчика, ~{radius} м)":
-    "Acoustic triangulation ({count} sensors, ~{radius} m)",
-  "Сектор источника звука (~{radius} м)": "Sound source area (~{radius} m)",
-
   // Device list
-  "Здесь пусто.": "Nothing here.",
   "Тревог нет.": "No alerts.",
   "Сейчас никто не в сети. Подключите плату или включите микрофон.":
     "Nothing is online right now. Connect a board or turn on the microphone.",
@@ -105,11 +91,10 @@ export const COMMON: Record<string, string> = {
   "Она добавлена в систему и пока стоит в центре карты. Если у платы есть GPS, метка сама переместится по его координатам, как только они будут надёжными; иначе откройте её и нажмите «Переставить».":
     "It has been added to the system and sits at the map centre for now. If the board has GPS, the marker will move to its coordinates by itself once they are reliable; otherwise open it and press “Move”.",
   "микрофон": "microphone",
-  "{name} добавлено": "{name} added",
+  "Устройство «{name}» добавлено": "Device “{name}” added",
   "ID {id}. Подключите плату — она найдёт устройство по этому ID.":
     "ID {id}. Connect the board — it will find the device by this ID.",
-  "Не добавлено": "Not added",
-  "{name} удалено": "{name} deleted",
+  "Устройство «{name}» удалено": "Device “{name}” deleted",
   "Точка и её история убраны с этого ноутбука.":
     "The point and its history were removed from this laptop.",
   "Устройства": "Devices",
@@ -186,7 +171,6 @@ export const COMMON: Record<string, string> = {
     "The first fix under open sky takes one to five minutes. GPS does not work indoors.",
   "Ни одного байта от модуля. Проверьте TX модуля → GPIO18 и питание.":
     "No bytes from the module. Check the module's TX → GPIO18 and its power.",
-  "Координаты с GPS": "Coordinates from GPS",
   "Переставить по GPS один раз": "Move to GPS position once",
   "Переставить по сохранённой позиции (NVS) один раз": "Move to the saved (NVS) position once",
   "последний фикс {n} с назад": "last fix {n} s ago",
@@ -196,7 +180,6 @@ export const COMMON: Record<string, string> = {
   "Звуковой поток · {name}": "Sound stream · {name}",
   "Почему такой вывод": "Why this verdict",
   "Источник: {source} · уровень {level} дБ": "Source: {source} · level {level} dB",
-  "Последний сигнал": "Last signal",
   "Координаты": "Coordinates",
   "Изменить": "Edit",
   "Переставить": "Move",

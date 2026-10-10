@@ -1,6 +1,6 @@
 "use client";
 
-import { StatTile } from "@/components/BatteryIcon";
+import { StatTile } from "@/components/StatusPill";
 import { useDebugMode } from "@/context/DebugModeContext";
 import { useLang } from "@/context/LanguageContext";
 import { plural } from "@/lib/time";
@@ -24,7 +24,7 @@ export function StatsBar({ total, online, alerts, onAdd }: StatsBarProps) {
     <div className="relative grid grid-cols-3 gap-2 rounded-2xl bg-surface p-4 shadow-card">
       <StatTile value={total} label={plural(total, "Устройство", "Устройства", "Устройств")} />
       <StatTile value={online} label={t("В сети")} tone={online > 0 ? "accent" : "ink"} />
-      <StatTile value={alerts} label={t("Тревог")} tone={alerts > 0 ? "alarm" : "ink"} />
+      <StatTile value={alerts} label={plural(alerts, "Тревога", "Тревоги", "Тревог")} tone={alerts > 0 ? "alarm" : "ink"} />
       {debug && (
         <button
           type="button"

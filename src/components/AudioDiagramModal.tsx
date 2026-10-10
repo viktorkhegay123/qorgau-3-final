@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, useCallback, useRef } from "react";
+import { useEffect, useCallback, useRef } from "react";
 import { AudioVisualizer, type VisualizerMode } from "@/components/AudioVisualizer";
 import { useLang } from "@/context/LanguageContext";
 import { bandLabel } from "@/lib/audio/features";
@@ -12,6 +12,9 @@ import {
   type Classification,
   type LiveInfo,
 } from "@/lib/types";
+
+/** The big view opens on the spectrogram; its own tabs switch from there. */
+const MODAL_MODE: VisualizerMode = "spectrogram";
 
 interface AudioDiagramModalProps {
   live?: LiveInfo | null;
@@ -28,7 +31,6 @@ export function AudioDiagramModal({
 }: AudioDiagramModalProps) {
   const { t } = useLang();
   const deviceName = deviceNameProp ?? t("Текущий датчик");
-  const [modalMode] = useState<VisualizerMode>("spectrogram");
   const modalRef = useRef<HTMLDivElement | null>(null);
 
   // Close on Escape key
@@ -100,7 +102,7 @@ export function AudioDiagramModal({
                 {t("Акустическая лаборатория и осциллограф")}
               </h2>
               <p className="text-[11px] sm:text-[12px] text-muted">
-                {deviceName} · {t("Анализ звуковых волн и спектра в реальном времени (60 FPS)")}
+                {deviceName} · {t("Анализ звуковых волн и спектра в реальном времени")}
               </p>
             </div>
           </div>
@@ -140,13 +142,13 @@ export function AudioDiagramModal({
             title={deviceName}
             height={280}
             showControls={true}
-            defaultMode={modalMode}
+            defaultMode={MODAL_MODE}
             className="w-full"
           />
         </div>
 
         {/* Telemetry & Analysis Bar */}
-        <div className="grid grid-cols-2 gap-2.5 border-t border-edge bg-subtle/50 p-4 sm:gap-3 sm:px-6 md:grid-cols-4">
+        <div className="grid grid-cols-2 gap-2.5 border-t border-edge bg-subtle/50 p-4 sm:gap-3 sm:px-6 md:grid-cols-3">
           {/* Tile 1: RMS Level */}
           <div className="rounded-xl bg-raised/50 p-3">
             <span className="stat-label block text-[11px]">{t("Уровень звука")}</span>
@@ -192,17 +194,6 @@ export function AudioDiagramModal({
             </div>
             <span className="mt-0.5 block text-[10px] sm:text-[11px] font-medium text-faint">
               {top ? SAFETY_LABELS[SOUND_SAFETY[top.name]] : t("Слушает")}
-            </span>
-          </div>
-
-          {/* Tile 4: Source & Sampling */}
-          <div className="rounded-xl bg-raised/50 p-3">
-            <span className="stat-label block text-[11px]">{t("Аудио-тракт")}</span>
-            <span className="mt-1 block text-[15px] sm:text-[17px] font-semibold text-ink">
-              {live?.source === "esp32" ? "ESP32-S3" : "Web Audio"}
-            </span>
-            <span className="mt-0.5 block font-mono text-[10px] sm:text-[11px] text-muted">
-              {live?.source === "esp32" ? t("16 кГц · INMP441") : t("48 кГц · Микрофон")}
             </span>
           </div>
         </div>

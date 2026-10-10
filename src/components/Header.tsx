@@ -17,22 +17,9 @@ interface HeaderProps {
   connection?: ConnectionState;
   /** Shown after the label, e.g. "2 платы". */
   detail?: string;
-  incidentCount?: number;
-  onOpenIncidents?: () => void;
-  isSirenMuted?: boolean;
-  onToggleSiren?: () => void;
-  isSirenAlerting?: boolean;
 }
 
-export function Header({
-  connection,
-  detail,
-  incidentCount,
-  onOpenIncidents,
-  isSirenMuted,
-  onToggleSiren,
-  isSirenAlerting,
-}: HeaderProps) {
+export function Header({ connection, detail }: HeaderProps) {
   const { theme, toggleTheme } = useTheme();
   const { lang, setLang, t } = useLang();
   const { debug, setDebug } = useDebugMode();

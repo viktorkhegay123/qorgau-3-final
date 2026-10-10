@@ -2,11 +2,12 @@
 
 import { useEffect, useState } from "react";
 
-import { StatusPill } from "@/components/BatteryIcon";
+import { StatusPill } from "@/components/StatusPill";
 import { AudioVisualizer } from "@/components/AudioVisualizer";
 import { useDebugMode } from "@/context/DebugModeContext";
 import { useLang } from "@/context/LanguageContext";
 import type { Board } from "@/hooks/useBoards";
+import { displayDeviceName, nameShowsId } from "@/lib/devices/store";
 import { formatRelativeTime, plural } from "@/lib/time";
 import { gpsAgeSeconds, manualGpsPosition, shouldFollowGps } from "@/lib/gps";
 import {
@@ -14,7 +15,6 @@ import {
   MIC_CLASSES,
   SOUND_CLASSES,
   SOUND_CLASS_LABELS,
-  SOUND_SAFETY,
   SOURCE_LABELS,
   topSoundClass,
   type Classification,
@@ -33,7 +33,6 @@ interface DevicePanelProps {
   onDelete: (device: Device) => void;
   onWriteId: (board: Board) => Promise<void>;
   onSnapshot?: (board: Board) => Promise<void>;
-  onFollowGps: (device: Device, follow: boolean) => void;
   onMoveToGps: (device: Device) => void;
 }
 
@@ -144,7 +143,6 @@ export function DevicePanel({
   onDelete,
   onWriteId,
   onSnapshot,
-  onFollowGps,
   onMoveToGps,
 }: DevicePanelProps) {
   const [shown, setShown] = useState<Device | null>(device);
@@ -188,6 +186,7 @@ export function DevicePanel({
   const boardNeedsId = board !== null && board.boardId !== null && board.boardId !== shown.id;
   const gpsAge = gpsAgeSeconds(board?.gps);
   const manualGps = manualGpsPosition(board?.gps);
+  const name = displayDeviceName(shown, t);
 
   const writeId = async () => {
     if (!board) return;
@@ -224,7 +223,7 @@ export function DevicePanel({
       <aside
         role="dialog"
         aria-modal="false"
-        aria-label={t("{name} — подробности", { name: shown.name })}
+        aria-label={t("{name} — подробности", { name })}
         className={`glass fixed z-50 flex flex-col shadow-lifted transition-transform duration-300 ease-apple
           inset-x-0 bottom-0 max-h-[86vh] rounded-t-4xl
           md:inset-y-auto md:bottom-auto md:left-auto md:right-6 md:top-[76px] md:max-h-[calc(100vh-100px)] md:w-[392px] md:rounded-3xl
@@ -237,10 +236,12 @@ export function DevicePanel({
 
         <div className="flex items-start justify-between gap-4 px-6 pb-4 pt-4 md:pt-6">
           <div className="min-w-0">
-            <h2 className="truncate text-[24px] font-semibold tracking-tightest">{shown.name}</h2>
-            <p className="mt-1 font-mono text-[11px] uppercase tracking-[0.08em] text-faint">
-              {shown.id}
-            </p>
+            <h2 className="truncate text-[24px] font-semibold tracking-tightest">{name}</h2>
+            {!nameShowsId(name, shown.id) && (
+              <p className="mt-1 font-mono text-[11px] uppercase tracking-[0.08em] text-faint">
+                {shown.id}
+              </p>
+            )}
           </div>
           <button
             type="button"
@@ -257,7 +258,7 @@ export function DevicePanel({
         <div className="scrollbar-none overflow-y-auto overscroll-contain px-6 pb-8">
           <div className="flex items-center gap-2.5">
             <StatusPill status={shown.status} />
-            <span className="truncate text-[13px] text-muted">
+            <span className="min-w-0 text-[13px] leading-snug text-muted">
               {alert
                 ? shown.soundType
                   ? t("Обнаружено: {sound}", { sound: shown.soundType.toLowerCase() })
@@ -273,8 +274,9 @@ export function DevicePanel({
           </div>
 
           {/* The board's own decision — the thing that would travel over LoRa.
-              Shown next to the site's so a disagreement is visible, not hidden. */}
-          {boardVerdict && (
+              Shown next to the site's so a disagreement is visible, not hidden.
+              Technical, so service mode only. */}
+          {debug && boardVerdict && (
             <div
               className={`mt-4 flex items-center justify-between gap-3 rounded-2xl px-4 py-3 ${
                 boardVerdict.danger ? "bg-alarm-soft" : "bg-accent-soft"
@@ -292,7 +294,7 @@ export function DevicePanel({
                   boardVerdict.danger ? "bg-alarm text-white" : "bg-accent text-white"
                 }`}
               >
-                {boardVerdict.danger ? SAFETY_LABELS.danger : SAFETY_LABELS[SOUND_SAFETY[boardVerdict.top]]}
+                {boardVerdict.danger ? SAFETY_LABELS.danger : SAFETY_LABELS.safe}
               </span>
             </div>
           )}
@@ -314,11 +316,14 @@ export function DevicePanel({
                 )}
               </p>
               <div className="mt-2.5 flex flex-wrap items-center gap-1.5 text-[11px]">
-                <span className={`inline-flex items-center gap-1 rounded-md px-2 py-0.5 font-medium ${
-                  board.mic === "ok" ? "bg-accent-soft text-accent" : "bg-alarm-soft text-alarm"
-                }`}>
-                  {t("Микрофон")}: {board.mic ?? "—"}
-                </span>
+                {/* A microphone fault is spelled out in the banner below instead. */}
+                {(!board.mic || board.mic === "ok") && (
+                  <span className={`inline-flex items-center gap-1 rounded-md px-2 py-0.5 font-medium ${
+                    board.mic === "ok" ? "bg-accent-soft text-accent" : "bg-alarm-soft text-alarm"
+                  }`}>
+                    {t("Микрофон")}: {board.mic ?? "—"}
+                  </span>
+                )}
                 {board.lora && (
                   <span className={`inline-flex items-center gap-1 rounded-md px-2 py-0.5 font-medium ${
                     board.lora === "ok" ? "bg-accent-soft text-accent" : "bg-raised text-muted"
@@ -379,9 +384,8 @@ export function DevicePanel({
             </div>
           )}
 
-          {/* Where the board says it is. The device follows by default when the
-              board created it; a hand-placed device asks first. */}
-          {board?.gps && (
+          {/* Where the board says it is. Technical, so service mode only. */}
+          {debug && board?.gps && (
             <div className="mt-4 rounded-2xl bg-subtle p-4">
               <div className="flex items-center justify-between gap-3">
                 <p className="stat-label">{t("GPS платы")}</p>
@@ -419,26 +423,24 @@ export function DevicePanel({
                 <div>
                   <p className="mt-1.5 font-mono text-[13px] tabular-nums">
                     {board.gps.lat.toFixed(5)}, {board.gps.lng.toFixed(5)}
-                    {debug && (
-                      <span className="ml-2 text-[11px] text-faint">
-                        {board.gps.hdop !== null && `HDOP ${board.gps.hdop.toFixed(1)}`}
-                        {board.gps.alt !== null && ` · ${Math.round(board.gps.alt)} ${t("м")}`}
-                      </span>
-                    )}
+                    <span className="ml-2 text-[11px] text-faint">
+                      {board.gps.hdop !== null && `HDOP ${board.gps.hdop.toFixed(1)}`}
+                      {board.gps.alt !== null && ` · ${Math.round(board.gps.alt)} ${t("м")}`}
+                    </span>
                   </p>
                   {board.gps.cached && !board.gps.fix && (
                     <p className="mt-1 text-[11px] text-muted">
                       {t("Сохранённая позиция из памяти NVS (модуль ищет спутники...)")}
                     </p>
                   )}
-                  {debug && board.gps.fix && !shouldFollowGps(board.gps) && (
+                  {board.gps.fix && !shouldFollowGps(board.gps) && (
                     <p className="mt-1 text-[11px] text-warn">
                       {t("Слабый сигнал (спутников < 4 или HDOP > 5) — метка на карте не двигается.")}
                     </p>
                   )}
                 </div>
               ) : (
-                debug && !board.gps.seen && (
+                !board.gps.seen && (
                   <p className="mt-1.5 text-[12px] leading-relaxed text-faint">
                     {t("Ни одного байта от модуля. Проверьте TX модуля → GPIO18 и питание.")}
                   </p>
@@ -453,30 +455,9 @@ export function DevicePanel({
                 </p>
               )}
 
-              {debug && (
-                <label className="mt-3 flex cursor-pointer items-center justify-between gap-3">
-                  <span className="text-[13px] text-muted">{t("Координаты с GPS")}</span>
-                  <button
-                    type="button"
-                    role="switch"
-                    aria-checked={shown.followGps}
-                    onClick={() => onFollowGps(shown, !shown.followGps)}
-                    className={`relative h-[26px] w-[44px] shrink-0 rounded-full transition-colors duration-300 ease-apple ${
-                      shown.followGps ? "bg-accent" : "bg-raised"
-                    }`}
-                  >
-                    <span
-                      className={`absolute top-[3px] h-5 w-5 rounded-full bg-white shadow-card transition-transform duration-300 ease-apple ${
-                        shown.followGps ? "translate-x-[21px]" : "translate-x-[3px]"
-                      }`}
-                    />
-                  </button>
-                </label>
-              )}
-
               {/* With follow on, a live fix moves the marker by itself; a cached
                   position may not (see MonitorView onFix), so offer it by hand. */}
-              {debug && manualGps && (!shown.followGps || manualGps.source === "cached") && (
+              {manualGps && (!shown.followGps || manualGps.source === "cached") && (
                 <button
                   type="button"
                   onClick={() => onMoveToGps(shown)}
@@ -496,7 +477,7 @@ export function DevicePanel({
               <AudioVisualizer
                 live={shown.live}
                 classification={shown.classification}
-                title={t("Звуковой поток · {name}", { name: shown.name })}
+                title={t("Звуковой поток · {name}", { name })}
                 height={110}
                 showControls={true}
                 defaultMode="spectrogram"
@@ -536,10 +517,6 @@ export function DevicePanel({
           )}
 
           <div className="mt-6">
-            <InfoTile label={t("Последний сигнал")} value={formatRelativeTime(shown.lastSignal, now)} />
-          </div>
-
-          <div className="mt-3">
             <InfoTile
               label={t("Координаты")}
               value={`${shown.lat.toFixed(4)}, ${shown.lng.toFixed(4)}`}

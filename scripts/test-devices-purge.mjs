@@ -228,12 +228,6 @@ assert.equal(afterMicPurge?.length, 1);
 assert.equal(afterMicPurge[0].id, "QRG-001");
 console.log("  ✓ MIC-001 and fake microphone devices purged cleanly, real device preserved");
 
-// --- TEST 11: Initial Devices List is Strictly Empty ---
-console.log("\nTest 11: Initial Devices List is Strictly Empty");
-const { DEFAULT_DEVICES } = storeModule;
-assert.equal(DEFAULT_DEVICES.length, 0);
-console.log("  ✓ DEFAULT_DEVICES has 0 static / fake devices");
-
 // --- TEST 12: Preserving 6+ Legitimate Devices Across Reloads ---
 console.log("\nTest 12: Preserving 6+ Legitimate Devices Across Reloads");
 mockStorage.clear();

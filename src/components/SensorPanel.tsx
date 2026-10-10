@@ -24,6 +24,7 @@ import type { AiVerdict } from "@/lib/audio/aiClassifier";
 import { MIC_MODE_KEY, type MicProcessing } from "@/lib/audio/micdiag";
 import { playSample, startMicrophone, type SourceHandle } from "@/lib/audio/sources";
 import { withBasePath } from "@/lib/basePath";
+import { displayDeviceName } from "@/lib/devices/store";
 import { plural } from "@/lib/time";
 import {
   SAFETY_LABELS,
@@ -148,7 +149,7 @@ function BoardRow({
                     ? t("жду первый кадр…")
                     : quiet
                       ? t("кадры не идут")
-                      : `${board.frames} ${plural(board.frames, "кадр", "кадра", "кадров")}${board.battery !== null ? ` · ${board.battery}%` : ""}${gpsNote(board)}`}
+                      : `${board.frames} ${plural(board.frames, "кадр", "кадра", "кадров")}${gpsNote(board)}`}
             </span>
             {/*
               Плата проверяет микрофон при старте и говорит прямым текстом,
@@ -212,24 +213,21 @@ function BoardRow({
       )}
 
       {board.state === "listening" && (
-        <div className="mt-2 space-y-2">
-          <label className="flex items-center gap-2 text-[11px] text-faint">
-            <span className="shrink-0">{t("Устройство")}</span>
-            <select
-              value={board.deviceId ?? ""}
-              onChange={(event) => onBind(event.target.value)}
-              className={`${selectClass} py-1.5 text-[12px]`}
-            >
-              {board.deviceId === null && <option value="">{t("выберите устройство")}</option>}
-              {devices.map((d) => (
-                <option key={d.id} value={d.id}>
-                  {d.name} · {d.id}
-                </option>
-              ))}
-            </select>
-          </label>
-
-        </div>
+        <label className="mt-2 flex items-center gap-2 text-[11px] text-faint">
+          <span className="shrink-0">{t("Устройство")}</span>
+          <select
+            value={board.deviceId ?? ""}
+            onChange={(event) => onBind(event.target.value)}
+            className={`${selectClass} py-1.5 text-[12px]`}
+          >
+            {board.deviceId === null && <option value="">{t("выберите устройство")}</option>}
+            {devices.map((d) => (
+              <option key={d.id} value={d.id}>
+                {displayDeviceName(d, t)} · {d.id}
+              </option>
+            ))}
+          </select>
+        </label>
       )}
     </li>
   );
@@ -443,7 +441,8 @@ export function SensorPanel({
     void fetch(withBasePath("/audio/samples.json"))
       .then((response) => response.json() as Promise<SampleFile[]>)
       .then((data) => {
-        if (!cancelled) setSamples(data);
+        // voice-demo.wav is byte for byte real-voice-01.wav: one button is enough.
+        if (!cancelled) setSamples(data.filter((sample) => sample.file !== "voice-demo.wav"));
       })
       .catch(() => {});
     return () => {
@@ -582,6 +581,7 @@ export function SensorPanel({
   const live = target?.live ?? null;
   const classification = target?.classification ?? null;
   const top = topSoundClass(classification);
+  const targetName = target ? displayDeviceName(target, t) : null;
   const listeningBoards = boards.boards.filter((b) => b.state === "listening").length;
   const listening = listeningBoards > 0 || micOn || playing !== null;
 
@@ -693,7 +693,7 @@ export function SensorPanel({
               )}
               {devices.map((device) => (
                 <option key={device.id} value={device.id}>
-                  {device.name}
+                  {displayDeviceName(device, t)}
                 </option>
               ))}
             </select>
@@ -731,7 +731,7 @@ export function SensorPanel({
 
             {aiMode && aiLoading && (
               <p className="mb-2 text-[11px] leading-relaxed text-muted">
-                {t("Первый запуск: нейросеть загружается один раз (около 16 МБ) и потом хранится в браузере. Пока отвечают быстрые правила.")}
+                {t("Первый запуск: нейросеть загружается (около 30 МБ). Пока отвечают быстрые правила.")}
               </p>
             )}
             {aiMode && micOn && aiMs !== null && (
@@ -836,7 +836,7 @@ export function SensorPanel({
           <div className="mt-3 rounded-xl bg-subtle p-3">
             <div className="flex items-baseline justify-between gap-3">
               <span className="min-w-0 truncate text-[17px] font-medium tracking-tightest">
-                {live && top ? SOUND_CLASS_LABELS[top.name] : target ? target.name : "—"}
+                {live && top ? SOUND_CLASS_LABELS[top.name] : target ? targetName : "—"}
                 {live && top && (
                   <span
                     className={`ml-2 align-middle text-[11px] font-semibold uppercase tracking-[0.06em] ${
@@ -844,11 +844,6 @@ export function SensorPanel({
                     }`}
                   >
                     {SAFETY_LABELS[SOUND_SAFETY[top.name]]}
-                  </span>
-                )}
-                {live && (
-                  <span className="ml-1.5 align-middle rounded bg-accent/15 px-1.5 py-0.5 text-[10px] font-medium text-accent">
-                    {aiMode ? t("YAMNet ИИ") : "DSP Edge"}
                   </span>
                 )}
               </span>
@@ -876,7 +871,7 @@ export function SensorPanel({
               <AudioVisualizer
                 live={live}
                 classification={classification}
-                title={target?.name ?? t("Аудио-осциллограф")}
+                title={targetName ?? t("Аудио-осциллограф")}
                 height={150}
                 showControls={true}
                 defaultMode="spectrogram"
@@ -965,7 +960,7 @@ export function SensorPanel({
         <AudioDiagramModal
           live={live}
           classification={classification}
-          deviceName={target?.name ?? t("Датчик звука")}
+          deviceName={targetName ?? t("Датчик звука")}
           onClose={() => setModalOpen(false)}
         />
       )}

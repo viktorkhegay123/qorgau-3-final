@@ -8,6 +8,7 @@ import { classify, explain } from "@/lib/audio/classify";
 import { FeatureExtractor } from "@/lib/audio/features";
 import { TEST_CASES, TEST_FRAME, TEST_RATE } from "@/lib/audio/testSignals";
 import { ListeningWindow, type WindowFeatures } from "@/lib/audio/window";
+import { plural } from "@/lib/time";
 import {
   SAFETY_LABELS,
   SOUND_CLASS_LABELS,
@@ -92,7 +93,9 @@ export default function SelfTestPage() {
       <main className="mx-auto max-w-[860px] px-5 pb-20 pt-10 sm:px-8">
         <h1 className="text-[32px] font-semibold tracking-tightest">{t("Проверка классификатора")}</h1>
         <p className="mt-3 max-w-[62ch] text-[15px] leading-relaxed text-muted">
-          {t("Восемь звуков синтезируются прямо в браузере, и правильный ответ для каждого известен заранее. Классификатор их не видел — он получает те же признаки, что приходят с платы. Обновите страницу: сигналы генерируются заново со случайным шумом.")}
+          {t("{n} синтезируются прямо в браузере, и правильный ответ для каждого известен заранее. Классификатор их не видел — он получает те же признаки, что приходят с платы. Обновите страницу: сигналы генерируются заново со случайным шумом.", {
+            n: `${TEST_CASES.length} ${plural(TEST_CASES.length, "звук", "звука", "звуков")}`,
+          })}
         </p>
         <p className="mt-3 max-w-[62ch] text-[15px] leading-relaxed text-muted">
           {t("Это быстрая проверка «ничего не сломалось». Настоящее качество меряется на полевых записях:")}{" "}

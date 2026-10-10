@@ -55,34 +55,6 @@ export const SOUND_CLASS_LABELS: Record<SoundClass, string> = {
 /** The laptop microphone tells these apart (birds raise no alarm); the rest is noise. */
 export const MIC_CLASSES: readonly SoundClass[] = ["gunshot", "chainsaw", "vehicle", "voice", "dog", "animal", "other"];
 
-/** A word more about each class, for tooltips and the about page. */
-export const SOUND_CLASS_HINTS: Record<SoundClass, string> = {
-  get nature() {
-    return tr("листва, ветер, вода, дождь");
-  },
-  get animal() {
-    return tr("птичье пение, крики зверей");
-  },
-  get voice() {
-    return tr("голос, речь, смех, кашель");
-  },
-  get dog() {
-    return tr("лай — рядом человек");
-  },
-  get vehicle() {
-    return tr("двигатель машины, мотоцикла");
-  },
-  get chainsaw() {
-    return tr("бензопила, незаконная рубка");
-  },
-  get gunshot() {
-    return tr("выстрел, браконьеры");
-  },
-  get other() {
-    return tr("фон, тишина, всё остальное");
-  },
-};
-
 /**
  * What the user actually cares about: is it trouble? The classes are
  * concrete so the user knows what is happening; this rolls them up for the
@@ -173,8 +145,6 @@ export interface Device extends DeviceRecord {
   lastSignal: Date | null;
   /** Label for the latched alert in the language of the moment, or null. */
   soundType: string | null;
-  /** Percentage, 0–100, or null when the device has never reported one. */
-  battery: number | null;
   /** Null until the device has reported at least once. */
   classification: Classification | null;
   /** Present only while a sensor is feeding this device. */

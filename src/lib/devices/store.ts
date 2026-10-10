@@ -1,3 +1,4 @@
+import { translate, type Params } from "@/lib/i18n";
 import type { DeviceRecord } from "@/lib/types";
 
 /**
@@ -13,13 +14,6 @@ const STORAGE_KEY = "qorgau.devices.v1";
 
 /** Ile-Alatau National Park, south of Almaty — where the first traps would go. */
 export const PARK_CENTER = { lat: 43.11, lng: 76.98 };
-
-/**
- * Six real places in the park, seeded the first time the site opens so the
- * map is not empty. They are ordinary records: rename, move or delete them.
- * None of them reports anything until a sensor is pointed at it.
- */
-export const DEFAULT_DEVICES: DeviceRecord[] = [];
 
 export const LEGACY_FAKE_NAMES = new Set([
   "Большое Алматинское ущелье",
@@ -97,6 +91,33 @@ export function nextDeviceId(existing: DeviceRecord[]): string {
 /** The name a board-made device gets by default, in either UI language. */
 function isAutoName(name: string, id: string): boolean {
   return name === `Датчик ${id}` || name === `Sensor ${id}`;
+}
+
+/**
+ * The name to show for a device. Names the site made up itself are stored in
+ * the language that was on screen at the time ("Датчик QRG-001", "Тестовый
+ * микрофон"), so they are translated on display; a name a person typed is
+ * shown as it is.
+ */
+/**
+ * True when the shown name already carries the device ID as a whole word, so
+ * the ID need not be printed again under it. "Пост QRG-10" does not carry QRG-1.
+ */
+export function nameShowsId(name: string, id: string): boolean {
+  const escaped = id.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  return new RegExp(`(^|[^A-Za-z0-9_-])${escaped}($|[^A-Za-z0-9_-])`).test(name);
+}
+
+export function displayDeviceName(
+  device: { id: string; name: string },
+  t: (source: string, params?: Params) => string,
+): string {
+  const { id, name } = device;
+  if (isAutoName(name, id) || name === id) return t("Датчик {id}", { id });
+  if (name === "Тестовый микрофон" || name === translate("en", "Тестовый микрофон")) {
+    return t("Тестовый микрофон");
+  }
+  return name;
 }
 
 export function isLegacyFakeDevice(record: {

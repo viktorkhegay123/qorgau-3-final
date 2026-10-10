@@ -36,12 +36,7 @@ export const SENSOR: Record<string, string> = {
   "Web Serial есть только в Chrome и Edge.": "Web Serial is only available in Chrome and Edge.",
   "Устройство для микрофона и файлов": "Device for the microphone and files",
   "сначала добавьте устройство на карте": "first add a device on the map",
-  "Нейросеть AST": "AST neural network",
-  "DSP Движок (ESP32)": "DSP engine (ESP32)",
   "Загрузка…": "Loading…",
-  "Переключить на быстрый процессор DSP": "Switch to the fast DSP processor",
-  "Включить экспериментальную нейросеть AST": "Enable the experimental AST neural network",
-  "ИИ (Тяжёлый)": "AI (Heavy)",
   "Чувствительность": "Sensitivity",
   "Сначала добавьте устройство на карте": "First add a device on the map",
   "Выключить микрофон": "Turn off microphone",
@@ -65,25 +60,11 @@ export const SENSOR: Record<string, string> = {
   "Водопад": "Waterfall",
   "Машина": "Car",
 
-  // ESP32 streaming to YAMNet
-  "Аудиопоток в ИИ YAMNet активен": "Audio stream to YAMNet AI is active",
-  "Анализ по правилам DSP платы": "Board DSP rule-based analysis",
-  "Звук с платы передаётся в Google YAMNet (как микрофон ноутбука). Нажмите для возврата к DSP платы.":
-    "Audio from the board is sent to Google YAMNet (same as laptop mic). Click to return to board DSP.",
-  "Включить нейросеть YAMNet для этой платы (точное распознавание как у микрофона ноутбука).":
-    "Enable YAMNet neural net for this board (high-accuracy recognition same as laptop mic).",
-
   // Microphone and board status
   "Автоусиление микрофона": "Microphone auto-gain",
   "Тихий микрофон ноутбука подтягивается до рабочего уровня. Применяется при включении микрофона.":
     "A quiet laptop microphone is lifted to the working level. Applies when the microphone is turned on.",
-  "Плата не подключена": "The board is not connected",
-  "Запись уже идёт": "A recording is already in progress",
-  "Плата не присылает звук. Обновите прошивку до версии 1.8.":
-    "The board is not sending sound. Update the firmware to version 1.8.",
-  "YAMNet ИИ": "YAMNet AI",
   "Ваше обучение: «{label}» ({pct}%)": "Your training: “{label}” ({pct}%)",
   "подключение платы…": "connecting board…",
   "Подключение платы…": "Connecting board…",
 };
-
