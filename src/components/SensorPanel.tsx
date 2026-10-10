@@ -538,8 +538,10 @@ export function SensorPanel({
     async (sample: SampleFile) => {
       setError(null);
       sampleRef.current?.stop();
+      // Устройство, созданное прямо сейчас, ещё не попало в `devices` этого
+      // замыкания — поэтому его id берём отсюда, а не из старого состояния.
+      let ensuredId: string | undefined;
       if (devices.length === 0) {
-        let ensuredId: string | undefined;
         if (onEnsureDevice) ensuredId = onEnsureDevice() ?? undefined;
         if (!ensuredId && boards.boards.length > 0) {
           ensuredId = boards.boards[0]?.deviceId ?? undefined;
@@ -549,7 +551,7 @@ export function SensorPanel({
           return;
         }
       }
-      const targetId = sensorDeviceId || devices[0]?.id || boards.boards[0]?.deviceId;
+      const targetId = ensuredId || sensorDeviceId || devices[0]?.id || boards.boards[0]?.deviceId;
       if (!targetId) {
         setError(tr("Выберите устройство для воспроизведения аудио."));
         return;
@@ -574,7 +576,7 @@ export function SensorPanel({
         setPlaying((current) => (current === sample.file ? null : current));
       }
     },
-    [sensorDeviceId, devices, publish, handleAudioPcm],
+    [sensorDeviceId, devices, publish, handleAudioPcm, onEnsureDevice, boards.boards],
   );
 
   const live = target?.live ?? null;
