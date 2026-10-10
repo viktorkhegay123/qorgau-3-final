@@ -2,6 +2,7 @@ import { parseFeatures, type Features } from "./features";
 import { decodeBase64Pcm } from "./recording";
 import { parseLoraPacket, loraPacketToBoardFrame } from "@/lib/lora/packet";
 import { tr } from "@/lib/i18n";
+import { isValidCoord } from "@/lib/gps";
 import { SOUND_CLASSES, type SoundClass } from "@/lib/types";
 
 /**
@@ -133,6 +134,11 @@ export interface BoardGps {
   hdop: number | null;
   /** Metres above sea level. */
   alt: number | null;
+  /**
+   * Milliseconds since the module's last valid fix ("age" in the firmware line);
+   * null when the firmware does not send it or has never had a fix.
+   */
+  age: number | null;
 }
 
 /** Camera snapshot or hardware status from firmware. */
@@ -371,22 +377,27 @@ function handleLine(line: string, options: SerialOptions): void {
 
   if (packet.gps && typeof packet.gps === "object") {
     const g = packet.gps as Record<string, unknown>;
-    const lat = Number(g.lat);
-    const lng = Number(g.lng);
-    const hasCoords = Number.isFinite(lat) && Number.isFinite(lng);
+    // 0,0 and out-of-range pairs are the module's "don't know yet": no position,
+    // and a "fix" that carries them is not a fix.
+    const lat = gpsNumber(g.lat);
+    const lng = gpsNumber(g.lng);
+    const hasCoords = isValidCoord(lat, lng);
     const fix = g.fix === true && hasCoords;
     const cached = g.cached === true && hasCoords;
-    const hdop = Number(g.hdop);
-    const alt = Number(g.alt);
+    const hdop = gpsNumber(g.hdop);
+    const alt = gpsNumber(g.alt);
+    const age = gpsNumber(g.age);
+    const sats = gpsNumber(g.sats);
     options.onGps?.({
       seen: g.seen !== false,
       fix,
       cached: cached || undefined,
       lat: (fix || cached) ? lat : null,
       lng: (fix || cached) ? lng : null,
-      sats: Number.isFinite(Number(g.sats)) ? Number(g.sats) : 0,
-      hdop: Number.isFinite(hdop) ? hdop : null,
+      sats: Number.isFinite(sats) && sats >= 0 ? Math.round(sats) : 0,
+      hdop: Number.isFinite(hdop) && hdop >= 0 ? hdop : null,
       alt: Number.isFinite(alt) ? alt : null,
+      age: Number.isFinite(age) && age >= 0 ? age : null,
     });
     return;
   }
@@ -427,6 +438,16 @@ function handleLine(line: string, options: SerialOptions): void {
     battery: Number.isFinite(bat) ? Math.max(0, Math.min(100, Math.round(bat))) : null,
     verdict,
   });
+}
+
+/**
+ * A GPS field as a number: real numbers and numeric strings count; null, "",
+ * booleans and the rest are NaN (Number(null) would quietly give 0).
+ */
+function gpsNumber(value: unknown): number {
+  if (typeof value === "number") return value;
+  if (typeof value === "string" && value.trim() !== "") return Number(value);
+  return Number.NaN;
 }
 
 /** A human-readable name for a port, from its USB ids. */

@@ -100,6 +100,7 @@ export const COMMON: Record<string, string> = {
   "GPS · {n} спут.": "GPS · {n} sats",
   "GPS ищет спутники": "GPS is searching for satellites",
   "GPS молчит": "GPS is silent",
+  "GPS из памяти NVS · поиск": "GPS from NVS memory · searching",
   "слушает сейчас": "listening now",
   "Очистить список устройств": "Clear device list",
 
@@ -107,8 +108,8 @@ export const COMMON: Record<string, string> = {
   "Qorgau — акустический мониторинг": "Qorgau — acoustic monitoring",
   "Датчик {id}": "Sensor {id}",
   "Новая плата: {id}": "New board: {id}",
-  "Она добавлена в систему. Как только её GPS поймает спутники, она сама встанет на место; без GPS откройте её и нажмите «Переставить».":
-    "It has been added to the system. Once its GPS gets a fix it will move into place by itself; without GPS, open it and press “Move”.",
+  "Она добавлена в систему и пока стоит в центре карты. Если у платы есть GPS, метка сама переместится по его координатам, как только они будут надёжными; иначе откройте её и нажмите «Переставить».":
+    "It has been added to the system and sits at the map centre for now. If the board has GPS, the marker will move to its coordinates by itself once they are reliable; otherwise open it and press “Move”.",
   "микрофон": "microphone",
   "{name} добавлено": "{name} added",
   "ID {id}. Подключите плату — она найдёт устройство по этому ID.":
@@ -193,6 +194,11 @@ export const COMMON: Record<string, string> = {
     "No bytes from the module. Check the module's TX → GPIO18 and its power.",
   "Координаты с GPS": "Coordinates from GPS",
   "Переставить по GPS один раз": "Move to GPS position once",
+  "Переставить по сохранённой позиции (NVS) один раз": "Move to the saved (NVS) position once",
+  "последний фикс {n} с назад": "last fix {n} s ago",
+  "последний фикс {n} мин назад": "last fix {n} min ago",
+  "Слабый сигнал (спутников < 4 или HDOP > 5) — метка на карте не двигается.":
+    "Weak signal (fewer than 4 satellites or HDOP above 5) — the map marker stays put.",
   "Звуковой поток · {name}": "Sound stream · {name}",
   "Почему такой вывод": "Why this verdict",
   "Источник: {source} · уровень {level} дБ": "Source: {source} · level {level} dB",
@@ -204,4 +210,6 @@ export const COMMON: Record<string, string> = {
   "Оставить": "Keep",
   "Удалить навсегда": "Delete permanently",
   "Удалить устройство": "Delete device",
+  "GPS координаты получены": "GPS coordinates received",
+  "Датчик перемещён в {lat}, {lng}": "Sensor moved to {lat}, {lng}",
 };
