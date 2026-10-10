@@ -11,16 +11,9 @@ import Map, {
   type MapRef,
 } from "react-map-gl/maplibre";
 import "maplibre-gl/dist/maplibre-gl.css";
-import { useDebugMode } from "@/context/DebugModeContext";
 import { useLang } from "@/context/LanguageContext";
-import { useTheme } from "@/context/ThemeContext";
 import { DeviceMarker } from "@/components/DeviceMarker";
-import {
-  MAP_STYLES,
-  MAP_STYLE_LABELS,
-  resolveDefaultStyle,
-  type MapStyleName,
-} from "@/lib/mapStyles";
+import { SATELLITE_STYLE } from "@/lib/mapStyles";
 import { calculateAcousticTriangulation, type AlertingSensor } from "@/lib/geo";
 import { topSoundClass, type Device } from "@/lib/types";
 
@@ -50,22 +43,8 @@ interface DeviceMapProps {
 
 export function DeviceMap({ devices, selectedId, onSelect, mapRef, pick = null }: DeviceMapProps) {
   const fitted = useRef(false);
-  const { theme } = useTheme();
   const { t } = useLang();
-  const { debug } = useDebugMode();
-  const [userSelectedStyle, setUserSelectedStyle] = useState<MapStyleName | null>(null);
 
-  // When theme changes, keep basemap aligned with the theme unless the user explicitly chose satellite or terrain
-  useEffect(() => {
-    setUserSelectedStyle((prev) => {
-      if (prev === "satellite" || prev === "terrain") return prev;
-      return theme === "light" ? "light" : "dark";
-    });
-  }, [theme]);
-
-  // Outside debug mode the switcher is hidden and the basemap follows the theme.
-  const themeStyle: MapStyleName = theme === "light" ? "light" : resolveDefaultStyle();
-  const style: MapStyleName = debug ? (userSelectedStyle ?? themeStyle) : themeStyle;
   // fitBounds is a no-op until the style has loaded, so wait for it rather
   // than firing once into the void and never retrying.
   const [ready, setReady] = useState(false);
@@ -133,7 +112,7 @@ export function DeviceMap({ devices, selectedId, onSelect, mapRef, pick = null }
       <Map
         ref={mapRef}
         initialViewState={INITIAL_VIEW}
-        mapStyle={MAP_STYLES[style]}
+        mapStyle={SATELLITE_STYLE}
         style={{ width: "100%", height: "100%" }}
         attributionControl={false}
         onLoad={() => setReady(true)}
@@ -257,32 +236,6 @@ export function DeviceMap({ devices, selectedId, onSelect, mapRef, pick = null }
           </Marker>
         )}
       </Map>
-
-
-      {/* Basemap picker — permanently anchored in the top-right corner to never collide with SensorPanel on the left */}
-      {debug && (
-        <div
-          role="group"
-          aria-label={t("Переключение стиля карты")}
-          className="glass absolute z-30 flex rounded-full p-[3px] shadow-card transition-all duration-300 ease-apple right-4 top-4 md:right-6 md:top-4"
-        >
-          {(Object.keys(MAP_STYLES) as MapStyleName[]).map((name) => (
-            <button
-              key={name}
-              type="button"
-              onClick={() => setUserSelectedStyle(name)}
-              aria-pressed={style === name}
-              className={`rounded-full px-2.5 py-1 text-[11px] font-medium transition-all duration-300 ease-apple whitespace-nowrap sm:px-3.5 sm:py-1.5 sm:text-[12px] ${
-                style === name
-                  ? "bg-raised text-ink shadow-sm"
-                  : "text-muted hover:text-ink"
-              }`}
-            >
-              {MAP_STYLE_LABELS[name]}
-            </button>
-          ))}
-        </div>
-      )}
     </>
   );
 }

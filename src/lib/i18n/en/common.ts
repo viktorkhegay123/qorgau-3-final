@@ -77,11 +77,6 @@ export const COMMON: Record<string, string> = {
   "камера ноутбука": "laptop camera",
 
   // Map
-  "Тёмная": "Dark",
-  "Светлая": "Light",
-  "Спутник": "Satellite",
-  "Рельеф": "Terrain",
-  "Переключение стиля карты": "Map style",
   "Акустическая триангуляция ({count} датчика, ~{radius} м)":
     "Acoustic triangulation ({count} sensors, ~{radius} m)",
   "Сектор источника звука (~{radius} м)": "Sound source area (~{radius} m)",
