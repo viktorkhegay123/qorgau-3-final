@@ -655,9 +655,15 @@ export function SensorPanel({
             </div>
             )}
 
-            {live && top && live.reasons.length > 0 && (
-              <p className="-mt-2 mb-3 text-[12px] leading-relaxed text-muted">
-                {t("Почему")}: {live.reasons.join(", ")}
+            {/* Always exactly one line, even with no reasons: a line that comes
+                and goes or wraps differently on every verdict makes the graph
+                below jump. The full text is on hover. */}
+            {live && top && (
+              <p
+                className="-mt-2 mb-3 truncate text-[12px] leading-relaxed text-muted"
+                title={live.reasons.length > 0 ? `${t("Почему")}: ${live.reasons.join(", ")}` : undefined}
+              >
+                {live.reasons.length > 0 ? `${t("Почему")}: ${live.reasons.join(", ")}` : "\u00a0"}
               </p>
             )}
 
