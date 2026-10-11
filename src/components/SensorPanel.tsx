@@ -629,6 +629,65 @@ export function SensorPanel({
 
       {open && (
         <div className="border-t border-edge px-4 pb-4 pt-3">
+          {/* ── Verdict and sound graph for the selected device ──────────
+              First, so the graph stays in view on short screens: the panel
+              scrolls, and everything below it is controls. */}
+          <div className="mb-4 rounded-xl bg-subtle p-3">
+            {/* The verdict line appears only with a real verdict; until then the
+                graph itself says what to do, so there is no placeholder here. */}
+            {live && top && (
+            <div className="mb-3 flex items-baseline justify-between gap-3">
+              <span className="min-w-0 truncate text-[17px] font-medium tracking-tightest">
+                {live && top ? SOUND_CLASS_LABELS[top.name] : target ? targetName : "—"}
+                {live && top && (
+                  <span
+                    className={`ml-2 align-middle text-[11px] font-semibold uppercase tracking-[0.06em] ${
+                      SOUND_SAFETY[top.name] === "danger" ? "text-alarm" : "text-accent"
+                    }`}
+                  >
+                    {SAFETY_LABELS[SOUND_SAFETY[top.name]]}
+                  </span>
+                )}
+              </span>
+              <span className="text-[22px] font-semibold tabular-nums">
+                {live && top ? `${top.value}%` : "—"}
+              </span>
+            </div>
+            )}
+
+            {live && top && live.reasons.length > 0 && (
+              <p className="-mt-2 mb-3 text-[12px] leading-relaxed text-muted">
+                {t("Почему")}: {live.reasons.join(", ")}
+              </p>
+            )}
+
+            {/* Real-time Oscilloscope & Frequency Spectrum Diagram */}
+            <div>
+              <AudioVisualizer
+                live={live}
+                classification={classification}
+                title={targetName ?? t("Аудио-осциллограф")}
+                height={150}
+                showControls={true}
+                defaultMode="spectrogram"
+                onExpand={() => setModalOpen(true)}
+              />
+            </div>
+
+            {/*
+              Уровень на самом дне шкалы — это не тихая комната, а полное
+              отсутствие звука: у любого живого микрофона есть собственный шум.
+              Значит, источник выбран не тот, выключен или отдаёт нули. Молча
+              показывать «Тишина 99%» в этом случае — врать: плата в такой
+              ситуации пишет в порт, что микрофон молчит, сайт теперь тоже.
+            */}
+            {live && live.rms <= SILENT_INPUT_DB && (
+              <p className="mt-2 rounded-lg bg-alarm-soft px-3 py-2 text-[12px] leading-relaxed text-alarm">
+                {t("Звук не приходит: уровень на нуле. Проверьте, что выбран нужный микрофон и он не выключен в системе, дайте сайту доступ к микрофону и попробуйте ещё раз. С платой — что она шлёт кадры и что Монитор порта закрыт.")}
+              </p>
+            )}
+          </div>
+
           {/* ── Boards over USB ─────────────────────────────────────── */}
           <p
             className="stat-label mb-1.5"
@@ -843,66 +902,6 @@ export function SensorPanel({
             </p>
           )}
 
-          {/* ── Verdict for the selected device ─────────────────────── */}
-          <div className="mt-3 rounded-xl bg-subtle p-3">
-            <div className="flex items-baseline justify-between gap-3">
-              <span className="min-w-0 truncate text-[17px] font-medium tracking-tightest">
-                {live && top ? SOUND_CLASS_LABELS[top.name] : target ? targetName : "—"}
-                {live && top && (
-                  <span
-                    className={`ml-2 align-middle text-[11px] font-semibold uppercase tracking-[0.06em] ${
-                      SOUND_SAFETY[top.name] === "danger" ? "text-alarm" : "text-accent"
-                    }`}
-                  >
-                    {SAFETY_LABELS[SOUND_SAFETY[top.name]]}
-                  </span>
-                )}
-              </span>
-              <span className="text-[22px] font-semibold tabular-nums">
-                {live && top ? `${top.value}%` : "—"}
-              </span>
-            </div>
-
-            {live?.reasons.length ? (
-              <p className="mt-1 text-[12px] leading-relaxed text-muted">
-                {t("Почему")}: {live.reasons.join(", ")}
-              </p>
-            ) : (
-              <p className="mt-1 text-[12px] text-faint">
-                {target
-                  ? t("Подключите плату, включите микрофон или проиграйте файл — сайт разберёт звук.")
-                  : boards.boards.length > 0
-                    ? t("Подключение платы…")
-                    : t("Добавьте устройство, чтобы было к чему привязать звук.")}
-              </p>
-            )}
-
-            {/* Real-time Oscilloscope & Frequency Spectrum Diagram */}
-            <div className="mt-3">
-              <AudioVisualizer
-                live={live}
-                classification={classification}
-                title={targetName ?? t("Аудио-осциллограф")}
-                height={150}
-                showControls={true}
-                defaultMode="spectrogram"
-                onExpand={() => setModalOpen(true)}
-              />
-            </div>
-
-            {/*
-              Уровень на самом дне шкалы — это не тихая комната, а полное
-              отсутствие звука: у любого живого микрофона есть собственный шум.
-              Значит, источник выбран не тот, выключен или отдаёт нули. Молча
-              показывать «Тишина 99%» в этом случае — врать: плата в такой
-              ситуации пишет в порт, что микрофон молчит, сайт теперь тоже.
-            */}
-            {live && live.rms <= SILENT_INPUT_DB && (
-              <p className="mt-2 rounded-lg bg-alarm-soft px-3 py-2 text-[12px] leading-relaxed text-alarm">
-                {t("Звук не приходит: уровень на нуле. Проверьте, что выбран нужный микрофон и он не выключен в системе, дайте сайту доступ к микрофону и попробуйте ещё раз. С платой — что она шлёт кадры и что Монитор порта закрыт.")}
-              </p>
-            )}
-          </div>
 
           {/* Service mode: per-class bars and test sounds. */}
           {debug && (

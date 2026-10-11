@@ -42,9 +42,6 @@ export const SENSOR: Record<string, string> = {
   "Выключить микрофон": "Turn off microphone",
   "Микрофон ноутбука": "Laptop microphone",
   "Почему": "Why",
-  "Подключите плату, включите микрофон или проиграйте файл — сайт разберёт звук.":
-    "Connect a board, turn on the microphone or play a file — the site will analyse the sound.",
-  "Добавьте устройство, чтобы было к чему привязать звук.": "Add a device so there is something to attach the sound to.",
   "Аудио-осциллограф": "Audio oscilloscope",
   "Звук не приходит: уровень на нуле. Проверьте, что выбран нужный микрофон и он не выключен в системе, дайте сайту доступ к микрофону и попробуйте ещё раз. С платой — что она шлёт кадры и что Монитор порта закрыт.":
     "No sound is arriving: the level is at zero. Check that the right microphone is selected and not muted in the system, give the site microphone access and try again. With a board — that it is sending frames and that the Serial Monitor is closed.",
@@ -66,5 +63,4 @@ export const SENSOR: Record<string, string> = {
     "A quiet laptop microphone is lifted to the working level. Applies when the microphone is turned on.",
   "Ваше обучение: «{label}» ({pct}%)": "Your training: “{label}” ({pct}%)",
   "подключение платы…": "connecting board…",
-  "Подключение платы…": "Connecting board…",
 };
