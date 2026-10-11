@@ -71,19 +71,15 @@ export function DeviceList({
       <div className="animate-fade-up px-1 py-10 text-center">
         <p className="text-[15px] font-medium">{t("Устройств пока нет")}</p>
         <p className="mt-1.5 text-[13px] leading-relaxed text-muted">
-          {debug
-            ? t("Добавьте точку на карте — или просто подключите плату по USB, и она появится сама.")
-            : t("Платы, подключённые раньше, появятся здесь сами.")}
+          {t("Добавьте точку на карте — или просто подключите плату по USB, и она появится сама.")}
         </p>
-        {debug && (
-          <button
-            type="button"
-            onClick={onAdd}
-            className="mt-5 rounded-full bg-accent px-5 py-2.5 text-[13px] font-medium text-white transition-all duration-300 ease-apple hover:bg-accent-dim active:scale-95 shadow-sm"
-          >
-            {t("Добавить устройство")}
-          </button>
-        )}
+        <button
+          type="button"
+          onClick={onAdd}
+          className="mt-5 rounded-full bg-accent px-5 py-2.5 text-[13px] font-medium text-white transition-all duration-300 ease-apple hover:bg-accent-dim active:scale-95 shadow-sm"
+        >
+          {t("Добавить устройство")}
+        </button>
       </div>
     );
   }

@@ -76,7 +76,6 @@ export const COMMON: Record<string, string> = {
   "Устройств пока нет": "No devices yet",
   "Добавьте точку на карте — или просто подключите плату по USB, и она появится сама.":
     "Add a point on the map — or just plug a board in over USB and it will appear by itself.",
-  "Платы, подключённые раньше, появятся здесь сами.": "Boards connected before will appear here by themselves.",
   "Очистить все устройства ({total})": "Clear all devices ({total})",
   "GPS · {n} спут.": "GPS · {n} sats",
   "GPS ищет спутники": "GPS is searching for satellites",

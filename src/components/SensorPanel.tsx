@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 
 import type { Board, BoardsResult } from "@/hooks/useBoards";
 import { AudioVisualizer } from "@/components/AudioVisualizer";
+import { useDebugMode } from "@/context/DebugModeContext";
 import { useLang } from "@/context/LanguageContext";
 import { tr } from "@/lib/i18n";
 import { AudioDiagramModal } from "@/components/AudioDiagramModal";
@@ -296,6 +297,7 @@ export function SensorPanel({
   const [connecting, setConnecting] = useState(false);
   const [modalOpen, setModalOpen] = useState(false);
   const { t } = useLang();
+  const { debug } = useDebugMode();
 
   useEffect(() => {
     // Start collapsed on small mobile screens so the map and basemap switcher are visible
@@ -674,7 +676,10 @@ export function SensorPanel({
             </p>
           )}
 
-
+          {/* Everything below is service mode: the boards block above is all a
+              ranger needs to plug a board in. */}
+          {debug && (
+          <>
           {/* ── The laptop's own sound ─────────────────────────────── */}
           <div className="mt-4 border-t border-edge pt-3">
             <label className="stat-label mb-1.5 block">{t("Устройство для микрофона и файлов")}</label>
@@ -952,7 +957,8 @@ export function SensorPanel({
               </div>
             )}
           </div>
-
+          </>
+          )}
         </div>
       )}
 

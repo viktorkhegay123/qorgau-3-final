@@ -408,11 +408,6 @@ export function MonitorView() {
     [store, boards.boards, flyTo],
   );
 
-  // The form is a debug tool: leaving debug mode closes it, and the point picking with it.
-  useEffect(() => {
-    if (!debug) closeForm();
-  }, [debug, closeForm]);
-
   const pick = useMemo(
     () => (picking ? { draft, onPick: (point: LatLng) => setDraft(point) } : null),
     [picking, draft],
@@ -499,10 +494,11 @@ export function MonitorView() {
             {t("Устройства")}
           </button>
 
-          {/* The sensor panel is debug-only and gets out of the way while a point
-              is being picked, but it stays mounted: it runs the neural net for the
-              boards, so unmounting it would switch recognition off. */}
-          <div className={debug && !picking ? "contents" : "hidden"}>
+          {/* The sensor panel shows only board connection outside service mode and
+              gets out of the way while a point is being picked, but it stays
+              mounted: it runs the neural net for the boards, so unmounting it
+              would switch recognition off. */}
+          <div className={!picking ? "contents" : "hidden"}>
             <SensorPanel
               devices={devices}
               boards={boards}
@@ -534,7 +530,7 @@ export function MonitorView() {
           onMoveToGps={moveToGps}
         />
 
-        {debug && form && (
+        {form && (
           <DeviceForm
             key={`${form.mode}-${form.initial.id}`}
             mode={form.mode}
