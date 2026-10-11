@@ -676,10 +676,6 @@ export function SensorPanel({
             </p>
           )}
 
-          {/* Everything below is service mode: the boards block above is all a
-              ranger needs to plug a board in. */}
-          {debug && (
-          <>
           {/* ── The laptop's own sound ─────────────────────────────── */}
           <div className="mt-4 border-t border-edge pt-3">
             <label className="stat-label mb-1.5 block">{t("Устройство для микрофона и файлов")}</label>
@@ -703,6 +699,9 @@ export function SensorPanel({
               ))}
             </select>
 
+            {/* Service mode: recognition engine and sensitivity. */}
+            {debug && (
+            <>
             {/* Engine mode: YAMNet neural net or the fast rules (same as the ESP32) */}
             <div className="mb-2 flex items-center justify-between rounded-xl bg-raised px-3 py-2 border border-edge/60">
               <div className="flex items-center gap-2">
@@ -778,6 +777,9 @@ export function SensorPanel({
               </div>
             </div>
 
+            </>
+            )}
+
             <button
               type="button"
               onClick={() => void toggleMic()}
@@ -790,6 +792,8 @@ export function SensorPanel({
               {micOn ? t("Выключить микрофон") : t("Микрофон ноутбука")}
             </button>
 
+            {debug && (
+            <>
             <label className="mt-2 flex items-center justify-between gap-2 text-[11px] text-muted">
               <span>{t("Обработка звука")}</span>
               <select
@@ -823,6 +827,8 @@ export function SensorPanel({
                 </span>
               )}
             </label>
+            </>
+            )}
           </div>
 
           {micOn && overloadPct !== null && (
@@ -898,6 +904,9 @@ export function SensorPanel({
             )}
           </div>
 
+          {/* Service mode: per-class bars and test sounds. */}
+          {debug && (
+          <>
           {/* All six classes */}
           {live && classification && (
             <ul className="mt-3 space-y-1.5">
