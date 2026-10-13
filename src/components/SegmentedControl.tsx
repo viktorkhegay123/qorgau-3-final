@@ -13,7 +13,7 @@ const OPTIONS: { value: DeviceFilter; label: string }[] = [
   { value: "all", label: "Все" },
   { value: "alert", label: "Тревога" },
   { value: "online", label: "В сети" },
-  { value: "offline", label: "Молчат" },
+  { value: "offline", label: "Нет сигнала" },
 ];
 
 /**

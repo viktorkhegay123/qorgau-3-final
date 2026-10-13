@@ -587,7 +587,7 @@ export function AudioVisualizer({
 
   const isEsp = live?.source === "esp32";
   const db = live?.rms !== undefined && live.rms > -95 ? Math.round(live.rms) : null;
-  const level = db !== null ? `${String(db).replace("-", "−")} dB` : "";
+  const level = db !== null ? `${String(db).replace("-", "−")} ${t("дБ")}` : "";
   const sourceLabel = frozen
     ? t("ЗАМОРОЖЕНО")
     : isEsp
@@ -632,26 +632,28 @@ export function AudioVisualizer({
               </span>
             </div>
             <div className="flex shrink-0 items-center gap-1.5">
-              <button
-                type="button"
-                onClick={cycleGain}
-                title={t("Чувствительность графика ×{n}", { n: gain })}
-                className={`rounded-lg px-2 py-1 font-mono text-[11px] font-medium transition-colors ${
-                  gain > 1 ? "bg-accent text-white" : "bg-raised text-muted hover:text-ink"
-                }`}
-              >
-                ×{gain}
-              </button>
+              {/* The level view plots dB directly; the gain does not touch it. */}
+              {mode !== "level" && (
+                <button
+                  type="button"
+                  onClick={cycleGain}
+                  title={t("Чувствительность графика ×{n}", { n: gain })}
+                  className={`rounded-lg px-2 py-1 font-mono text-[11px] font-medium transition-colors ${
+                    gain > 1 ? "bg-accent text-white" : "bg-raised text-muted hover:text-ink"
+                  }`}
+                >
+                  ×{gain}
+                </button>
+              )}
               <button
                 type="button"
                 onClick={toggleFreeze}
-                aria-pressed={frozen}
                 title={frozen ? t("Возобновить") : t("Заморозить кадр")}
                 className={`rounded-lg px-2 py-1 text-[11px] font-medium transition-colors ${
                   frozen ? "bg-warn text-white" : "bg-raised text-muted hover:text-ink"
                 }`}
               >
-                {frozen ? "▶" : "⏸"}
+                {frozen ? t("Дальше") : t("Пауза")}
               </button>
               {onExpand && (
                 <button

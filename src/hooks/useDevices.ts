@@ -43,9 +43,9 @@ function compose(
           status,
           lastSignal: new Date(reading.at),
           soundType: status === "alert" ? reading.soundType : null,
-          battery: reading.battery,
           classification: reading.classification,
           lastSource: reading.source,
+          vision: status === "alert" ? (reading.vision ?? null) : null,
           live:
             status === "offline"
               ? null
@@ -66,7 +66,6 @@ function compose(
         status: "offline",
         lastSignal: summary ? new Date(summary.at) : null,
         soundType: null,
-        battery: summary?.battery ?? null,
         classification: summary?.classification ?? null,
         lastSource: summary?.source ?? null,
         live: null,

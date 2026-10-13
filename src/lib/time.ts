@@ -37,12 +37,3 @@ export function plural(n: number, one: string, few: string, many: string): strin
   if (mod10 >= 2 && mod10 <= 4) return few;
   return many;
 }
-
-/** «14:02:37» — the exact moment, for tooltips over relative times. */
-export function formatClock(at: number): string {
-  return new Date(at).toLocaleTimeString(localeOf(), {
-    hour: "2-digit",
-    minute: "2-digit",
-    second: "2-digit",
-  });
-}

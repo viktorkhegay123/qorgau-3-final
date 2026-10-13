@@ -1,3 +1,4 @@
+import { translate, type Params } from "@/lib/i18n";
 import type { DeviceRecord } from "@/lib/types";
 
 /**
@@ -13,13 +14,6 @@ const STORAGE_KEY = "qorgau.devices.v1";
 
 /** Ile-Alatau National Park, south of Almaty — where the first traps would go. */
 export const PARK_CENTER = { lat: 43.11, lng: 76.98 };
-
-/**
- * Six real places in the park, seeded the first time the site opens so the
- * map is not empty. They are ordinary records: rename, move or delete them.
- * None of them reports anything until a sensor is pointed at it.
- */
-export const DEFAULT_DEVICES: DeviceRecord[] = [];
 
 export const LEGACY_FAKE_NAMES = new Set([
   "Большое Алматинское ущелье",
@@ -97,6 +91,82 @@ export function nextDeviceId(existing: DeviceRecord[]): string {
 /** The name a board-made device gets by default, in either UI language. */
 function isAutoName(name: string, id: string): boolean {
   return name === `Датчик ${id}` || name === `Sensor ${id}`;
+}
+
+/**
+ * The name to show for a device. Names the site made up itself are stored in
+ * the language that was on screen at the time ("Датчик QRG-001", "Тестовый
+ * микрофон"), so they are translated on display; a name a person typed is
+ * shown as it is.
+ */
+/**
+ * True when the shown name already carries the device ID as a whole word, so
+ * the ID need not be printed again under it. "Пост QRG-10" does not carry QRG-1.
+ */
+export function nameShowsId(name: string, id: string): boolean {
+  const escaped = id.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  return new RegExp(`(^|[^A-Za-z0-9_-])${escaped}($|[^A-Za-z0-9_-])`).test(name);
+}
+
+export function displayDeviceName(
+  device: { id: string; name: string },
+  t: (source: string, params?: Params) => string,
+): string {
+  const { id, name } = device;
+  if (isAutoName(name, id) || name === id) return t("Датчик {id}", { id });
+  if (name === "Тестовый микрофон" || name === translate("en", "Тестовый микрофон")) {
+    return t("Тестовый микрофон");
+  }
+  if (name === "Камера ноутбука" || name === translate("en", "Камера ноутбука")) {
+    return t("Камера ноутбука");
+  }
+  return name;
+}
+
+/**
+ * Which device the laptop camera reports as. Its id is an ordinary QRG-NNN
+ * (CAM-… ids are purged as the old fake camera), so it is remembered here.
+ */
+const CAMERA_DEVICE_KEY = "qorgau.camera.v1";
+
+export function loadCameraDeviceId(): string | null {
+  if (typeof window === "undefined") return null;
+  try {
+    return window.localStorage.getItem(CAMERA_DEVICE_KEY);
+  } catch {
+    return null;
+  }
+}
+
+export function clearCameraDeviceId(): void {
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.removeItem(CAMERA_DEVICE_KEY);
+  } catch {}
+}
+
+/**
+ * A free id for the camera's device. Never QRG-001 (a board that has not been
+ * given an id reports as it) and never an id the purge would take for an old
+ * fake when it is seen without a name (QRG-002..006): the next QRG-NNN past them.
+ */
+export function nextCameraDeviceId(existing: { id: string }[]): string {
+  const taken = existing.map((device) => ({ id: device.id })) as DeviceRecord[];
+  let id = nextDeviceId(taken);
+  while (id === "QRG-001" || isLegacyFakeDevice({ id })) {
+    taken.push({ id } as DeviceRecord);
+    id = nextDeviceId(taken);
+  }
+  return id;
+}
+
+export function saveCameraDeviceId(id: string): void {
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.setItem(CAMERA_DEVICE_KEY, id);
+  } catch {
+    // Private mode: the camera makes a new device next time, nothing worse.
+  }
 }
 
 export function isLegacyFakeDevice(record: {
@@ -324,6 +394,8 @@ export function purgeLegacyFakeDevices(): void {
             if (!e || typeof e !== "object") return false;
             const devId = normaliseId(String(e.deviceId || ""));
             if (idsToPurge.has(devId)) return false;
+            // A device that survived the purge keeps its alerts, whatever its id looks like.
+            if (remainingIds.has(devId)) return true;
             if (
               isLegacyFakeDevice({
                 id: devId,

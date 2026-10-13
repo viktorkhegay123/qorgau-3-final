@@ -2,32 +2,32 @@
 
 import { useEffect, useState } from "react";
 
-import { BatteryStat, StatusPill } from "@/components/BatteryIcon";
+import { AlarmPhotos } from "@/components/AlarmPhotos";
+import { StatusPill } from "@/components/StatusPill";
 import { AudioVisualizer } from "@/components/AudioVisualizer";
+import { useDebugMode } from "@/context/DebugModeContext";
 import { useLang } from "@/context/LanguageContext";
 import type { Board } from "@/hooks/useBoards";
-import { formatClock, formatRelativeTime, plural } from "@/lib/time";
+import { displayDeviceName, nameShowsId } from "@/lib/devices/store";
+import { formatRelativeTime, plural } from "@/lib/time";
 import { gpsAgeSeconds, manualGpsPosition, shouldFollowGps } from "@/lib/gps";
 import {
   SAFETY_LABELS,
   MIC_CLASSES,
   SOUND_CLASSES,
   SOUND_CLASS_LABELS,
-  SOUND_SAFETY,
   SOURCE_LABELS,
+  VISION_CLASS_LABELS,
   topSoundClass,
   type Classification,
   type Device,
   type SoundClass,
-  type SoundEvent,
 } from "@/lib/types";
 
 interface DevicePanelProps {
   device: Device | null;
   /** The ESP32 currently feeding this device, if one is. */
   board: Board | null;
-  /** This device's alerts, newest first. */
-  events: SoundEvent[];
   now: number;
   onClose: () => void;
   onEdit: (device: Device) => void;
@@ -35,7 +35,6 @@ interface DevicePanelProps {
   onDelete: (device: Device) => void;
   onWriteId: (board: Board) => Promise<void>;
   onSnapshot?: (board: Board) => Promise<void>;
-  onFollowGps: (device: Device, follow: boolean) => void;
   onMoveToGps: (device: Device) => void;
 }
 
@@ -139,7 +138,6 @@ function ActionButton({
 export function DevicePanel({
   device,
   board,
-  events,
   now,
   onClose,
   onEdit,
@@ -147,7 +145,6 @@ export function DevicePanel({
   onDelete,
   onWriteId,
   onSnapshot,
-  onFollowGps,
   onMoveToGps,
 }: DevicePanelProps) {
   const [shown, setShown] = useState<Device | null>(device);
@@ -155,6 +152,7 @@ export function DevicePanel({
   const [writing, setWriting] = useState<"idle" | "busy" | "done" | "failed">("idle");
   const [snapping, setSnapping] = useState(false);
   const { t } = useLang();
+  const { debug } = useDebugMode();
 
   useEffect(() => {
     if (device) {
@@ -190,6 +188,9 @@ export function DevicePanel({
   const boardNeedsId = board !== null && board.boardId !== null && board.boardId !== shown.id;
   const gpsAge = gpsAgeSeconds(board?.gps);
   const manualGps = manualGpsPosition(board?.gps);
+  const name = displayDeviceName(shown, t);
+  // The laptop camera: no level, no spectrum, no sound classes to show.
+  const camera = (shown.live?.source ?? shown.lastSource) === "camera";
 
   const writeId = async () => {
     if (!board) return;
@@ -226,7 +227,7 @@ export function DevicePanel({
       <aside
         role="dialog"
         aria-modal="false"
-        aria-label={t("{name} — подробности", { name: shown.name })}
+        aria-label={t("{name} — подробности", { name })}
         className={`glass fixed z-50 flex flex-col shadow-lifted transition-transform duration-300 ease-apple
           inset-x-0 bottom-0 max-h-[86vh] rounded-t-4xl
           md:inset-y-auto md:bottom-auto md:left-auto md:right-6 md:top-[76px] md:max-h-[calc(100vh-100px)] md:w-[392px] md:rounded-3xl
@@ -239,10 +240,12 @@ export function DevicePanel({
 
         <div className="flex items-start justify-between gap-4 px-6 pb-4 pt-4 md:pt-6">
           <div className="min-w-0">
-            <h2 className="truncate text-[24px] font-semibold tracking-tightest">{shown.name}</h2>
-            <p className="mt-1 font-mono text-[11px] uppercase tracking-[0.08em] text-faint">
-              {shown.id}
-            </p>
+            <h2 className="truncate text-[24px] font-semibold tracking-tightest">{name}</h2>
+            {!nameShowsId(name, shown.id) && (
+              <p className="mt-1 font-mono text-[11px] uppercase tracking-[0.08em] text-faint">
+                {shown.id}
+              </p>
+            )}
           </div>
           <button
             type="button"
@@ -259,24 +262,32 @@ export function DevicePanel({
         <div className="scrollbar-none overflow-y-auto overscroll-contain px-6 pb-8">
           <div className="flex items-center gap-2.5">
             <StatusPill status={shown.status} />
-            <span className="truncate text-[13px] text-muted">
+            <span className="min-w-0 text-[13px] leading-snug text-muted">
               {alert
-                ? shown.soundType
-                  ? t("Обнаружено: {sound}", { sound: shown.soundType.toLowerCase() })
-                  : t("Обнаружен неопознанный звук")
+                ? shown.vision
+                  ? t("Обнаружено: {sound}", { sound: VISION_CLASS_LABELS[shown.vision].toLowerCase() })
+                  : shown.soundType
+                    ? t("Обнаружено: {sound}", { sound: shown.soundType.toLowerCase() })
+                    : t("Обнаружен неопознанный звук")
                 : offline
                   ? shown.lastSignal
                     ? t("Молчит. Последний сигнал {when}", { when: formatRelativeTime(shown.lastSignal, now) })
                     : t("Ещё ни разу не выходило на связь")
-                  : top && top.name !== "other"
-                    ? t("{sound} — безопасный звук.", { sound: SOUND_CLASS_LABELS[top.name] })
-                    : t("Слушает. Ничего необычного.")}
+                  : camera
+                    ? t("Камера смотрит. Никого нет.")
+                    : top && top.name !== "other"
+                      ? t("{sound} — безопасный звук.", { sound: SOUND_CLASS_LABELS[top.name] })
+                      : t("Слушает. Ничего необычного.")}
             </span>
           </div>
 
+          {/* What the camera saw when it raised an alert. */}
+          <AlarmPhotos key={shown.id} deviceId={shown.id} now={now} />
+
           {/* The board's own decision — the thing that would travel over LoRa.
-              Shown next to the site's so a disagreement is visible, not hidden. */}
-          {boardVerdict && (
+              Shown next to the site's so a disagreement is visible, not hidden.
+              Technical, so service mode only. */}
+          {debug && boardVerdict && (
             <div
               className={`mt-4 flex items-center justify-between gap-3 rounded-2xl px-4 py-3 ${
                 boardVerdict.danger ? "bg-alarm-soft" : "bg-accent-soft"
@@ -294,14 +305,15 @@ export function DevicePanel({
                   boardVerdict.danger ? "bg-alarm text-white" : "bg-accent text-white"
                 }`}
               >
-                {boardVerdict.danger ? SAFETY_LABELS.danger : SAFETY_LABELS[SOUND_SAFETY[boardVerdict.top]]}
+                {boardVerdict.danger ? SAFETY_LABELS.danger : SAFETY_LABELS.safe}
               </span>
             </div>
           )}
 
           {/* The board behind this device, and the one thing it may need:
-              to be told its own id so it finds this device on any laptop. */}
-          {board && (
+              to be told its own id so it finds this device on any laptop.
+              Technical, so debug mode only. */}
+          {debug && board && (
             <div className="mt-4 rounded-2xl bg-subtle p-4">
               <p className="stat-label mb-2">{t("Плата")}</p>
               <p className="text-[13px] leading-relaxed text-muted">
@@ -315,23 +327,26 @@ export function DevicePanel({
                 )}
               </p>
               <div className="mt-2.5 flex flex-wrap items-center gap-1.5 text-[11px]">
-                <span className={`inline-flex items-center gap-1 rounded-md px-2 py-0.5 font-medium ${
-                  board.mic === "ok" ? "bg-accent-soft text-accent" : "bg-alarm-soft text-alarm"
-                }`}>
-                  🎤 {t("Микрофон")}: {board.mic ?? "—"}
-                </span>
+                {/* A microphone fault is spelled out in the banner below instead. */}
+                {(!board.mic || board.mic === "ok") && (
+                  <span className={`inline-flex items-center gap-1 rounded-md px-2 py-0.5 font-medium ${
+                    board.mic === "ok" ? "bg-accent-soft text-accent" : "bg-alarm-soft text-alarm"
+                  }`}>
+                    {t("Микрофон")}: {board.mic ?? "—"}
+                  </span>
+                )}
                 {board.lora && (
                   <span className={`inline-flex items-center gap-1 rounded-md px-2 py-0.5 font-medium ${
                     board.lora === "ok" ? "bg-accent-soft text-accent" : "bg-raised text-muted"
                   }`}>
-                    📡 LoRa 433: {board.lora === "ok" ? t("SX1278 готов") : board.lora}
+                    LoRa 433: {board.lora === "ok" ? t("SX1278 готов") : board.lora}
                   </span>
                 )}
                 {board.cam && (
                   <span className={`inline-flex items-center gap-1 rounded-md px-2 py-0.5 font-medium ${
                     board.cam === "ok" ? "bg-accent-soft text-accent" : "bg-raised text-muted"
                   }`}>
-                    📷 {t("Камера")}: {board.cam === "ok" ? t("OV7670 готова") : board.cam}
+                    {t("Камера")}: {board.cam === "ok" ? t("OV7670 готова") : board.cam}
                   </span>
                 )}
               </div>
@@ -342,7 +357,7 @@ export function DevicePanel({
               )}
               {board.camSnap && (
                 <div className="mt-2 rounded-xl bg-accent-soft px-3 py-2 text-[12px] leading-relaxed text-accent">
-                  📸 {t("Фотокадр")} #{board.camSnap.seq} ({Math.round(board.camSnap.bytes / 1024)} {t("КБ")})
+                  {t("Фотокадр")} #{board.camSnap.seq} ({Math.round(board.camSnap.bytes / 1024)} {t("КБ")})
                   {board.camSnap.top && board.camSnap.top !== "none"
                     ? ` · ${SOUND_CLASS_LABELS[board.camSnap.top as SoundClass] ?? board.camSnap.top}`
                     : ` · ${board.camSnap.reason}`}
@@ -355,19 +370,17 @@ export function DevicePanel({
                   disabled={snapping}
                   className="mt-2.5 w-full rounded-xl border border-line bg-raised/60 px-3 py-2 text-[12px] font-medium text-ink transition-all duration-300 ease-apple hover:bg-raised active:scale-[0.98] disabled:opacity-60"
                 >
-                  {snapping ? t("📸 Захват кадра с OV7670...") : t("📸 Сделать тестовый снимок с OV7670")}
+                  {snapping ? t("Захват кадра с OV7670...") : t("Сделать тестовый снимок с OV7670")}
                 </button>
               )}
               {boardNeedsId && (
                 <div className="mt-3">
-                  <p className="text-[12px] leading-relaxed text-faint">
-                    {t("Плата привязана к этому устройству только на этом ноутбуке. Запишите ID в плату — и она будет находить его везде.")}
-                  </p>
                   <button
                     type="button"
                     onClick={() => void writeId()}
                     disabled={writing === "busy" || writing === "done"}
-                    className="mt-2.5 w-full rounded-xl bg-accent px-3 py-2.5 text-[13px] font-medium text-white transition-all duration-300 ease-apple hover:bg-accent-dim active:scale-[0.98] disabled:opacity-60"
+                    title={t("Плата привязана к этому устройству только на этом ноутбуке. Запишите ID в плату — и она будет находить его везде.")}
+                    className="w-full rounded-xl bg-accent px-3 py-2.5 text-[13px] font-medium text-white transition-all duration-300 ease-apple hover:bg-accent-dim active:scale-[0.98] disabled:opacity-60"
                   >
                     {writing === "busy"
                        ? t("Записываю…")
@@ -382,13 +395,17 @@ export function DevicePanel({
             </div>
           )}
 
-          {/* Where the board says it is. The device follows by default when the
-              board created it; a hand-placed device asks first. */}
-          {board?.gps && (
+          {/* Where the board says it is. Technical, so service mode only. */}
+          {debug && board?.gps && (
             <div className="mt-4 rounded-2xl bg-subtle p-4">
               <div className="flex items-center justify-between gap-3">
                 <p className="stat-label">{t("GPS платы")}</p>
                 <span
+                  title={
+                    board.gps.seen && !board.gps.fix
+                      ? t("Первый захват под открытым небом — от одной до пяти минут. В помещении GPS не работает.")
+                      : undefined
+                  }
                   className={`text-[11px] font-medium ${
                     board.gps.fix
                       ? "text-accent"
@@ -424,7 +441,7 @@ export function DevicePanel({
                   </p>
                   {board.gps.cached && !board.gps.fix && (
                     <p className="mt-1 text-[11px] text-muted">
-                      📍 {t("Сохранённая позиция из памяти NVS (модуль ищет спутники...)")}
+                      {t("Сохранённая позиция из памяти NVS (модуль ищет спутники...)")}
                     </p>
                   )}
                   {board.gps.fix && !shouldFollowGps(board.gps) && (
@@ -434,11 +451,11 @@ export function DevicePanel({
                   )}
                 </div>
               ) : (
-                <p className="mt-1.5 text-[12px] leading-relaxed text-faint">
-                  {board.gps.seen
-                    ? t("Первый захват под открытым небом — от одной до пяти минут. В помещении GPS не работает.")
-                    : t("Ни одного байта от модуля. Проверьте TX модуля → GPIO18 и питание.")}
-                </p>
+                !board.gps.seen && (
+                  <p className="mt-1.5 text-[12px] leading-relaxed text-faint">
+                    {t("Ни одного байта от модуля. Проверьте TX модуля → GPIO18 и питание.")}
+                  </p>
+                )
               )}
 
               {!board.gps.fix && gpsAge !== null && (
@@ -448,25 +465,6 @@ export function DevicePanel({
                     : t("последний фикс {n} мин назад", { n: Math.round(gpsAge / 60) })}
                 </p>
               )}
-
-              <label className="mt-3 flex cursor-pointer items-center justify-between gap-3">
-                <span className="text-[13px] text-muted">{t("Координаты с GPS")}</span>
-                <button
-                  type="button"
-                  role="switch"
-                  aria-checked={shown.followGps}
-                  onClick={() => onFollowGps(shown, !shown.followGps)}
-                  className={`relative h-[26px] w-[44px] shrink-0 rounded-full transition-colors duration-300 ease-apple ${
-                    shown.followGps ? "bg-accent" : "bg-raised"
-                  }`}
-                >
-                  <span
-                    className={`absolute top-[3px] h-5 w-5 rounded-full bg-white shadow-card transition-transform duration-300 ease-apple ${
-                      shown.followGps ? "translate-x-[21px]" : "translate-x-[3px]"
-                    }`}
-                  />
-                </button>
-              </label>
 
               {/* With follow on, a live fix moves the marker by itself; a cached
                   position may not (see MonitorView onFix), so offer it by hand. */}
@@ -485,12 +483,12 @@ export function DevicePanel({
           )}
 
           {/* Live audio diagram / oscilloscope */}
-          {shown.live && (
+          {debug && shown.live && !camera && (
             <div className="mt-4">
               <AudioVisualizer
                 live={shown.live}
                 classification={shown.classification}
-                title={t("Звуковой поток · {name}", { name: shown.name })}
+                title={t("Звуковой поток · {name}", { name })}
                 height={110}
                 showControls={true}
                 defaultMode="spectrogram"
@@ -501,7 +499,7 @@ export function DevicePanel({
 
           {/* What the classifier keyed on. The point of the demo is that the
               verdict can be justified, not just displayed. */}
-          {shown.live && shown.live.reasons.length > 0 && (
+          {debug && shown.live && shown.live.reasons.length > 0 && (
             <div className="mt-4 rounded-2xl bg-subtle p-4">
               <p className="stat-label mb-2">{t("Почему такой вывод")}</p>
               <ul className="space-y-1">
@@ -513,15 +511,17 @@ export function DevicePanel({
                 ))}
               </ul>
               <p className="mt-2.5 text-[11px] text-faint">
-                {t("Источник: {source} · уровень {level} дБ", {
-                  source: SOURCE_LABELS[shown.live.source],
-                  level: shown.live.rms.toFixed(0),
-                })}
+                {camera
+                  ? t("Источник: {source}", { source: SOURCE_LABELS[shown.live.source] })
+                  : t("Источник: {source} · уровень {level} дБ", {
+                      source: SOURCE_LABELS[shown.live.source],
+                      level: shown.live.rms.toFixed(0),
+                    })}
               </p>
             </div>
           )}
 
-          {shown.classification && (
+          {debug && shown.classification && !camera && (
             <ClassificationSection
               classification={shown.classification}
               stale={offline}
@@ -529,58 +529,35 @@ export function DevicePanel({
             />
           )}
 
-          {events.length > 0 && (
-            <div className="mt-6">
-              <h3 className="stat-label mb-3">{t("Журнал тревог")}</h3>
-              <ul className="divide-y divide-edge rounded-2xl bg-subtle px-4">
-                {events.slice(0, 8).map((event) => (
-                  <li key={event.id} className="flex items-baseline justify-between gap-3 py-2.5">
-                    <span className="min-w-0">
-                      <span className="text-[13px] font-medium">{SOUND_CLASS_LABELS[event.sound]}</span>
-                      <span className="ml-2 text-[12px] tabular-nums text-muted">{event.value}%</span>
-                      <span className="mt-0.5 block truncate text-[11px] text-faint">
-                        {event.reasons.join(", ") || SOURCE_LABELS[event.source]}
-                      </span>
-                    </span>
-                    <span className="shrink-0 text-[12px] tabular-nums text-faint" title={formatClock(event.at)}>
-                      {formatRelativeTime(new Date(event.at), now)}
-                    </span>
-                  </li>
-                ))}
-              </ul>
-            </div>
-          )}
-
-          <div className="mt-6 grid grid-cols-2 gap-3">
-            <BatteryStat level={shown.battery} />
-            <InfoTile label={t("Последний сигнал")} value={formatRelativeTime(shown.lastSignal, now)} />
-          </div>
-
-          <div className="mt-3">
+          <div className="mt-6">
             <InfoTile
               label={t("Координаты")}
               value={`${shown.lat.toFixed(4)}, ${shown.lng.toFixed(4)}`}
             />
           </div>
 
-          <div className="mt-6 flex gap-2">
-            <ActionButton onClick={() => onEdit(shown)}>{t("Изменить")}</ActionButton>
-            <ActionButton onClick={() => onMove(shown)}>{t("Переставить")}</ActionButton>
-          </div>
-          <div className="mt-2 flex gap-2">
-            {confirmDelete ? (
-              <>
-                <ActionButton onClick={() => setConfirmDelete(false)}>{t("Оставить")}</ActionButton>
-                <ActionButton tone="danger" onClick={() => onDelete(shown)}>
-                  {t("Удалить навсегда")}
-                </ActionButton>
-              </>
-            ) : (
-              <ActionButton tone="danger" onClick={() => setConfirmDelete(true)}>
-                {t("Удалить устройство")}
-              </ActionButton>
-            )}
-          </div>
+          {debug && (
+            <>
+              <div className="mt-6 flex gap-2">
+                <ActionButton onClick={() => onEdit(shown)}>{t("Изменить")}</ActionButton>
+                <ActionButton onClick={() => onMove(shown)}>{t("Переставить")}</ActionButton>
+              </div>
+              <div className="mt-2 flex gap-2">
+                {confirmDelete ? (
+                  <>
+                    <ActionButton onClick={() => setConfirmDelete(false)}>{t("Оставить")}</ActionButton>
+                    <ActionButton tone="danger" onClick={() => onDelete(shown)}>
+                      {t("Удалить навсегда")}
+                    </ActionButton>
+                  </>
+                ) : (
+                  <ActionButton tone="danger" onClick={() => setConfirmDelete(true)}>
+                    {t("Удалить устройство")}
+                  </ActionButton>
+                )}
+              </div>
+            </>
+          )}
         </div>
       </aside>
     </>

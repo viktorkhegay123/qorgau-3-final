@@ -3,7 +3,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import {
-  DEFAULT_DEVICES,
   DEVICES_STORAGE_KEY,
   loadDevices,
   nextDeviceId,
@@ -11,6 +10,7 @@ import {
   saveDevices,
 } from "@/lib/devices/store";
 import type { DeviceRecord } from "@/lib/types";
+import { clearPhotos } from "@/lib/vision/photos";
 
 export type DeviceInput = Omit<DeviceRecord, "createdAt" | "origin" | "followGps"> & {
   origin?: DeviceRecord["origin"];
@@ -34,8 +34,6 @@ export interface DeviceStore {
   suggestId: () => string;
   /** Synchronously checks if a device ID exists in the authoritative store. */
   has: (id: string) => boolean;
-  /** Synchronously retrieves a device record by ID. */
-  get: (id: string) => DeviceRecord | undefined;
 }
 
 /**
@@ -84,11 +82,6 @@ export function useDeviceStore(): DeviceStore {
   const has = useCallback((id: string): boolean => {
     const norm = normaliseId(id);
     return latest.current.some((device) => device.id === norm);
-  }, []);
-
-  const get = useCallback((id: string): DeviceRecord | undefined => {
-    const norm = normaliseId(id);
-    return latest.current.find((device) => device.id === norm);
   }, []);
 
   const add = useCallback<DeviceStore["add"]>(
@@ -145,14 +138,16 @@ export function useDeviceStore(): DeviceStore {
         window.localStorage.removeItem("qorgau.readings.v1");
         window.localStorage.removeItem("qorgau.events.v1");
         window.localStorage.removeItem("qorgau.bindings.v1");
+        window.localStorage.removeItem("qorgau.camera.v1");
       } catch {}
     }
+    void clearPhotos();
   }, [commit]);
 
   const suggestId = useCallback(() => nextDeviceId(latest.current), []);
 
   return useMemo(
-    () => ({ records, hydrated, add, update, remove, clearAll, suggestId, has, get }),
-    [records, hydrated, add, update, remove, clearAll, suggestId, has, get],
+    () => ({ records, hydrated, add, update, remove, clearAll, suggestId, has }),
+    [records, hydrated, add, update, remove, clearAll, suggestId, has],
   );
 }

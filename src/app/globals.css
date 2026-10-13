@@ -100,11 +100,6 @@
     -webkit-backdrop-filter: blur(24px) saturate(150%);
   }
 
-  /* Separation without a hard 1px line: a barely-there top highlight */
-  .edge {
-    border-color: var(--edge);
-  }
-
   /* Small uppercase caption under a big number, Health-app style */
   .stat-label {
     @apply text-[10px] font-semibold uppercase tracking-[0.08em] text-faint;

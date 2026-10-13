@@ -1,13 +1,16 @@
 "use client";
 
-import { BatteryIcon, StatusPill } from "@/components/BatteryIcon";
+import { StatusPill } from "@/components/StatusPill";
+import { useDebugMode } from "@/context/DebugModeContext";
 import { useLang } from "@/context/LanguageContext";
+import { displayDeviceName, nameShowsId } from "@/lib/devices/store";
 import { formatRelativeTime } from "@/lib/time";
 import type { Board } from "@/hooks/useBoards";
 import {
   SAFETY_LABELS,
   SOUND_CLASS_LABELS,
   SOUND_SAFETY,
+  VISION_CLASS_LABELS,
   topSoundClass,
   type Device,
   type DeviceFilter,
@@ -28,8 +31,8 @@ interface DeviceListProps {
   loading: boolean;
 }
 
-const EMPTY_FILTER: Record<DeviceFilter, string> = {
-  all: "Здесь пусто.",
+// "all" never gets here: with nothing in the list at all, the empty roster shows instead.
+const EMPTY_FILTER: Record<Exclude<DeviceFilter, "all">, string> = {
   alert: "Тревог нет.",
   online: "Сейчас никто не в сети. Подключите плату или включите микрофон.",
   offline: "Все устройства в сети.",
@@ -48,6 +51,7 @@ export function DeviceList({
   loading,
 }: DeviceListProps) {
   const { t } = useLang();
+  const { debug } = useDebugMode();
 
   if (loading) {
     return (
@@ -84,14 +88,14 @@ export function DeviceList({
   if (devices.length === 0) {
     return (
       <p className="px-1 py-10 text-center text-[14px] leading-relaxed text-muted">
-        {t(EMPTY_FILTER[filter])}
+        {filter !== "all" && t(EMPTY_FILTER[filter])}
       </p>
     );
   }
 
   return (
     <div className="space-y-3">
-      {onClearAll && total > 0 && (
+      {debug && onClearAll && total > 0 && (
         <div className="flex justify-end pb-1">
           <button
             type="button"
@@ -108,6 +112,27 @@ export function DeviceList({
         const top = topSoundClass(device.classification);
         const alert = device.status === "alert";
         const gps = boards.find((board) => board.deviceId === device.id && board.state === "listening")?.gps;
+        const name = displayDeviceName(device, t);
+        const camera = (device.live?.source ?? device.lastSource) === "camera";
+        // A device nobody is listening to shows no stale verdict here — only its
+        // ID, and only when the name does not already carry it.
+        const footer = alert
+          ? formatRelativeTime(device.lastSignal, now)
+          : device.status === "online"
+            ? gps
+              ? gps.fix
+                ? t("GPS · {n} спут.", { n: gps.sats })
+                : gps.cached
+                  ? t("GPS из памяти NVS · поиск")
+                  : gps.seen
+                    ? t("GPS ищет спутники")
+                    : t("GPS молчит")
+              : camera
+                ? t("смотрит сейчас")
+                : t("слушает сейчас")
+            : nameShowsId(name, device.id)
+              ? null
+              : device.id;
 
         return (
           <li key={device.id}>
@@ -120,53 +145,31 @@ export function DeviceList({
               } ${device.status === "offline" ? "opacity-80" : ""}`}
             >
               <div className="flex items-start justify-between gap-3">
-                <span className="min-w-0 truncate text-[15px] font-medium">{device.name}</span>
+                <span className="min-w-0 truncate text-[15px] font-medium">{name}</span>
                 <StatusPill status={device.status} compact />
               </div>
 
               <p className="mt-1.5 truncate text-[13px] text-muted">
-                {alert && device.soundType
-                  ? device.soundType
-                  : top && device.status === "online"
-                    ? `${SOUND_CLASS_LABELS[top.name]} ${Math.round(top.value)}% · ${SAFETY_LABELS[SOUND_SAFETY[top.name]]}`
-                    : formatRelativeTime(device.lastSignal, now)}
+                {alert && device.vision
+                  ? VISION_CLASS_LABELS[device.vision]
+                  : alert && device.soundType
+                    ? device.soundType
+                    : camera && device.status === "online"
+                      ? t("В кадре никого")
+                      : top && device.status === "online"
+                        ? `${SOUND_CLASS_LABELS[top.name]} ${Math.round(top.value)}% · ${SAFETY_LABELS[SOUND_SAFETY[top.name]]}`
+                        : formatRelativeTime(device.lastSignal, now)}
               </p>
 
-              <div className="mt-3 flex items-center justify-between gap-3">
-                <span className="truncate font-mono text-[11px] uppercase tracking-[0.06em] text-faint">
-                  {alert
-                    ? formatRelativeTime(device.lastSignal, now)
-                    : device.status === "online"
-                      ? gps
-                        ? gps.fix
-                          ? t("GPS · {n} спут.", { n: gps.sats })
-                          : gps.cached
-                            ? t("GPS из памяти NVS · поиск")
-                            : gps.seen
-                              ? t("GPS ищет спутники")
-                              : t("GPS молчит")
-                        : t("слушает сейчас")
-                      : top
-                        ? `${device.id} · ${SOUND_CLASS_LABELS[top.name]} ${Math.round(top.value)}%`
-                        : device.id}
-                </span>
-                <BatteryIcon level={device.battery} />
-              </div>
+              {footer && (
+                <div className="mt-3 flex items-center justify-between gap-3">
+                  <span className="truncate text-[11px] text-faint">{footer}</span>
+                </div>
+              )}
             </button>
           </li>
         );
       })}
-      {onClearAll && total > 0 && (
-        <li className="pt-2 text-center">
-          <button
-            type="button"
-            onClick={onClearAll}
-            className="text-[12px] text-faint transition-colors duration-200 hover:text-alarm underline underline-offset-4"
-          >
-            {t("Очистить список устройств")}
-          </button>
-        </li>
-      )}
     </ul>
     </div>
   );

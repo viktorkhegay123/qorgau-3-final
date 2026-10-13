@@ -1,6 +1,6 @@
 /**
- * English text for the classifier's "why" reasons, sensitivity modes,
- * camera / Telegram messages and board errors.
+ * English text for the classifier's "why" reasons, sensitivity modes and
+ * board errors.
  */
 export const AUDIO: Record<string, string> = {
   // Classifier reasons (src/lib/audio/classify.ts)
@@ -74,13 +74,10 @@ export const AUDIO: Record<string, string> = {
   "Гц": "Hz",
 
   // Sensitivity modes (src/lib/live/readings.ts)
-  "Помещение (фильтр шума)": "Indoors (noise filter)",
   "Помещение": "Indoors",
   "Фильтрует дыхание, шепот и шум кулера ноутбука": "Filters out breathing, whispers and laptop fan noise",
-  "Баланс (стандартный)": "Balanced (standard)",
   "Баланс": "Balanced",
   "Оптимально для тестов с динамиков и обычных звуков": "Best for tests from speakers and everyday sounds",
-  "Лес / Поле (высокая)": "Forest / Field (high)",
   "Лес / Поле": "Forest / Field",
   "Максимальная чувствительность для дальних звуков": "Maximum sensitivity for distant sounds",
 
@@ -95,13 +92,6 @@ export const AUDIO: Record<string, string> = {
   "водопад (громкий ровный шум)": "waterfall (loud steady noise)",
   "птица (тональный свист)": "bird (tonal whistle)",
 
-  // AI classifier and camera reasons
-  "Нейросеть AST: обнаружен паттерн «{label}» ({pct}%)": "AST network: detected pattern “{label}” ({pct}%)",
-  "Класс AudioSet: {name}": "AudioSet class: {name}",
-  "Вторичный признак: «{label}» ({pct}%)": "Secondary cue: “{label}” ({pct}%)",
-  "камера зафиксировала силуэт человека в охраняемой зоне": "the camera spotted a human figure in the protected area",
-  "детекция нейросетью COCO-SSD": "detected by the COCO-SSD network",
-
   // Board / port errors
   "Этот браузер не поддерживает Web Serial. Нужен Chrome или Edge.": "This browser does not support Web Serial. Chrome or Edge is required.",
   "Порт закрыт": "The port is closed",
@@ -114,51 +104,7 @@ export const AUDIO: Record<string, string> = {
     "The board restarted (after a firmware upload) or the cable was reconnected. Press “Retry”.",
   "Порт не выбран.": "No port selected.",
 
-  // Camera panel and Telegram
-  "Отправка фото в Telegram…": "Sending the photo to Telegram…",
-  "Фото доставлено в Telegram ({time})": "Photo delivered to Telegram ({time})",
-  "Ошибка отправки фото": "Failed to send the photo",
-  "Формирование и отправка тестового снимка…": "Preparing and sending a test shot…",
-  "Не удалось захватить кадр с камеры": "Could not capture a frame from the camera",
-  "Ручной снимок с камеры наблюдения": "Manual shot from the surveillance camera",
-  "Время: {date} в {time}": "Time: {date} at {time}",
-  "Система Qorgau": "Qorgau system",
-  "Снимок успешно отправлен в Telegram ({time})": "Shot sent to Telegram ({time})",
-  "Ошибка отправки в Telegram": "Failed to send to Telegram",
-  "Браузер не дал доступ к камере. Разрешите его в адресной строке и нажмите ещё раз.":
-    "The browser did not give access to the camera. Allow it in the address bar and press again.",
-  "Модель не скачалась — камере нужен интернет при первом включении.":
-    "The model did not download — the camera needs internet on first use.",
-  "Настройки Telegram сохранены": "Telegram settings saved",
+  // Names
   "Камера наблюдения": "Surveillance camera",
-  "🚨 человек в кадре": "🚨 person in frame",
-  "никого": "nobody",
-  "человек": "person",
-  "Включаю камеру и качаю модель…": "Turning the camera on and downloading the model…",
-  "Камера отслеживает появление человека. При детекции фотоснимок с рамкой мгновенно отправляется в Telegram-хранилище.":
-    "The camera watches for a person to appear. On detection, a photo with a frame is sent to the Telegram storage instantly.",
-  "Выключить камеру": "Turn off camera",
-  "Загружаю…": "Loading…",
-  "Включить камеру": "Turn on camera",
-  "Telegram-хранилище": "Telegram storage",
-  "Отправляю в Telegram…": "Sending to Telegram…",
-  "Отправить текущий снимок в бот": "Send the current shot to the bot",
-  "Чат ID": "Chat ID",
-  "не задан": "not set",
-  "Скрыть настройки": "Hide settings",
-  "Настроить": "Configure",
-  "Chat ID (или ID канала):": "Chat ID (or channel ID):",
-  "Сохранить параметры": "Save settings",
   "Человек": "Person",
-  "Отправка в Telegram отключена в настройках": "Sending to Telegram is turned off in the settings",
-  "Не указан токен бота или Chat ID": "Bot token or Chat ID is not set",
-  "Неизвестная ошибка Telegram API": "Unknown Telegram API error",
-  "Пост наблюдения (камера)": "Observation post (camera)",
-  "Не удалось получить кадр с камеры": "Could not get a frame from the camera",
-  "ВНИМАНИЕ: В КАДРЕ ОБНАРУЖЕН ЧЕЛОВЕК!": "ATTENTION: A PERSON WAS DETECTED IN THE FRAME!",
-  "Источник:": "Source:",
-  "Уверенность:": "Confidence:",
-  "Время:": "Time:",
-  "{date} в {time}": "{date} at {time}",
-  "Система мониторинга Qorgau": "Qorgau monitoring system",
 };

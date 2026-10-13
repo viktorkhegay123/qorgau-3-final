@@ -228,12 +228,6 @@ assert.equal(afterMicPurge?.length, 1);
 assert.equal(afterMicPurge[0].id, "QRG-001");
 console.log("  ✓ MIC-001 and fake microphone devices purged cleanly, real device preserved");
 
-// --- TEST 11: Initial Devices List is Strictly Empty ---
-console.log("\nTest 11: Initial Devices List is Strictly Empty");
-const { DEFAULT_DEVICES } = storeModule;
-assert.equal(DEFAULT_DEVICES.length, 0);
-console.log("  ✓ DEFAULT_DEVICES has 0 static / fake devices");
-
 // --- TEST 12: Preserving 6+ Legitimate Devices Across Reloads ---
 console.log("\nTest 12: Preserving 6+ Legitimate Devices Across Reloads");
 mockStorage.clear();
@@ -338,6 +332,33 @@ const keptLaptop = loadDevices();
 assert.equal(keptLaptop?.length, 2, "both user devices survive a reload");
 assert.deepEqual(keptLaptop.map((d) => d.name), ["Микрофон ноутбука", "Ноутбук"]);
 console.log("  ✓ it used to be deleted on every load, which left the microphone button disabled");
+
+// --- TEST 19: History of a real QRG-002 survives a reload ---
+console.log("\nTest 19: The microphone device QRG-002 keeps its summary and alerts across a reload");
+mockStorage.clear();
+saveDevices([
+  { id: "QRG-001", name: "Камера ноутбука", lat: 43.25, lng: 76.85, createdAt: Date.now(), origin: "manual", followGps: false },
+  { id: "QRG-002", name: "Тестовый микрофон", lat: 43.26, lng: 76.86, createdAt: Date.now(), origin: "manual", followGps: false },
+]);
+const classification = { nature: 0, animal: 0, voice: 90, dog: 0, vehicle: 0, chainsaw: 0, gunshot: 0, other: 10 };
+saveSummaries({
+  "QRG-002": { at: 1000, classification, top: "voice", topValue: 90, source: "mic", battery: null },
+  "QRG-003": { at: 1000, classification, top: "voice", topValue: 90, source: "esp32", battery: null },
+});
+saveEvents([
+  { id: "e1", deviceId: "QRG-002", at: 1000, sound: "voice", value: 90, source: "mic", reasons: [] },
+  { id: "e2", deviceId: "QRG-003", at: 1000, sound: "voice", value: 90, source: "esp32", reasons: [] },
+]);
+const summaries = loadSummaries();
+assert.ok(summaries["QRG-002"], "the real QRG-002 keeps its last reading");
+assert.equal(summaries["QRG-003"], undefined, "QRG-003 with no device is still purged as an old fake");
+const events = loadEvents();
+assert.deepEqual(events.map((e) => e.id), ["e1"], "the real QRG-002 keeps its alerts");
+assert.equal(JSON.parse(mockStorage.getItem("qorgau.events.v1")).length, 1, "the purge rewrote storage without QRG-003 only");
+const { nextCameraDeviceId } = storeModule;
+assert.equal(nextCameraDeviceId([]), "QRG-007", "the camera never takes QRG-001..006");
+assert.equal(nextCameraDeviceId([{ id: "QRG-010" }]), "QRG-011");
+console.log("  ✓ a real QRG-002 keeps its history; the camera's device starts at QRG-007");
 
 console.log("\nALL TESTS PASSED SUCCESSFULLY! ✓");
 

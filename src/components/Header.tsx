@@ -1,6 +1,8 @@
 "use client";
 
 import Link from "next/link";
+import { CloudControls } from "@/components/CloudControls";
+import { useDebugMode } from "@/context/DebugModeContext";
 import { useLang } from "@/context/LanguageContext";
 import { useTheme } from "@/context/ThemeContext";
 
@@ -16,24 +18,12 @@ interface HeaderProps {
   connection?: ConnectionState;
   /** Shown after the label, e.g. "2 платы". */
   detail?: string;
-  incidentCount?: number;
-  onOpenIncidents?: () => void;
-  isSirenMuted?: boolean;
-  onToggleSiren?: () => void;
-  isSirenAlerting?: boolean;
 }
 
-export function Header({
-  connection,
-  detail,
-  incidentCount,
-  onOpenIncidents,
-  isSirenMuted,
-  onToggleSiren,
-  isSirenAlerting,
-}: HeaderProps) {
+export function Header({ connection, detail }: HeaderProps) {
   const { theme, toggleTheme } = useTheme();
   const { lang, setLang, t } = useLang();
+  const { debug, setDebug } = useDebugMode();
   const state = connection ? CONNECTION[connection] : null;
 
   return (
@@ -43,24 +33,13 @@ export function Header({
           href="/"
           className="flex items-center gap-2.5 transition-opacity duration-300 ease-apple hover:opacity-70"
         >
-          <svg width="18" height="20" viewBox="0 0 18 20" aria-hidden="true" className="shrink-0">
-            <path
-              d="M9 1 1.5 4v6.2c0 4.3 3 8 7.5 8.8 4.5-.8 7.5-4.5 7.5-8.8V4L9 1Z"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="1.4"
-              strokeLinejoin="round"
-              className="text-ink"
-            />
-            <circle cx="9" cy="9.6" r="1.7" className="fill-accent" />
-          </svg>
           {/* Two-tone wordmark */}
           <span className="text-[17px] font-semibold tracking-tight text-ink">
             Qor<span className="text-accent">gau</span>
           </span>
         </Link>
 
-        <div className="flex items-center gap-3 text-[13px] text-muted sm:gap-5">
+        <div className="flex items-center gap-1.5 text-[13px] text-muted sm:gap-5">
           <div
             role="group"
             aria-label={t("Язык")}
@@ -83,22 +62,17 @@ export function Header({
           </div>
 
           {state ? (
-            <>
-              <Link
-                href="/about"
-                className="transition-colors duration-300 ease-apple hover:text-ink"
-              >
-                {t("О проекте")}
-              </Link>
-              <span
-                className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[12px] font-medium transition-colors duration-300 ease-apple ${state.pill}`}
-              >
-                <span className={`h-1.5 w-1.5 rounded-full ${state.dot}`} />
-                <span className="hidden sm:inline">{t(state.label)}</span>
-                <span className="sm:hidden">{connection === "live" ? t("В эфире") : t("Офлайн")}</span>
-                {detail && <span className="hidden sm:inline">· {detail}</span>}
+            <span
+              className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[12px] font-medium transition-colors duration-300 ease-apple ${state.pill}`}
+            >
+              <span className={`h-1.5 w-1.5 rounded-full ${state.dot}`} />
+              <span className="hidden sm:inline">{t(state.label)}</span>
+              {/* Service mode on a phone: no room for the word, the dot (and its colour) stays. */}
+              <span className={debug ? "hidden" : "sm:hidden"}>
+                {connection === "live" ? t("В эфире") : t("Офлайн")}
               </span>
-            </>
+              {detail && <span className="hidden sm:inline">· {detail}</span>}
+            </span>
           ) : (
             <Link
               href="/"
@@ -106,6 +80,38 @@ export function Header({
             >
               {t("Карта")}
             </Link>
+          )}
+
+          {/* The cloud of snapshots: sign in, the gallery, sign out. Nothing without its settings. */}
+          <CloudControls />
+
+          {/* Only while service mode is on: a reminder that it is on, and the way out.
+              The way in is a quiet link at the bottom of the device list. */}
+          {debug && (
+            <button
+              type="button"
+              onClick={() => setDebug(false)}
+              aria-label={t("Выйти из сервисного режима")}
+              className="rounded-full bg-accent-soft px-2.5 py-1 text-[12px] font-medium text-accent transition-all duration-300 ease-apple hover:opacity-80"
+            >
+              {/* On a phone the header has no room for the words: a wrench says it. */}
+              <svg
+                width="12"
+                height="12"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                aria-hidden="true"
+                className="mr-1 inline align-[-1px] sm:hidden"
+              >
+                <path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z" />
+              </svg>
+              <span className="hidden sm:inline">{t("Сервисный режим")} · </span>
+              <span className="underline underline-offset-2">{t("Выйти")}</span>
+            </button>
           )}
 
           {/* Theme switcher (dark / light) */}

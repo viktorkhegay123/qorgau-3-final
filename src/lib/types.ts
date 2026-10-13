@@ -55,34 +55,6 @@ export const SOUND_CLASS_LABELS: Record<SoundClass, string> = {
 /** The laptop microphone tells these apart (birds raise no alarm); the rest is noise. */
 export const MIC_CLASSES: readonly SoundClass[] = ["gunshot", "chainsaw", "vehicle", "voice", "dog", "animal", "other"];
 
-/** A word more about each class, for tooltips and the about page. */
-export const SOUND_CLASS_HINTS: Record<SoundClass, string> = {
-  get nature() {
-    return tr("листва, ветер, вода, дождь");
-  },
-  get animal() {
-    return tr("птичье пение, крики зверей");
-  },
-  get voice() {
-    return tr("голос, речь, смех, кашель");
-  },
-  get dog() {
-    return tr("лай — рядом человек");
-  },
-  get vehicle() {
-    return tr("двигатель машины, мотоцикла");
-  },
-  get chainsaw() {
-    return tr("бензопила, незаконная рубка");
-  },
-  get gunshot() {
-    return tr("выстрел, браконьеры");
-  },
-  get other() {
-    return tr("фон, тишина, всё остальное");
-  },
-};
-
 /**
  * What the user actually cares about: is it trouble? The classes are
  * concrete so the user knows what is happening; this rolls them up for the
@@ -132,6 +104,41 @@ export const SOURCE_LABELS: Record<ReadingSource, string> = {
   },
 };
 
+/**
+ * What the laptop camera tells apart. Kept apart from `SoundClass`: those
+ * codes travel in LoRa packets and must match the firmware.
+ */
+export const VISION_CLASSES = ["person", "vehicle", "weapon"] as const;
+
+export type VisionClass = (typeof VISION_CLASSES)[number];
+
+export const VISION_CLASS_LABELS: Record<VisionClass, string> = {
+  get person() {
+    return tr("Человек");
+  },
+  get vehicle() {
+    return tr("Транспорт");
+  },
+  get weapon() {
+    return tr("Оружие");
+  },
+};
+
+/**
+ * The sound class a camera verdict stands in for wherever the type demands
+ * one (classification, events). Only ever a slot: a weapon is shown as
+ * «Оружие», never as «Выстрел».
+ */
+export const VISION_SOUND_CLASS: Record<VisionClass, SoundClass> = {
+  person: "voice",
+  vehicle: "vehicle",
+  weapon: "gunshot",
+};
+
+export function isVisionClass(value: unknown): value is VisionClass {
+  return typeof value === "string" && (VISION_CLASSES as readonly string[]).includes(value);
+}
+
 /** What a device is hearing right now, when something is listening. */
 export interface LiveInfo {
   /** ms since epoch. */
@@ -173,14 +180,14 @@ export interface Device extends DeviceRecord {
   lastSignal: Date | null;
   /** Label for the latched alert in the language of the moment, or null. */
   soundType: string | null;
-  /** Percentage, 0–100, or null when the device has never reported one. */
-  battery: number | null;
   /** Null until the device has reported at least once. */
   classification: Classification | null;
   /** Present only while a sensor is feeding this device. */
   live?: LiveInfo | null;
   /** Where the last reading came from, even after the sensor stopped. */
   lastSource: ReadingSource | null;
+  /** What the camera sees while its alert is latched; absent for sound. */
+  vision?: VisionClass | null;
 }
 
 export type DeviceFilter = "all" | "alert" | "online" | "offline";
@@ -200,6 +207,10 @@ export interface SoundEvent {
   lng?: number;
   deviceName?: string;
   photoUrl?: string;
+  /** Camera alerts: what was seen. `sound` then only fills the slot. */
+  vision?: VisionClass;
+  /** Camera alerts: the snapshot's key in IndexedDB (src/lib/vision/photos.ts). */
+  photoId?: string;
 }
 
 /** The class the model is most confident about, or null without a breakdown. */

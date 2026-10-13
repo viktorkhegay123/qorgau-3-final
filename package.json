@@ -19,10 +19,11 @@
     "agc-sim": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/sim-autogain.mjs",
     "latency": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/sim-latency.mjs",
     "fw-check": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/compare-firmware.mjs",
-    "test": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/test-devices-purge.mjs && node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/test-audio-visualizer.mjs && node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/test-lora-packet.mjs && node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/test-gps.mjs && node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/test-recording.mjs && node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/test-autogain.mjs && node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/test-ai-three.mjs && node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/test-resample.mjs && node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/test-head.mjs && node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/test-yamnet.mjs && node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/sim-latency.mjs --check && npm run i18n-check"
+    "test": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/test-devices-purge.mjs && node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/test-audio-visualizer.mjs && node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/test-lora-packet.mjs && node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/test-gps.mjs && node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/test-recording.mjs && node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/test-autogain.mjs && node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/test-ai-three.mjs && node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/test-resample.mjs && node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/test-head.mjs && node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/test-yamnet.mjs && node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/sim-latency.mjs --check && node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/test-vision.mjs && node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/test-cloud.mjs && npm run i18n-check"
   },
   "dependencies": {
     "@huggingface/transformers": "^4.3.0",
+    "@supabase/supabase-js": "^2.109.0",
     "maplibre-gl": "^6.9.0",
     "next": "^15.5.0",
     "react": "^19.1.0",

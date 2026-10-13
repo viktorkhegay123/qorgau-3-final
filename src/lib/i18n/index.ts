@@ -19,7 +19,7 @@ export const LANGS: readonly Lang[] = ["en", "ru"];
 /** What every visitor sees until they pick otherwise. */
 export const DEFAULT_LANG: Lang = "en";
 
-/** Same key the About page already used for its own language switch. */
+/** Where the chosen language is remembered, in localStorage. */
 export const LANG_STORAGE_KEY = "qorgau.lang.v1";
 
 export type Params = Record<string, string | number>;

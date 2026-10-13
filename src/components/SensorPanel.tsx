@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 
 import type { Board, BoardsResult } from "@/hooks/useBoards";
 import { AudioVisualizer } from "@/components/AudioVisualizer";
+import { useDebugMode } from "@/context/DebugModeContext";
 import { useLang } from "@/context/LanguageContext";
 import { tr } from "@/lib/i18n";
 import { AudioDiagramModal } from "@/components/AudioDiagramModal";
@@ -24,6 +25,7 @@ import type { AiVerdict } from "@/lib/audio/aiClassifier";
 import { MIC_MODE_KEY, type MicProcessing } from "@/lib/audio/micdiag";
 import { playSample, startMicrophone, type SourceHandle } from "@/lib/audio/sources";
 import { withBasePath } from "@/lib/basePath";
+import { displayDeviceName } from "@/lib/devices/store";
 import { plural } from "@/lib/time";
 import {
   SAFETY_LABELS,
@@ -148,7 +150,7 @@ function BoardRow({
                     ? t("жду первый кадр…")
                     : quiet
                       ? t("кадры не идут")
-                      : `${t("{n} кадров", { n: board.frames })}${board.battery !== null ? ` · ${board.battery}%` : ""}${gpsNote(board)}`}
+                      : `${board.frames} ${plural(board.frames, "кадр", "кадра", "кадров")}${gpsNote(board)}`}
             </span>
             {/*
               Плата проверяет микрофон при старте и говорит прямым текстом,
@@ -212,24 +214,21 @@ function BoardRow({
       )}
 
       {board.state === "listening" && (
-        <div className="mt-2 space-y-2">
-          <label className="flex items-center gap-2 text-[11px] text-faint">
-            <span className="shrink-0">→</span>
-            <select
-              value={board.deviceId ?? ""}
-              onChange={(event) => onBind(event.target.value)}
-              className={`${selectClass} py-1.5 text-[12px]`}
-            >
-              {board.deviceId === null && <option value="">{t("выберите устройство")}</option>}
-              {devices.map((d) => (
-                <option key={d.id} value={d.id}>
-                  {d.name} · {d.id}
-                </option>
-              ))}
-            </select>
-          </label>
-
-        </div>
+        <label className="mt-2 flex items-center gap-2 text-[11px] text-faint">
+          <span className="shrink-0">{t("Устройство")}</span>
+          <select
+            value={board.deviceId ?? ""}
+            onChange={(event) => onBind(event.target.value)}
+            className={`${selectClass} py-1.5 text-[12px]`}
+          >
+            {board.deviceId === null && <option value="">{t("выберите устройство")}</option>}
+            {devices.map((d) => (
+              <option key={d.id} value={d.id}>
+                {displayDeviceName(d, t)} · {d.id}
+              </option>
+            ))}
+          </select>
+        </label>
       )}
     </li>
   );
@@ -298,6 +297,7 @@ export function SensorPanel({
   const [connecting, setConnecting] = useState(false);
   const [modalOpen, setModalOpen] = useState(false);
   const { t } = useLang();
+  const { debug } = useDebugMode();
 
   useEffect(() => {
     // Start collapsed on small mobile screens so the map and basemap switcher are visible
@@ -443,7 +443,8 @@ export function SensorPanel({
     void fetch(withBasePath("/audio/samples.json"))
       .then((response) => response.json() as Promise<SampleFile[]>)
       .then((data) => {
-        if (!cancelled) setSamples(data);
+        // voice-demo.wav is byte for byte real-voice-01.wav: one button is enough.
+        if (!cancelled) setSamples(data.filter((sample) => sample.file !== "voice-demo.wav"));
       })
       .catch(() => {});
     return () => {
@@ -538,8 +539,10 @@ export function SensorPanel({
     async (sample: SampleFile) => {
       setError(null);
       sampleRef.current?.stop();
+      // Устройство, созданное прямо сейчас, ещё не попало в `devices` этого
+      // замыкания — поэтому его id берём отсюда, а не из старого состояния.
+      let ensuredId: string | undefined;
       if (devices.length === 0) {
-        let ensuredId: string | undefined;
         if (onEnsureDevice) ensuredId = onEnsureDevice() ?? undefined;
         if (!ensuredId && boards.boards.length > 0) {
           ensuredId = boards.boards[0]?.deviceId ?? undefined;
@@ -549,7 +552,7 @@ export function SensorPanel({
           return;
         }
       }
-      const targetId = sensorDeviceId || devices[0]?.id || boards.boards[0]?.deviceId;
+      const targetId = ensuredId || sensorDeviceId || devices[0]?.id || boards.boards[0]?.deviceId;
       if (!targetId) {
         setError(tr("Выберите устройство для воспроизведения аудио."));
         return;
@@ -574,12 +577,13 @@ export function SensorPanel({
         setPlaying((current) => (current === sample.file ? null : current));
       }
     },
-    [sensorDeviceId, devices, publish, handleAudioPcm],
+    [sensorDeviceId, devices, publish, handleAudioPcm, onEnsureDevice, boards.boards],
   );
 
   const live = target?.live ?? null;
   const classification = target?.classification ?? null;
   const top = topSoundClass(classification);
+  const targetName = target ? displayDeviceName(target, t) : null;
   const listeningBoards = boards.boards.filter((b) => b.state === "listening").length;
   const listening = listeningBoards > 0 || micOn || playing !== null;
 
@@ -593,9 +597,8 @@ export function SensorPanel({
           : t("не слушает");
 
   return (
-    // Top-left: the basemap pill owns the top-right, and the map attribution
-    // must stay visible bottom-left — it is the tile licensing condition.
-    <div className="glass scrollbar-none absolute inset-x-4 top-16 z-30 max-h-[calc(100%-5rem)] overflow-y-auto rounded-2xl shadow-lifted md:z-10 md:inset-x-auto md:left-4 md:top-4 md:max-h-[calc(100%-2rem)] md:w-[360px] lg:w-[380px]">
+    // Placed by MonitorView, in a column with the camera panel.
+    <div className="glass scrollbar-none pointer-events-auto min-h-0 shrink overflow-y-auto rounded-2xl shadow-lifted">
       <button
         type="button"
         onClick={() => setOpen((v) => !v)}
@@ -625,13 +628,78 @@ export function SensorPanel({
 
       {open && (
         <div className="border-t border-edge px-4 pb-4 pt-3">
-          {/* ── Boards over USB ─────────────────────────────────────── */}
-          <div className="mb-1.5 flex items-baseline justify-between">
-            <p className="stat-label">{t("Платы по USB")}</p>
-            {boards.supported && boards.boards.length > 0 && (
-              <span className="text-[11px] text-faint">{t("подключаются сами")}</span>
+          {/* ── Verdict and sound graph for the selected device ──────────
+              First, so the graph stays in view on short screens: the panel
+              scrolls, and everything below it is controls. */}
+          <div className="mb-4 rounded-xl bg-subtle p-3">
+            {/* The verdict line appears only with a real verdict; until then the
+                graph itself says what to do, so there is no placeholder here. */}
+            {live && top && (
+            <div className="mb-3 flex items-baseline justify-between gap-3">
+              <span className="min-w-0 truncate text-[17px] font-medium tracking-tightest">
+                {live && top ? SOUND_CLASS_LABELS[top.name] : target ? targetName : "—"}
+                {live && top && (
+                  <span
+                    className={`ml-2 align-middle text-[11px] font-semibold uppercase tracking-[0.06em] ${
+                      SOUND_SAFETY[top.name] === "danger" ? "text-alarm" : "text-accent"
+                    }`}
+                  >
+                    {SAFETY_LABELS[SOUND_SAFETY[top.name]]}
+                  </span>
+                )}
+              </span>
+              <span className="text-[22px] font-semibold tabular-nums">
+                {live && top ? `${top.value}%` : "—"}
+              </span>
+            </div>
+            )}
+
+            {/* Always exactly one line, even with no reasons: a line that comes
+                and goes or wraps differently on every verdict makes the graph
+                below jump. The full text is on hover. */}
+            {live && top && (
+              <p
+                className="-mt-2 mb-3 truncate text-[12px] leading-relaxed text-muted"
+                title={live.reasons.length > 0 ? `${t("Почему")}: ${live.reasons.join(", ")}` : undefined}
+              >
+                {live.reasons.length > 0 ? `${t("Почему")}: ${live.reasons.join(", ")}` : "\u00a0"}
+              </p>
+            )}
+
+            {/* Real-time Oscilloscope & Frequency Spectrum Diagram */}
+            <div>
+              <AudioVisualizer
+                live={live}
+                classification={classification}
+                title={targetName ?? t("Аудио-осциллограф")}
+                height={150}
+                showControls={true}
+                defaultMode="spectrogram"
+                onExpand={() => setModalOpen(true)}
+              />
+            </div>
+
+            {/*
+              Уровень на самом дне шкалы — это не тихая комната, а полное
+              отсутствие звука: у любого живого микрофона есть собственный шум.
+              Значит, источник выбран не тот, выключен или отдаёт нули. Молча
+              показывать «Тишина 99%» в этом случае — врать: плата в такой
+              ситуации пишет в порт, что микрофон молчит, сайт теперь тоже.
+            */}
+            {live && live.rms <= SILENT_INPUT_DB && (
+              <p className="mt-2 rounded-lg bg-alarm-soft px-3 py-2 text-[12px] leading-relaxed text-alarm">
+                {t("Звук не приходит: уровень на нуле. Проверьте, что выбран нужный микрофон и он не выключен в системе, дайте сайту доступ к микрофону и попробуйте ещё раз. С платой — что она шлёт кадры и что Монитор порта закрыт.")}
+              </p>
             )}
           </div>
+
+          {/* ── Boards over USB ─────────────────────────────────────── */}
+          <p
+            className="stat-label mb-1.5"
+            title={boards.supported && boards.boards.length > 0 ? t("подключаются сами") : undefined}
+          >
+            {t("Платы по USB")}
+          </p>
 
           {boards.boards.length > 0 && (
             <ul className="mb-2 space-y-1.5">
@@ -666,16 +734,15 @@ export function SensorPanel({
                 ? t("Подключить ещё плату")
                 : t("Подключить плату ESP32")}
           </button>
-          <p className="mt-1.5 text-[11px] leading-relaxed text-faint">
-            {boards.supported
-              ? t("Выбрать порт нужно один раз. Дальше плата подключается сама, как только её воткнули, и находит своё устройство по ID.")
-              : t("Web Serial есть только в Chrome и Edge.")}
-          </p>
-
+          {!boards.supported && (
+            <p className="mt-1.5 text-[11px] leading-relaxed text-faint">
+              {t("Web Serial есть только в Chrome и Edge.")}
+            </p>
+          )}
 
           {/* ── The laptop's own sound ─────────────────────────────── */}
           <div className="mt-4 border-t border-edge pt-3">
-            <label className="stat-label mb-1.5 block">{t("Микрофон и файлы → устройство")}</label>
+            <label className="stat-label mb-1.5 block">{t("Устройство для микрофона и файлов")}</label>
             <select
               value={sensorDeviceId}
               onChange={(event) => onSensorDeviceChange(event.target.value)}
@@ -691,25 +758,18 @@ export function SensorPanel({
               )}
               {devices.map((device) => (
                 <option key={device.id} value={device.id}>
-                  {device.name}
+                  {displayDeviceName(device, t)}
                 </option>
               ))}
             </select>
 
-            {/* Engine mode toggle: Fast DSP (0% lag, matches ESP32) vs Heavy AST AI */}
+            {/* Service mode: recognition engine and sensitivity. */}
+            {debug && (
+            <>
+            {/* Engine mode: YAMNet neural net or the fast rules (same as the ESP32) */}
             <div className="mb-2 flex items-center justify-between rounded-xl bg-raised px-3 py-2 border border-edge/60">
               <div className="flex items-center gap-2">
-                <span className="text-[12px] font-medium text-ink flex items-center gap-1.5">
-                  {aiMode ? (
-                    <>
-                      <span className="text-accent">🧠</span> {t("Нейросеть YAMNet")}
-                    </>
-                  ) : (
-                    <>
-                      <span className="text-accent">⚡</span> {t("Быстрые правила")}
-                    </>
-                  )}
-                </span>
+                <span className="text-[12px] font-medium text-ink">{t("Распознавание звука")}</span>
                 {aiMode && aiLoading && (
                   <span className="flex items-center gap-1.5 text-[11px] text-accent">
                     <span className="inline-block h-2.5 w-2.5 animate-spin rounded-full border-2 border-accent border-t-transparent" />
@@ -717,23 +777,29 @@ export function SensorPanel({
                   </span>
                 )}
               </div>
-              <button
-                type="button"
-                onClick={() => setAiMode((v) => !v)}
-                className={`rounded-lg px-2.5 py-1 text-[11px] font-medium transition-all ${
-                  aiMode
-                    ? "bg-accent text-white shadow-sm"
-                    : "bg-subtle text-muted hover:text-ink"
-                }`}
-                title={aiMode ? t("Переключить на быстрые правила (менее точны)") : t("Включить нейросеть: точнее отличает человека и собаку")}
-              >
-                {aiMode ? t("Нейросеть") : t("⚡ Правила")}
-              </button>
+              <div className="flex gap-0.5 rounded-lg bg-subtle p-0.5">
+                {([true, false] as const).map((ai) => (
+                  <button
+                    key={String(ai)}
+                    type="button"
+                    onClick={() => setAiMode(ai)}
+                    aria-pressed={aiMode === ai}
+                    className={`rounded-md px-2.5 py-1 text-[11px] font-medium transition-all ${
+                      aiMode === ai
+                        ? "bg-accent text-white shadow-sm"
+                        : "text-muted hover:text-ink"
+                    }`}
+                    title={ai ? t("Включить нейросеть: точнее отличает человека и собаку") : t("Переключить на быстрые правила (менее точны)")}
+                  >
+                    {ai ? t("Нейросеть") : t("Правила")}
+                  </button>
+                ))}
+              </div>
             </div>
 
             {aiMode && aiLoading && (
               <p className="mb-2 text-[11px] leading-relaxed text-muted">
-                {t("Первый запуск: нейросеть загружается один раз (около 16 МБ) и потом хранится в браузере. Пока отвечают быстрые правила.")}
+                {t("Первый запуск: нейросеть загружается (около 30 МБ). Пока отвечают быстрые правила.")}
               </p>
             )}
             {aiMode && micOn && aiMs !== null && (
@@ -749,13 +815,8 @@ export function SensorPanel({
 
             {/* Sensitivity selector: Room (noise filter) / Balanced / Outdoor */}
             <div className="mb-2 rounded-xl bg-raised p-2 border border-edge/60">
-              <div className="flex items-center justify-between mb-1.5 px-0.5">
-                <span className="text-[11px] font-medium text-muted flex items-center gap-1">
-                  <span>🎯</span> {t("Чувствительность")}
-                </span>
-                <span className="text-[10px] text-muted">
-                  {t(SENSITIVITY_CONFIGS[sensitivity].shortLabel)}
-                </span>
+              <div className="mb-1.5 px-0.5">
+                <span className="text-[11px] font-medium text-muted">{t("Чувствительность")}</span>
               </div>
               <div className="grid grid-cols-3 gap-1 bg-subtle p-0.5 rounded-lg">
                 {(["room", "balanced", "outdoor"] as const).map((mode) => {
@@ -773,15 +834,15 @@ export function SensorPanel({
                       }`}
                       title={t(cfg.description)}
                     >
-                      {mode === "room" ? t("🛡️ Помещение") : mode === "balanced" ? t("⚖️ Баланс") : t("🌲 Лес")}
+                      {t(cfg.shortLabel)}
                     </button>
                   );
                 })}
               </div>
-              <p className="mt-1 px-0.5 text-[10px] leading-tight text-muted/80">
-                {t(SENSITIVITY_CONFIGS[sensitivity].description)}
-              </p>
             </div>
+
+            </>
+            )}
 
             <button
               type="button"
@@ -795,6 +856,8 @@ export function SensorPanel({
               {micOn ? t("Выключить микрофон") : t("Микрофон ноутбука")}
             </button>
 
+            {debug && (
+            <>
             <label className="mt-2 flex items-center justify-between gap-2 text-[11px] text-muted">
               <span>{t("Обработка звука")}</span>
               <select
@@ -808,7 +871,10 @@ export function SensorPanel({
               </select>
             </label>
 
-            <label className="mt-2 flex cursor-pointer items-center justify-between gap-2 text-[11px] text-muted">
+            <label
+              className="mt-2 flex cursor-pointer items-center justify-between gap-2 text-[11px] text-muted"
+              title={t("Тихий микрофон ноутбука подтягивается до рабочего уровня. Применяется при включении микрофона.")}
+            >
               <span className="flex items-center gap-2">
                 <input
                   type="checkbox"
@@ -825,9 +891,8 @@ export function SensorPanel({
                 </span>
               )}
             </label>
-            <p className="mt-0.5 text-[10px] leading-snug text-faint">
-              {t("Тихий микрофон ноутбука подтягивается до рабочего уровня. Применяется при включении микрофона.")}
-            </p>
+            </>
+            )}
           </div>
 
           {micOn && overloadPct !== null && (
@@ -842,72 +907,10 @@ export function SensorPanel({
             </p>
           )}
 
-          {/* ── Verdict for the selected device ─────────────────────── */}
-          <div className="mt-3 rounded-xl bg-subtle p-3">
-            <div className="flex items-baseline justify-between gap-3">
-              <span className="min-w-0 truncate text-[17px] font-medium tracking-tightest">
-                {live && top ? SOUND_CLASS_LABELS[top.name] : target ? target.name : "—"}
-                {live && top && (
-                  <span
-                    className={`ml-2 align-middle text-[11px] font-semibold uppercase tracking-[0.06em] ${
-                      SOUND_SAFETY[top.name] === "danger" ? "text-alarm" : "text-accent"
-                    }`}
-                  >
-                    {SAFETY_LABELS[SOUND_SAFETY[top.name]]}
-                  </span>
-                )}
-                {live && (
-                  <span className="ml-1.5 align-middle rounded bg-accent/15 px-1.5 py-0.5 text-[10px] font-medium text-accent">
-                    {aiMode ? t("✨ YAMNet ИИ") : "⚡ DSP Edge"}
-                  </span>
-                )}
-              </span>
-              <span className="text-[22px] font-semibold tabular-nums">
-                {live && top ? `${top.value}%` : "—"}
-              </span>
-            </div>
 
-            {live?.reasons.length ? (
-              <p className="mt-1 text-[12px] leading-relaxed text-muted">
-                {t("Почему")}: {live.reasons.join(", ")}
-              </p>
-            ) : (
-              <p className="mt-1 text-[12px] text-faint">
-                {target
-                  ? t("Подключите плату, включите микрофон или проиграйте файл — сайт разберёт звук.")
-                  : boards.boards.length > 0
-                    ? t("Подключение платы…")
-                    : t("Добавьте устройство, чтобы было к чему привязать звук.")}
-              </p>
-            )}
-
-            {/* Real-time Oscilloscope & Frequency Spectrum Diagram */}
-            <div className="mt-3">
-              <AudioVisualizer
-                live={live}
-                classification={classification}
-                title={target?.name ?? t("Аудио-осциллограф")}
-                height={150}
-                showControls={true}
-                defaultMode="spectrogram"
-                onExpand={() => setModalOpen(true)}
-              />
-            </div>
-
-            {/*
-              Уровень на самом дне шкалы — это не тихая комната, а полное
-              отсутствие звука: у любого живого микрофона есть собственный шум.
-              Значит, источник выбран не тот, выключен или отдаёт нули. Молча
-              показывать «Тишина 99%» в этом случае — врать: плата в такой
-              ситуации пишет в порт, что микрофон молчит, сайт теперь тоже.
-            */}
-            {live && live.rms <= SILENT_INPUT_DB && (
-              <p className="mt-2 rounded-lg bg-alarm-soft px-3 py-2 text-[12px] leading-relaxed text-alarm">
-                {t("Звук не приходит: уровень на нуле. Проверьте, что выбран нужный микрофон и он не выключен в системе, дайте сайту доступ к микрофону и попробуйте ещё раз. С платой — что она шлёт кадры и что Монитор порта закрыт.")}
-              </p>
-            )}
-          </div>
-
+          {/* Service mode: per-class bars and test sounds. */}
+          {debug && (
+          <>
           {/* All six classes */}
           {live && classification && (
             <ul className="mt-3 space-y-1.5">
@@ -967,7 +970,8 @@ export function SensorPanel({
               </div>
             )}
           </div>
-
+          </>
+          )}
         </div>
       )}
 
@@ -975,7 +979,7 @@ export function SensorPanel({
         <AudioDiagramModal
           live={live}
           classification={classification}
-          deviceName={target?.name ?? t("Датчик звука")}
+          deviceName={targetName ?? t("Датчик звука")}
           onClose={() => setModalOpen(false)}
         />
       )}

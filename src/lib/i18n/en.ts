@@ -1,8 +1,10 @@
 import { AUDIO } from "./en/audio";
+import { CLOUD } from "./en/cloud";
 import { MICDIAG } from "./en/micdiag";
 import { COMMON } from "./en/common";
 import { PAGES } from "./en/pages";
 import { SENSOR } from "./en/sensor";
+import { VISION } from "./en/vision";
 
 /**
  * English text, keyed by the Russian original used in the code.
@@ -14,5 +16,7 @@ export const EN: Record<string, string> = {
   ...AUDIO,
   ...MICDIAG,
   ...PAGES,
+  ...VISION,
+  ...CLOUD,
 };
 

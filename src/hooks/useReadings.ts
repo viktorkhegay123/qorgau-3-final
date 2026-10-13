@@ -21,7 +21,16 @@ import {
   type LiveReading,
   type SensitivityMode,
 } from "@/lib/live/readings";
-import type { ReadingSource, SoundEvent } from "@/lib/types";
+import { deletePhotosForDevice } from "@/lib/vision/photos";
+import {
+  SOUND_CLASSES,
+  VISION_CLASS_LABELS,
+  VISION_SOUND_CLASS,
+  type Classification,
+  type ReadingSource,
+  type SoundEvent,
+  type VisionClass,
+} from "@/lib/types";
 
 export interface PublishExtras {
   /** Battery percentage the board sent with the frame, if any. */
@@ -45,6 +54,22 @@ export type PublishFeatures = (
   extras?: PublishExtras,
 ) => void;
 
+/** One answer of the camera loop (src/components/CameraPanel.tsx). */
+export interface VisionVerdict {
+  /** The confirmed class with the highest priority, or null: nothing on alert. */
+  alert: VisionClass | null;
+  /** 0..1 for that class in this frame; 0 while it is held but out of view. */
+  score: number;
+  /** While this is in the future the device stays in alert. */
+  alertUntil: number;
+  /** What has a box in this frame, strongest first («Человек 87%»), already translated. */
+  reasons: string[];
+  /** The snapshot saved for this frame, if one was. */
+  photoId?: string | null;
+}
+
+export type PublishVision = (deviceId: string, verdict: VisionVerdict) => void;
+
 export interface ReadingsResult {
   /** Latest reading per device id, for devices that reported this session. */
   readings: Record<string, LiveReading>;
@@ -53,6 +78,8 @@ export interface ReadingsResult {
   /** Alerts, oldest first. */
   events: SoundEvent[];
   publish: PublishFeatures;
+  /** The camera's path: no audio features, no loudness gates. */
+  publishVision: PublishVision;
   /** Removes everything remembered about a device. */
   forget: (deviceId: string) => void;
   clearEvents: () => void;
@@ -213,6 +240,106 @@ export function useReadings(): ReadingsResult {
     [scheduleSave],
   );
 
+  // The camera has no sound to measure, so it skips makeReading and its
+  // loudness gates entirely: the tracker (src/lib/vision/tracker.ts) already
+  // confirmed and held the verdict, this only turns it into a reading.
+  const publishVision = useCallback<PublishVision>(
+    (deviceId, verdict) => {
+      const previous = latest.current[deviceId];
+      const now = Date.now();
+      const vision = verdict.alert !== null && verdict.alertUntil > now ? verdict.alert : null;
+      const seenNow = Math.round(verdict.score * 100);
+      // Held but out of view for a frame: keep the figure it was seen with.
+      const topValue = vision
+        ? seenNow > 0
+          ? seenNow
+          : previous?.vision === vision
+            ? previous.topValue
+            : 0
+        : 100;
+      const top = vision ? VISION_SOUND_CLASS[vision] : "other";
+      const classification = {} as Classification;
+      for (const name of SOUND_CLASSES) classification[name] = 0;
+      classification[top] = topValue;
+      if (vision) classification.other = 100 - topValue;
+
+      const reading: LiveReading = {
+        deviceId,
+        at: now,
+        classification,
+        top,
+        topValue,
+        status: vision ? "alert" : "online",
+        soundType: vision ? VISION_CLASS_LABELS[vision] : null,
+        reasons: verdict.reasons,
+        rms: -100,
+        bands: [],
+        source: "camera",
+        battery: null,
+        alertUntil: vision ? verdict.alertUntil : 0,
+        candidate: null,
+        streak: 0,
+        vision,
+      };
+      latest.current = { ...latest.current, [deviceId]: reading };
+      setReadings({ ...latest.current });
+
+      summaryRef.current[deviceId] = {
+        at: now,
+        classification,
+        top,
+        topValue,
+        source: "camera",
+        battery: null,
+      };
+      scheduleSave();
+
+      // One event per alert, or per change of what is in view; later frames of
+      // the same alert only raise its figure and attach a photo if it had none.
+      if (!vision) return;
+      const events = eventsRef.current;
+      let lastIndex = -1;
+      for (let i = events.length - 1; i >= 0; i -= 1) {
+        if (events[i].deviceId === deviceId) {
+          lastIndex = i;
+          break;
+        }
+      }
+      const last = lastIndex >= 0 ? events[lastIndex] : undefined;
+      const sameEvent =
+        previous?.status === "alert" && previous.vision === vision && last !== undefined && last.vision === vision;
+
+      if (sameEvent) {
+        const photoId = last.photoId ?? verdict.photoId ?? undefined;
+        if (topValue <= last.value && photoId === last.photoId) return;
+        const updated = { ...last, value: Math.max(last.value, topValue), reasons: verdict.reasons, photoId };
+        eventsRef.current = [...events.slice(0, lastIndex), updated, ...events.slice(lastIndex + 1)];
+      } else {
+        eventsRef.current = [
+          ...events,
+          {
+            id: eventId(now),
+            deviceId,
+            at: now,
+            sound: top,
+            value: topValue,
+            source: "camera" as const,
+            reasons: verdict.reasons,
+            vision,
+            // The alert goes on with another class (weapon put away, the person
+            // stays): no new snapshot is taken then, so carry the alert's last one.
+            photoId:
+              verdict.photoId ??
+              (previous?.status === "alert" && previous.source === "camera" ? last?.photoId : undefined),
+          },
+        ].slice(-MAX_EVENTS);
+      }
+      setEvents(eventsRef.current);
+      saveEvents(eventsRef.current);
+    },
+    [scheduleSave],
+  );
+
   const forget = useCallback((deviceId: string) => {
     const { [deviceId]: _dropped, ...rest } = latest.current;
     latest.current = rest;
@@ -226,6 +353,8 @@ export function useReadings(): ReadingsResult {
     eventsRef.current = eventsRef.current.filter((event) => event.deviceId !== deviceId);
     saveEvents(eventsRef.current);
     setEvents(eventsRef.current);
+
+    void deletePhotosForDevice(deviceId);
   }, []);
 
   const clearEvents = useCallback(() => {
@@ -240,11 +369,12 @@ export function useReadings(): ReadingsResult {
       summaries,
       events,
       publish,
+      publishVision,
       forget,
       clearEvents,
       sensitivity,
       setSensitivity,
     }),
-    [readings, summaries, events, publish, forget, clearEvents, sensitivity],
+    [readings, summaries, events, publish, publishVision, forget, clearEvents, sensitivity],
   );
 }

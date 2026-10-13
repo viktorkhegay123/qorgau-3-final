@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { MapRef } from "react-map-gl/maplibre";
 
+import { CameraPanel } from "@/components/CameraPanel";
 import { DeviceForm, type DeviceFormValues } from "@/components/DeviceForm";
 import { DeviceList } from "@/components/DeviceList";
 import { DeviceMap, type LatLng } from "@/components/DeviceMap";
@@ -11,26 +12,28 @@ import { Header, type ConnectionState } from "@/components/Header";
 import { SegmentedControl } from "@/components/SegmentedControl";
 import { SensorPanel } from "@/components/SensorPanel";
 import { StatsBar } from "@/components/StatsBar";
-import { IncidentHistoryModal } from "@/components/IncidentHistoryModal";
+import { useDebugMode } from "@/context/DebugModeContext";
 import { useDocumentTitle, useLang } from "@/context/LanguageContext";
-import { InspectionActModal } from "@/components/InspectionActModal";
-import { useAlertSiren } from "@/hooks/useAlertSiren";
 import { useBoards, type Board, type BoardsResult } from "@/hooks/useBoards";
 import { useDeviceStore } from "@/hooks/useDeviceStore";
 import { useDevices } from "@/hooks/useDevices";
 import { useNow } from "@/hooks/useNow";
 import { useReadings } from "@/hooks/useReadings";
-import { PARK_CENTER, isLegacyFakeDevice, isValidId, normaliseId } from "@/lib/devices/store";
-import { distanceMeters } from "@/lib/geo";
 import {
-  manualGpsPosition,
-  mayAutoPlaceFromCached,
-  shouldFollowGps,
-  type GpsPlacementSource,
-} from "@/lib/gps";
+  PARK_CENTER,
+  displayDeviceName,
+  isLegacyFakeDevice,
+  clearCameraDeviceId,
+  loadCameraDeviceId,
+  nextCameraDeviceId,
+  normaliseId,
+  saveCameraDeviceId,
+} from "@/lib/devices/store";
+import { distanceMeters } from "@/lib/geo";
+import { manualGpsPosition, mayAutoPlaceFromCached, type GpsPlacementSource } from "@/lib/gps";
 import { tr } from "@/lib/i18n";
 import { plural } from "@/lib/time";
-import type { Device, DeviceFilter, SoundEvent } from "@/lib/types";
+import type { Device, DeviceFilter } from "@/lib/types";
 
 /** Soft glass notice shown over the map, gone by itself after a moment. */
 function MapNotice({ title, children }: { title: string; children: React.ReactNode }) {
@@ -63,21 +66,13 @@ const GPS_MOVE_METERS = 8;
 
 export function MonitorView() {
   const { t } = useLang();
+  const { debug, setDebug } = useDebugMode();
   useDocumentTitle("Qorgau — акустический мониторинг");
   // Everything lives in this page: the roster in localStorage, the readings in
   // memory, the classifier in the bundle. The site is static files, so it
   // opens from a URL with nothing installed — and nothing is faked to get there.
   const store = useDeviceStore();
-  const {
-    readings,
-    summaries,
-    events,
-    publish,
-    forget,
-    clearEvents,
-    sensitivity,
-    setSensitivity,
-  } = useReadings();
+  const { readings, summaries, publish, publishVision, forget, sensitivity, setSensitivity } = useReadings();
   const devices = useDevices(store.records, readings, summaries);
   const now = useNow();
   const mapRef = useRef<MapRef | null>(null);
@@ -87,21 +82,46 @@ export function MonitorView() {
   const [listOpen, setListOpen] = useState(false);
   const [sensorDeviceId, setSensorDeviceId] = useState("");
   const [micOn, setMicOn] = useState(false);
+  const [cameraOn, setCameraOn] = useState(false);
+  // The device the laptop camera reports as, remembered across reloads.
+  const [cameraStoredId, setCameraStoredId] = useState<string | null>(null);
   const [notice, setNotice] = useState<Notice | null>(null);
-
-  const [incidentsOpen, setIncidentsOpen] = useState(false);
-  const [actEvent, setActEvent] = useState<SoundEvent | null>(null);
 
   const [form, setForm] = useState<FormState | null>(null);
   const [picking, setPicking] = useState(false);
   const [draft, setDraft] = useState<LatLng | null>(null);
 
+  useEffect(() => setCameraStoredId(loadCameraDeviceId()), []);
+  const cameraDeviceId = useMemo(
+    () => (cameraStoredId && store.records.some((record) => record.id === cameraStoredId) ? cameraStoredId : null),
+    [store.records, cameraStoredId],
+  );
+  const cameraIdRef = useRef<string | null>(null);
+  cameraIdRef.current = cameraDeviceId;
+
+  // Name and spot of a device at the moment its camera snapshot is taken.
+  const recordsRef = useRef(store.records);
+  recordsRef.current = store.records;
+  const describeDevice = useCallback((id: string) => {
+    const record = recordsRef.current.find((item) => item.id === id);
+    return record ? { name: record.name, lat: record.lat, lng: record.lng } : null;
+  }, []);
+
+  // The camera's device was deleted (or everything was cleared): forget its id,
+  // so the next "turn camera on" makes a fresh one instead of a dangling link.
+  useEffect(() => {
+    if (!store.hydrated || !cameraStoredId || cameraDeviceId) return;
+    clearCameraDeviceId();
+    setCameraStoredId(null);
+  }, [store.hydrated, cameraStoredId, cameraDeviceId]);
+
   // The laptop's own sound needs a device to report as; keep the choice valid
   // as the roster changes, and pick the first one until the user chooses.
+  // Never the camera's device: sound and picture would overwrite each other.
   useEffect(() => {
-    if (store.records.some((record) => record.id === sensorDeviceId)) return;
-    setSensorDeviceId(store.records[0]?.id ?? "");
-  }, [store.records, sensorDeviceId]);
+    if (store.records.some((record) => record.id === sensorDeviceId && record.id !== cameraDeviceId)) return;
+    setSensorDeviceId(store.records.find((record) => record.id !== cameraDeviceId)?.id ?? "");
+  }, [store.records, sensorDeviceId, cameraDeviceId]);
 
   useEffect(() => {
     if (!notice) return;
@@ -133,7 +153,14 @@ export function MonitorView() {
   // the user then drags it to where the trap actually stands.
   const resolveDevice = useCallback(
     (boardId: string, initialGps?: LatLng): string => {
-      const id = normaliseId(boardId);
+      let id = normaliseId(boardId);
+      // A board never reports as the laptop camera's device: it would overwrite
+      // the picture with sound. Such a board gets a device of its own.
+      if (id === cameraIdRef.current) {
+        const other = store.records.find((record) => record.id !== id && record.origin === "board");
+        if (other) return other.id;
+        id = store.suggestId();
+      }
       if (store.has(id)) return id;
       if (isLegacyFakeDevice({ id }) && id !== "QRG-001") {
         return "QRG-001";
@@ -187,20 +214,46 @@ export function MonitorView() {
   // The laptop microphone must work on a fresh browser too: with no device on the
   // map it makes one for itself, at the middle of the view, named "Laptop".
   const ensureLaptopDevice = useCallback((): string => {
-    const existing = store.records[0];
+    const existing = store.records.find((record) => record.id !== cameraDeviceId);
     if (existing) return existing.id;
     const at = viewCenter();
     const record = store.add({
       id: store.suggestId(),
-      name: tr("Ноутбук"),
+      name: tr("Тестовый микрофон"),
       lat: at.lat,
       lng: at.lng,
       origin: "manual",
     });
     setSensorDeviceId(record.id);
     setNotice({
-      title: tr("Добавлено устройство «Ноутбук»"),
+      title: tr("Добавлено устройство «Тестовый микрофон»"),
       text: tr("Микрофон ноутбука отчитывается от него. Перетащите его на карте, куда нужно."),
+    });
+    return record.id;
+  }, [store, viewCenter, cameraDeviceId]);
+
+  // The laptop camera gets a device of its own, made the same way; a deleted
+  // one is not brought back until the camera is switched on again.
+  const ensureCameraDevice = useCallback((): string => {
+    const known = loadCameraDeviceId();
+    if (known && store.has(known)) {
+      setCameraStoredId(known);
+      return known;
+    }
+    const at = viewCenter();
+    const record = store.add({
+      id: nextCameraDeviceId(store.records),
+      name: tr("Камера ноутбука"),
+      lat: at.lat,
+      lng: at.lng,
+      origin: "manual",
+      followGps: false,
+    });
+    saveCameraDeviceId(record.id);
+    setCameraStoredId(record.id);
+    setNotice({
+      title: tr("Добавлено устройство «Камера ноутбука»"),
+      text: tr("Камера ноутбука отчитывается от него. Перетащите его на карте, куда нужно."),
     });
     return record.id;
   }, [store, viewCenter]);
@@ -210,7 +263,7 @@ export function MonitorView() {
     [store],
   );
 
-  // GPS moves a device only when it is set to follow, and only by a real
+  // GPS moves a device only by a real
   // distance: consumer GPS wanders a few metres on its own, and a marker that
   // twitches every two seconds is noise, not information.
   // Live positions arrive here already through the quality gate
@@ -292,16 +345,14 @@ export function MonitorView() {
     [devices],
   );
 
-  const siren = useAlertSiren(counts.alert > 0);
-
   const listeningBoards = boards.boards.filter((board) => board.state === "listening").length;
-  const connection: ConnectionState = listeningBoards > 0 || micOn ? "live" : "idle";
-  const connectionDetail =
-    listeningBoards > 0
-      ? `${listeningBoards} ${plural(listeningBoards, "плата", "платы", "плат")}${micOn ? ` + ${t("микрофон")}` : ""}`
-      : micOn
-        ? t("микрофон")
-        : undefined;
+  const connection: ConnectionState = listeningBoards > 0 || micOn || cameraOn ? "live" : "idle";
+  const connectionParts = [
+    ...(listeningBoards > 0 ? [`${listeningBoards} ${plural(listeningBoards, "плата", "платы", "плат")}`] : []),
+    ...(micOn ? [t("микрофон")] : []),
+    ...(cameraOn ? [t("камера")] : []),
+  ];
+  const connectionDetail = connectionParts.length > 0 ? connectionParts.join(" + ") : undefined;
 
   const visible = useMemo(
     () => (filter === "all" ? devices : devices.filter((device) => device.status === filter)),
@@ -319,9 +370,11 @@ export function MonitorView() {
     [boards.boards, selected],
   );
 
-  const selectedEvents = useMemo(
-    () => (selected ? events.filter((event) => event.deviceId === selected.id).reverse() : []),
-    [events, selected],
+
+  // Boards and the laptop microphone never report as the camera's device.
+  const sensorDevices = useMemo(
+    () => devices.filter((device) => device.id !== cameraDeviceId),
+    [devices, cameraDeviceId],
   );
 
   const sensorTarget = useMemo(
@@ -386,18 +439,13 @@ export function MonitorView() {
     (values: DeviceFormValues) => {
       if (!form) return;
       if (form.mode === "add") {
-        try {
-          const record = store.add(values);
-          setNotice({
-            title: tr("{name} добавлено", { name: record.name }),
-            text: tr("ID {id}. Подключите плату — она найдёт устройство по этому ID.", { id: record.id }),
-          });
-          setSelectedId(record.id);
-          flyTo(record, 13.5);
-        } catch (error) {
-          setNotice({ title: tr("Не добавлено"), text: error instanceof Error ? error.message : String(error) });
-          return;
-        }
+        const record = store.add(values);
+        setNotice({
+          title: tr("Устройство «{name}» добавлено", { name: displayDeviceName(record, tr) }),
+          text: tr("ID {id}. Подключите плату — она найдёт устройство по этому ID.", { id: record.id }),
+        });
+        setSelectedId(record.id);
+        flyTo(record, 13.5);
       } else {
         store.update(form.initial.id, { name: values.name, lat: values.lat, lng: values.lng });
         setSelectedId(form.initial.id);
@@ -414,7 +462,7 @@ export function MonitorView() {
       forget(device.id);
       setSelectedId(null);
       setNotice({
-        title: tr("{name} удалено", { name: device.name }),
+        title: tr("Устройство «{name}» удалено", { name: displayDeviceName(device, tr) }),
         text: tr("Точка и её история убраны с этого ноутбука."),
       });
     },
@@ -423,20 +471,6 @@ export function MonitorView() {
 
   const writeId = useCallback((board: Board) => boards.writeId(board.key), [boards]);
   const onSnapshot = useCallback((board: Board) => boards.requestSnapshot(board.key), [boards]);
-
-  const setFollowGps = useCallback(
-    (device: Device, follow: boolean) => {
-      store.update(device.id, { followGps: follow });
-      // Switching it on should show its effect right away, not in two seconds.
-      const gps = boards.boards.find((board) => board.deviceId === device.id)?.gps;
-      // Same quality gate as the automatic updates.
-      if (follow && gps && shouldFollowGps(gps) && gps.lat !== null && gps.lng !== null) {
-        store.update(device.id, { lat: gps.lat, lng: gps.lng });
-        flyTo({ lat: gps.lat, lng: gps.lng });
-      }
-    },
-    [store, boards.boards, flyTo],
-  );
 
   const moveToGps = useCallback(
     (device: Device) => {
@@ -458,15 +492,7 @@ export function MonitorView() {
 
   return (
     <div className="flex h-[100dvh] flex-col overflow-hidden">
-      <Header
-        connection={connection}
-        detail={connectionDetail}
-        incidentCount={events.length}
-        onOpenIncidents={() => setIncidentsOpen(true)}
-        isSirenMuted={siren.isMuted}
-        onToggleSiren={siren.toggleMute}
-        isSirenAlerting={counts.alert > 0}
-      />
+      <Header connection={connection} detail={connectionDetail} />
 
       <div className="relative flex min-h-0 flex-1">
         {/* Sidebar — a drawer under md, a column from md up */}
@@ -498,6 +524,17 @@ export function MonitorView() {
               loading={!store.hydrated}
             />
           </div>
+          {!debug && (
+            <div className="flex justify-end px-5 pb-4">
+              <button
+                type="button"
+                onClick={() => setDebug(true)}
+                className="text-[12px] text-faint transition-colors duration-300 ease-apple hover:text-muted"
+              >
+                {t("Сервис")}
+              </button>
+            </div>
+          )}
         </aside>
 
         {listOpen && (
@@ -534,10 +571,17 @@ export function MonitorView() {
             {t("Устройства")}
           </button>
 
-          {/* The sensor panel gets out of the way while a point is being picked. */}
-          {!picking && (
+          {/* The sensor and camera panels get out of the way while a point is
+              being picked, but they stay mounted: they run the neural nets for
+              the boards, the microphone and the camera, so unmounting them
+              would switch recognition off. */}
+          <div className={!picking ? "contents" : "hidden"}>
+            {/* Top-left: the basemap pill owns the top-right, and the map
+                attribution must stay visible bottom-left — it is the tile
+                licensing condition. The column itself lets clicks through. */}
+            <div className="pointer-events-none absolute inset-x-4 top-16 z-30 flex max-h-[calc(100%-5rem)] flex-col gap-3 md:inset-x-auto md:left-4 md:top-4 md:z-10 md:max-h-[calc(100%-2rem)] md:w-[360px] lg:w-[380px]">
             <SensorPanel
-              devices={devices}
+              devices={sensorDevices}
               boards={boards}
               sensorDeviceId={sensorDeviceId}
               onSensorDeviceChange={setSensorDeviceId}
@@ -549,7 +593,15 @@ export function MonitorView() {
               onSensitivityChange={setSensitivity}
               onEnsureDevice={ensureLaptopDevice}
             />
-          )}
+            <CameraPanel
+              deviceId={cameraDeviceId}
+              onEnsureDevice={ensureCameraDevice}
+              publishVision={publishVision}
+              onCameraChange={setCameraOn}
+              describeDevice={describeDevice}
+            />
+            </div>
+          </div>
 
           {notice && !picking && <MapNotice title={notice.title}>{notice.text}</MapNotice>}
         </main>
@@ -557,7 +609,6 @@ export function MonitorView() {
         <DevicePanel
           device={form ? null : selected}
           board={selectedBoard}
-          events={selectedEvents}
           now={now}
           onClose={() => setSelectedId(null)}
           onEdit={openEdit}
@@ -565,7 +616,6 @@ export function MonitorView() {
           onDelete={deleteDevice}
           onWriteId={writeId}
           onSnapshot={onSnapshot}
-          onFollowGps={setFollowGps}
           onMoveToGps={moveToGps}
         />
 
@@ -589,30 +639,6 @@ export function MonitorView() {
           />
         )}
       </div>
-
-      {incidentsOpen && (
-        <IncidentHistoryModal
-          events={events}
-          deviceIds={devices.map((d) => d.id)}
-          onClose={() => setIncidentsOpen(false)}
-          onClear={clearEvents}
-          onSelectEventForAct={(ev) => {
-            setIncidentsOpen(false);
-            setActEvent(ev);
-          }}
-          onLocateOnMap={(lat, lng) => {
-            setIncidentsOpen(false);
-            flyTo({ lat, lng }, 14.5);
-          }}
-        />
-      )}
-
-      {actEvent && (
-        <InspectionActModal
-          event={actEvent}
-          onClose={() => setActEvent(null)}
-        />
-      )}
     </div>
   );
 }
