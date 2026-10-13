@@ -1,0 +1,62 @@
+/**
+ * English text for the laptop camera: its panel, the camera device, the
+ * vision classes and the alarm snapshots in the device card.
+ */
+export const VISION: Record<string, string> = {
+  // Vision classes (src/lib/types.ts); «Человек» and «Транспорт» are shared with sound
+  "Оружие": "Weapon",
+
+  // The camera's device (MonitorView, src/lib/devices/store.ts)
+  "Камера ноутбука": "Laptop camera",
+  "Добавлено устройство «Камера ноутбука»": "Added the device “Laptop camera”",
+  "Камера ноутбука отчитывается от него. Перетащите его на карте, куда нужно.":
+    "The laptop camera reports as this device. Drag it on the map to where it belongs.",
+  "камера": "camera",
+
+  // Camera panel (src/components/CameraPanel.tsx)
+  "Включить камеру": "Turn camera on",
+  "Выключить камеру": "Turn camera off",
+  "выключена": "off",
+  "включается…": "starting…",
+  "смотрит": "watching",
+  "загрузка {n}%": "loading {n}%",
+  "проверка снимка…": "checking the image…",
+  "{what} в кадре": "{what} in view",
+  "В кадре никого": "Nobody in view",
+  "снимок сохранён": "snapshot saved",
+  "Включаю камеру…": "Starting the camera…",
+  "Загрузка моделей камеры: {n}%": "Loading camera models: {n}%",
+  "Первый запуск: модели камеры загружаются (около 25 МБ).":
+    "First start: the camera models are downloading (about 25 MB).",
+  "Камера ищет в кадре человека, транспорт и оружие. Кадр тревоги сохраняется в карточке устройства.":
+    "The camera looks for people, vehicles and weapons. The alarm frame is saved in the device card.",
+  "Проверочный снимок": "Test image",
+  "Проверить на снимке": "Test on an image",
+  "Проверяю снимок…": "Checking the image…",
+  "На снимке: {what}": "In the image: {what}",
+  "На снимке ничего подозрительного.": "Nothing suspicious in the image.",
+  "Не удалось открыть снимок.": "Could not open the image.",
+  "Распознавание кадра: {ms} мс": "Frame recognition: {ms} ms",
+
+  // Camera errors
+  "Браузер не даёт доступ к камере: откройте сайт по https или с localhost.":
+    "The browser gives no camera access here: open the site over https or from localhost.",
+  "Браузер не дал доступ к камере. Разрешите его в адресной строке и нажмите ещё раз.":
+    "The browser denied camera access. Allow it in the address bar and press again.",
+  "Камера не найдена. Подключите камеру и попробуйте ещё раз.":
+    "No camera found. Connect a camera and try again.",
+  "Камера занята другой программой (Zoom, Teams, другая вкладка). Закройте её и попробуйте ещё раз.":
+    "The camera is busy in another program (Zoom, Teams, another tab). Close it and try again.",
+  "Камера не включилась: {msg}": "The camera did not start: {msg}",
+  "Камера отключилась.": "The camera was disconnected.",
+  "Распознавание не работает: {msg}": "Recognition is not working: {msg}",
+  "Модель распознавания не загрузилась: {msg}": "The recognition model failed to load: {msg}",
+
+  // Device list and card
+  "смотрит сейчас": "watching now",
+  "Камера смотрит. Никого нет.": "The camera is watching. Nobody there.",
+  "Источник: {source}": "Source: {source}",
+  "Снимки тревог": "Alarm snapshots",
+  "Снимок тревоги": "Alarm snapshot",
+  "показаны {n} из {total}": "showing {n} of {total}",
+};

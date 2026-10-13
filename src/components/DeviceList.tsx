@@ -10,6 +10,7 @@ import {
   SAFETY_LABELS,
   SOUND_CLASS_LABELS,
   SOUND_SAFETY,
+  VISION_CLASS_LABELS,
   topSoundClass,
   type Device,
   type DeviceFilter,
@@ -112,6 +113,7 @@ export function DeviceList({
         const alert = device.status === "alert";
         const gps = boards.find((board) => board.deviceId === device.id && board.state === "listening")?.gps;
         const name = displayDeviceName(device, t);
+        const camera = (device.live?.source ?? device.lastSource) === "camera";
         // A device nobody is listening to shows no stale verdict here — only its
         // ID, and only when the name does not already carry it.
         const footer = alert
@@ -125,7 +127,9 @@ export function DeviceList({
                   : gps.seen
                     ? t("GPS ищет спутники")
                     : t("GPS молчит")
-              : t("слушает сейчас")
+              : camera
+                ? t("смотрит сейчас")
+                : t("слушает сейчас")
             : nameShowsId(name, device.id)
               ? null
               : device.id;
@@ -146,11 +150,15 @@ export function DeviceList({
               </div>
 
               <p className="mt-1.5 truncate text-[13px] text-muted">
-                {alert && device.soundType
-                  ? device.soundType
-                  : top && device.status === "online"
-                    ? `${SOUND_CLASS_LABELS[top.name]} ${Math.round(top.value)}% · ${SAFETY_LABELS[SOUND_SAFETY[top.name]]}`
-                    : formatRelativeTime(device.lastSignal, now)}
+                {alert && device.vision
+                  ? VISION_CLASS_LABELS[device.vision]
+                  : alert && device.soundType
+                    ? device.soundType
+                    : camera && device.status === "online"
+                      ? t("В кадре никого")
+                      : top && device.status === "online"
+                        ? `${SOUND_CLASS_LABELS[top.name]} ${Math.round(top.value)}% · ${SAFETY_LABELS[SOUND_SAFETY[top.name]]}`
+                        : formatRelativeTime(device.lastSignal, now)}
               </p>
 
               {footer && (

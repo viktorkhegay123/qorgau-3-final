@@ -117,7 +117,56 @@ export function displayDeviceName(
   if (name === "Тестовый микрофон" || name === translate("en", "Тестовый микрофон")) {
     return t("Тестовый микрофон");
   }
+  if (name === "Камера ноутбука" || name === translate("en", "Камера ноутбука")) {
+    return t("Камера ноутбука");
+  }
   return name;
+}
+
+/**
+ * Which device the laptop camera reports as. Its id is an ordinary QRG-NNN
+ * (CAM-… ids are purged as the old fake camera), so it is remembered here.
+ */
+const CAMERA_DEVICE_KEY = "qorgau.camera.v1";
+
+export function loadCameraDeviceId(): string | null {
+  if (typeof window === "undefined") return null;
+  try {
+    return window.localStorage.getItem(CAMERA_DEVICE_KEY);
+  } catch {
+    return null;
+  }
+}
+
+export function clearCameraDeviceId(): void {
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.removeItem(CAMERA_DEVICE_KEY);
+  } catch {}
+}
+
+/**
+ * A free id for the camera's device. Never QRG-001 (a board that has not been
+ * given an id reports as it) and never an id the purge would take for an old
+ * fake when it is seen without a name (QRG-002..006): the next QRG-NNN past them.
+ */
+export function nextCameraDeviceId(existing: { id: string }[]): string {
+  const taken = existing.map((device) => ({ id: device.id })) as DeviceRecord[];
+  let id = nextDeviceId(taken);
+  while (id === "QRG-001" || isLegacyFakeDevice({ id })) {
+    taken.push({ id } as DeviceRecord);
+    id = nextDeviceId(taken);
+  }
+  return id;
+}
+
+export function saveCameraDeviceId(id: string): void {
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.setItem(CAMERA_DEVICE_KEY, id);
+  } catch {
+    // Private mode: the camera makes a new device next time, nothing worse.
+  }
 }
 
 export function isLegacyFakeDevice(record: {
@@ -345,6 +394,8 @@ export function purgeLegacyFakeDevices(): void {
             if (!e || typeof e !== "object") return false;
             const devId = normaliseId(String(e.deviceId || ""));
             if (idsToPurge.has(devId)) return false;
+            // A device that survived the purge keeps its alerts, whatever its id looks like.
+            if (remainingIds.has(devId)) return true;
             if (
               isLegacyFakeDevice({
                 id: devId,

@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 
+import { AlarmPhotos } from "@/components/AlarmPhotos";
 import { StatusPill } from "@/components/StatusPill";
 import { AudioVisualizer } from "@/components/AudioVisualizer";
 import { useDebugMode } from "@/context/DebugModeContext";
@@ -16,6 +17,7 @@ import {
   SOUND_CLASSES,
   SOUND_CLASS_LABELS,
   SOURCE_LABELS,
+  VISION_CLASS_LABELS,
   topSoundClass,
   type Classification,
   type Device,
@@ -187,6 +189,8 @@ export function DevicePanel({
   const gpsAge = gpsAgeSeconds(board?.gps);
   const manualGps = manualGpsPosition(board?.gps);
   const name = displayDeviceName(shown, t);
+  // The laptop camera: no level, no spectrum, no sound classes to show.
+  const camera = (shown.live?.source ?? shown.lastSource) === "camera";
 
   const writeId = async () => {
     if (!board) return;
@@ -260,18 +264,25 @@ export function DevicePanel({
             <StatusPill status={shown.status} />
             <span className="min-w-0 text-[13px] leading-snug text-muted">
               {alert
-                ? shown.soundType
-                  ? t("Обнаружено: {sound}", { sound: shown.soundType.toLowerCase() })
-                  : t("Обнаружен неопознанный звук")
+                ? shown.vision
+                  ? t("Обнаружено: {sound}", { sound: VISION_CLASS_LABELS[shown.vision].toLowerCase() })
+                  : shown.soundType
+                    ? t("Обнаружено: {sound}", { sound: shown.soundType.toLowerCase() })
+                    : t("Обнаружен неопознанный звук")
                 : offline
                   ? shown.lastSignal
                     ? t("Молчит. Последний сигнал {when}", { when: formatRelativeTime(shown.lastSignal, now) })
                     : t("Ещё ни разу не выходило на связь")
-                  : top && top.name !== "other"
-                    ? t("{sound} — безопасный звук.", { sound: SOUND_CLASS_LABELS[top.name] })
-                    : t("Слушает. Ничего необычного.")}
+                  : camera
+                    ? t("Камера смотрит. Никого нет.")
+                    : top && top.name !== "other"
+                      ? t("{sound} — безопасный звук.", { sound: SOUND_CLASS_LABELS[top.name] })
+                      : t("Слушает. Ничего необычного.")}
             </span>
           </div>
+
+          {/* What the camera saw when it raised an alert. */}
+          <AlarmPhotos key={shown.id} deviceId={shown.id} now={now} />
 
           {/* The board's own decision — the thing that would travel over LoRa.
               Shown next to the site's so a disagreement is visible, not hidden.
@@ -472,7 +483,7 @@ export function DevicePanel({
           )}
 
           {/* Live audio diagram / oscilloscope */}
-          {debug && shown.live && (
+          {debug && shown.live && !camera && (
             <div className="mt-4">
               <AudioVisualizer
                 live={shown.live}
@@ -500,15 +511,17 @@ export function DevicePanel({
                 ))}
               </ul>
               <p className="mt-2.5 text-[11px] text-faint">
-                {t("Источник: {source} · уровень {level} дБ", {
-                  source: SOURCE_LABELS[shown.live.source],
-                  level: shown.live.rms.toFixed(0),
-                })}
+                {camera
+                  ? t("Источник: {source}", { source: SOURCE_LABELS[shown.live.source] })
+                  : t("Источник: {source} · уровень {level} дБ", {
+                      source: SOURCE_LABELS[shown.live.source],
+                      level: shown.live.rms.toFixed(0),
+                    })}
               </p>
             </div>
           )}
 
-          {debug && shown.classification && (
+          {debug && shown.classification && !camera && (
             <ClassificationSection
               classification={shown.classification}
               stale={offline}

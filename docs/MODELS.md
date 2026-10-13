@@ -229,3 +229,36 @@ first answer after the microphone was switched on took ~350 ms (the first run of
   network itself.
 
 Known: rain after silence still shows "Birds" / "Dog" for a few tenths of a second now and then (this was so before).
+
+# Laptop camera: person, vehicle, weapon
+
+The Camera panel watches the laptop/USB camera with two small YOLOv8 detectors, run in the browser in their
+own Web Worker (`src/lib/vision/vision.worker.ts`) with a separate ONNX Runtime Web instance, so a slow camera
+frame never queues in front of YAMNet. Sources, licences and export commands:
+`scripts/fixtures/vision/SOURCES.md`.
+
+| File | What |
+|---|---|
+| `public/models/vision-coco.onnx` | YOLOv8n, COCO (80 classes), 13 MB. Used: person → *person*; bicycle, car, motorcycle, bus, truck → *vehicle* |
+| `public/models/vision-weapon.onnx` | YOLOv8 gun detector, one class → *weapon*, int8 (dynamic quantisation), 11 MB |
+
+Both take `images` [1, 3, 640, 640] (RGB 0..1, letterboxed, grey 114 padding) and answer `output0`
+[1, 4 + classes, 8400]. Preprocessing, decoding and per-class NMS (IoU 0.45) are pure functions in
+`src/lib/vision/yolo.ts`; thresholds are person 0.5, vehicle 0.5, weapon 0.45 (`VISION_THRESHOLDS`).
+
+`src/lib/vision/tracker.ts` turns frames into an alert: a class must be seen in **2 frames in a row**, the
+alert is **held 5 s** after it was last seen (or 2.5 frame intervals, whichever is longer, so one missed frame
+on a slow laptop does not drop and re-raise it), the priority is weapon > person > vehicle. A JPEG of the frame
+with its boxes is saved (IndexedDB, at most 60, `src/lib/vision/photos.ts`) when an alert starts, when it
+changes to a higher-priority class, and at most once per 30 s while it continues; the device card shows them
+under "Alarm snapshots". The camera reports as its own device, "Laptop camera".
+
+`scripts/test-vision.mjs` (part of `npm test`) runs both shipped models with onnxruntime-node on the fixture
+photos through the site's own preprocessing and decoding: bus → person, truck → vehicle, rifle and pistol →
+weapon, an empty forest painting → nothing.
+
+Speed: both models together take about 2 s per frame on a 2017 AMD A12 laptop in Node and about 4 s in
+Chromium (wasm, one thread), so on such a laptop the camera answers every few seconds, not every video
+frame; a confirmed alarm then takes two answers. A modern laptop is several times faster. In service mode the panel shows the time per frame and
+has **Test on an image**, which puts a still image "in front of the camera" for three frames (the same alarm
+and snapshot path), so the weapon alarm can be shown without a weapon.

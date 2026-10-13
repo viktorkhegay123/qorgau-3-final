@@ -14,7 +14,7 @@ import { DeviceMarker } from "@/components/DeviceMarker";
 import { STATUS_LABELS } from "@/components/StatusPill";
 import { displayDeviceName } from "@/lib/devices/store";
 import { SATELLITE_STYLE } from "@/lib/mapStyles";
-import type { Device } from "@/lib/types";
+import { VISION_CLASS_LABELS, type Device } from "@/lib/types";
 
 /** Ile-Alatau National Park, south of Almaty. */
 const INITIAL_VIEW = {
@@ -110,7 +110,11 @@ export function DeviceMap({ devices, selectedId, onSelect, mapRef, pick = null }
           >
             <button
               type="button"
-              aria-label={`${displayDeviceName(device, t)}, ${t(STATUS_LABELS[device.status])}`}
+              aria-label={`${displayDeviceName(device, t)}, ${t(STATUS_LABELS[device.status])}${
+                device.status === "alert" && (device.vision || device.soundType)
+                  ? `, ${device.vision ? VISION_CLASS_LABELS[device.vision] : device.soundType}`
+                  : ""
+              }`}
               className="cursor-pointer border-0 bg-transparent p-0 transition-transform duration-300 ease-apple hover:scale-110"
             >
               <DeviceMarker device={device} selected={device.id === selectedId} />

@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { MapRef } from "react-map-gl/maplibre";
 
+import { CameraPanel } from "@/components/CameraPanel";
 import { DeviceForm, type DeviceFormValues } from "@/components/DeviceForm";
 import { DeviceList } from "@/components/DeviceList";
 import { DeviceMap, type LatLng } from "@/components/DeviceMap";
@@ -18,7 +19,16 @@ import { useDeviceStore } from "@/hooks/useDeviceStore";
 import { useDevices } from "@/hooks/useDevices";
 import { useNow } from "@/hooks/useNow";
 import { useReadings } from "@/hooks/useReadings";
-import { PARK_CENTER, displayDeviceName, isLegacyFakeDevice, normaliseId } from "@/lib/devices/store";
+import {
+  PARK_CENTER,
+  displayDeviceName,
+  isLegacyFakeDevice,
+  clearCameraDeviceId,
+  loadCameraDeviceId,
+  nextCameraDeviceId,
+  normaliseId,
+  saveCameraDeviceId,
+} from "@/lib/devices/store";
 import { distanceMeters } from "@/lib/geo";
 import { manualGpsPosition, mayAutoPlaceFromCached, type GpsPlacementSource } from "@/lib/gps";
 import { tr } from "@/lib/i18n";
@@ -62,7 +72,7 @@ export function MonitorView() {
   // memory, the classifier in the bundle. The site is static files, so it
   // opens from a URL with nothing installed — and nothing is faked to get there.
   const store = useDeviceStore();
-  const { readings, summaries, publish, forget, sensitivity, setSensitivity } = useReadings();
+  const { readings, summaries, publish, publishVision, forget, sensitivity, setSensitivity } = useReadings();
   const devices = useDevices(store.records, readings, summaries);
   const now = useNow();
   const mapRef = useRef<MapRef | null>(null);
@@ -72,18 +82,46 @@ export function MonitorView() {
   const [listOpen, setListOpen] = useState(false);
   const [sensorDeviceId, setSensorDeviceId] = useState("");
   const [micOn, setMicOn] = useState(false);
+  const [cameraOn, setCameraOn] = useState(false);
+  // The device the laptop camera reports as, remembered across reloads.
+  const [cameraStoredId, setCameraStoredId] = useState<string | null>(null);
   const [notice, setNotice] = useState<Notice | null>(null);
 
   const [form, setForm] = useState<FormState | null>(null);
   const [picking, setPicking] = useState(false);
   const [draft, setDraft] = useState<LatLng | null>(null);
 
+  useEffect(() => setCameraStoredId(loadCameraDeviceId()), []);
+  const cameraDeviceId = useMemo(
+    () => (cameraStoredId && store.records.some((record) => record.id === cameraStoredId) ? cameraStoredId : null),
+    [store.records, cameraStoredId],
+  );
+  const cameraIdRef = useRef<string | null>(null);
+  cameraIdRef.current = cameraDeviceId;
+
+  // Name and spot of a device at the moment its camera snapshot is taken.
+  const recordsRef = useRef(store.records);
+  recordsRef.current = store.records;
+  const describeDevice = useCallback((id: string) => {
+    const record = recordsRef.current.find((item) => item.id === id);
+    return record ? { name: record.name, lat: record.lat, lng: record.lng } : null;
+  }, []);
+
+  // The camera's device was deleted (or everything was cleared): forget its id,
+  // so the next "turn camera on" makes a fresh one instead of a dangling link.
+  useEffect(() => {
+    if (!store.hydrated || !cameraStoredId || cameraDeviceId) return;
+    clearCameraDeviceId();
+    setCameraStoredId(null);
+  }, [store.hydrated, cameraStoredId, cameraDeviceId]);
+
   // The laptop's own sound needs a device to report as; keep the choice valid
   // as the roster changes, and pick the first one until the user chooses.
+  // Never the camera's device: sound and picture would overwrite each other.
   useEffect(() => {
-    if (store.records.some((record) => record.id === sensorDeviceId)) return;
-    setSensorDeviceId(store.records[0]?.id ?? "");
-  }, [store.records, sensorDeviceId]);
+    if (store.records.some((record) => record.id === sensorDeviceId && record.id !== cameraDeviceId)) return;
+    setSensorDeviceId(store.records.find((record) => record.id !== cameraDeviceId)?.id ?? "");
+  }, [store.records, sensorDeviceId, cameraDeviceId]);
 
   useEffect(() => {
     if (!notice) return;
@@ -115,7 +153,14 @@ export function MonitorView() {
   // the user then drags it to where the trap actually stands.
   const resolveDevice = useCallback(
     (boardId: string, initialGps?: LatLng): string => {
-      const id = normaliseId(boardId);
+      let id = normaliseId(boardId);
+      // A board never reports as the laptop camera's device: it would overwrite
+      // the picture with sound. Such a board gets a device of its own.
+      if (id === cameraIdRef.current) {
+        const other = store.records.find((record) => record.id !== id && record.origin === "board");
+        if (other) return other.id;
+        id = store.suggestId();
+      }
       if (store.has(id)) return id;
       if (isLegacyFakeDevice({ id }) && id !== "QRG-001") {
         return "QRG-001";
@@ -169,7 +214,7 @@ export function MonitorView() {
   // The laptop microphone must work on a fresh browser too: with no device on the
   // map it makes one for itself, at the middle of the view, named "Laptop".
   const ensureLaptopDevice = useCallback((): string => {
-    const existing = store.records[0];
+    const existing = store.records.find((record) => record.id !== cameraDeviceId);
     if (existing) return existing.id;
     const at = viewCenter();
     const record = store.add({
@@ -183,6 +228,32 @@ export function MonitorView() {
     setNotice({
       title: tr("Добавлено устройство «Тестовый микрофон»"),
       text: tr("Микрофон ноутбука отчитывается от него. Перетащите его на карте, куда нужно."),
+    });
+    return record.id;
+  }, [store, viewCenter, cameraDeviceId]);
+
+  // The laptop camera gets a device of its own, made the same way; a deleted
+  // one is not brought back until the camera is switched on again.
+  const ensureCameraDevice = useCallback((): string => {
+    const known = loadCameraDeviceId();
+    if (known && store.has(known)) {
+      setCameraStoredId(known);
+      return known;
+    }
+    const at = viewCenter();
+    const record = store.add({
+      id: nextCameraDeviceId(store.records),
+      name: tr("Камера ноутбука"),
+      lat: at.lat,
+      lng: at.lng,
+      origin: "manual",
+      followGps: false,
+    });
+    saveCameraDeviceId(record.id);
+    setCameraStoredId(record.id);
+    setNotice({
+      title: tr("Добавлено устройство «Камера ноутбука»"),
+      text: tr("Камера ноутбука отчитывается от него. Перетащите его на карте, куда нужно."),
     });
     return record.id;
   }, [store, viewCenter]);
@@ -275,13 +346,13 @@ export function MonitorView() {
   );
 
   const listeningBoards = boards.boards.filter((board) => board.state === "listening").length;
-  const connection: ConnectionState = listeningBoards > 0 || micOn ? "live" : "idle";
-  const connectionDetail =
-    listeningBoards > 0
-      ? `${listeningBoards} ${plural(listeningBoards, "плата", "платы", "плат")}${micOn ? ` + ${t("микрофон")}` : ""}`
-      : micOn
-        ? t("микрофон")
-        : undefined;
+  const connection: ConnectionState = listeningBoards > 0 || micOn || cameraOn ? "live" : "idle";
+  const connectionParts = [
+    ...(listeningBoards > 0 ? [`${listeningBoards} ${plural(listeningBoards, "плата", "платы", "плат")}`] : []),
+    ...(micOn ? [t("микрофон")] : []),
+    ...(cameraOn ? [t("камера")] : []),
+  ];
+  const connectionDetail = connectionParts.length > 0 ? connectionParts.join(" + ") : undefined;
 
   const visible = useMemo(
     () => (filter === "all" ? devices : devices.filter((device) => device.status === filter)),
@@ -299,6 +370,12 @@ export function MonitorView() {
     [boards.boards, selected],
   );
 
+
+  // Boards and the laptop microphone never report as the camera's device.
+  const sensorDevices = useMemo(
+    () => devices.filter((device) => device.id !== cameraDeviceId),
+    [devices, cameraDeviceId],
+  );
 
   const sensorTarget = useMemo(
     () => devices.find((device) => device.id === sensorDeviceId) ?? null,
@@ -494,13 +571,17 @@ export function MonitorView() {
             {t("Устройства")}
           </button>
 
-          {/* The sensor panel shows only board connection outside service mode and
-              gets out of the way while a point is being picked, but it stays
-              mounted: it runs the neural net for the boards, so unmounting it
+          {/* The sensor and camera panels get out of the way while a point is
+              being picked, but they stay mounted: they run the neural nets for
+              the boards, the microphone and the camera, so unmounting them
               would switch recognition off. */}
           <div className={!picking ? "contents" : "hidden"}>
+            {/* Top-left: the basemap pill owns the top-right, and the map
+                attribution must stay visible bottom-left — it is the tile
+                licensing condition. The column itself lets clicks through. */}
+            <div className="pointer-events-none absolute inset-x-4 top-16 z-30 flex max-h-[calc(100%-5rem)] flex-col gap-3 md:inset-x-auto md:left-4 md:top-4 md:z-10 md:max-h-[calc(100%-2rem)] md:w-[360px] lg:w-[380px]">
             <SensorPanel
-              devices={devices}
+              devices={sensorDevices}
               boards={boards}
               sensorDeviceId={sensorDeviceId}
               onSensorDeviceChange={setSensorDeviceId}
@@ -512,6 +593,14 @@ export function MonitorView() {
               onSensitivityChange={setSensitivity}
               onEnsureDevice={ensureLaptopDevice}
             />
+            <CameraPanel
+              deviceId={cameraDeviceId}
+              onEnsureDevice={ensureCameraDevice}
+              publishVision={publishVision}
+              onCameraChange={setCameraOn}
+              describeDevice={describeDevice}
+            />
+            </div>
           </div>
 
           {notice && !picking && <MapNotice title={notice.title}>{notice.text}</MapNotice>}

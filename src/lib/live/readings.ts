@@ -11,6 +11,7 @@ import {
   type DeviceStatus,
   type ReadingSource,
   type SoundClass,
+  type VisionClass,
 } from "@/lib/types";
 
 /**
@@ -52,6 +53,8 @@ export interface LiveReading {
   /** How many frames in a row have now voted for this same dangerous class. */
   streak: number;
   features?: Features;
+  /** Camera readings: what is in view while the alert is latched. */
+  vision?: VisionClass | null;
 }
 
 /**

@@ -10,6 +10,7 @@ import {
   saveDevices,
 } from "@/lib/devices/store";
 import type { DeviceRecord } from "@/lib/types";
+import { clearPhotos } from "@/lib/vision/photos";
 
 export type DeviceInput = Omit<DeviceRecord, "createdAt" | "origin" | "followGps"> & {
   origin?: DeviceRecord["origin"];
@@ -137,8 +138,10 @@ export function useDeviceStore(): DeviceStore {
         window.localStorage.removeItem("qorgau.readings.v1");
         window.localStorage.removeItem("qorgau.events.v1");
         window.localStorage.removeItem("qorgau.bindings.v1");
+        window.localStorage.removeItem("qorgau.camera.v1");
       } catch {}
     }
+    void clearPhotos();
   }, [commit]);
 
   const suggestId = useCallback(() => nextDeviceId(latest.current), []);

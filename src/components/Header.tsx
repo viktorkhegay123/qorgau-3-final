@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { CloudControls } from "@/components/CloudControls";
 import { useDebugMode } from "@/context/DebugModeContext";
 import { useLang } from "@/context/LanguageContext";
 import { useTheme } from "@/context/ThemeContext";
@@ -38,7 +39,7 @@ export function Header({ connection, detail }: HeaderProps) {
           </span>
         </Link>
 
-        <div className="flex items-center gap-3 text-[13px] text-muted sm:gap-5">
+        <div className="flex items-center gap-1.5 text-[13px] text-muted sm:gap-5">
           <div
             role="group"
             aria-label={t("Язык")}
@@ -66,7 +67,10 @@ export function Header({ connection, detail }: HeaderProps) {
             >
               <span className={`h-1.5 w-1.5 rounded-full ${state.dot}`} />
               <span className="hidden sm:inline">{t(state.label)}</span>
-              <span className="sm:hidden">{connection === "live" ? t("В эфире") : t("Офлайн")}</span>
+              {/* Service mode on a phone: no room for the word, the dot (and its colour) stays. */}
+              <span className={debug ? "hidden" : "sm:hidden"}>
+                {connection === "live" ? t("В эфире") : t("Офлайн")}
+              </span>
               {detail && <span className="hidden sm:inline">· {detail}</span>}
             </span>
           ) : (
@@ -78,6 +82,9 @@ export function Header({ connection, detail }: HeaderProps) {
             </Link>
           )}
 
+          {/* The cloud of snapshots: sign in, the gallery, sign out. Nothing without its settings. */}
+          <CloudControls />
+
           {/* Only while service mode is on: a reminder that it is on, and the way out.
               The way in is a quiet link at the bottom of the device list. */}
           {debug && (
@@ -87,7 +94,23 @@ export function Header({ connection, detail }: HeaderProps) {
               aria-label={t("Выйти из сервисного режима")}
               className="rounded-full bg-accent-soft px-2.5 py-1 text-[12px] font-medium text-accent transition-all duration-300 ease-apple hover:opacity-80"
             >
-              {t("Сервисный режим")} · <span className="underline underline-offset-2">{t("Выйти")}</span>
+              {/* On a phone the header has no room for the words: a wrench says it. */}
+              <svg
+                width="12"
+                height="12"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                aria-hidden="true"
+                className="mr-1 inline align-[-1px] sm:hidden"
+              >
+                <path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z" />
+              </svg>
+              <span className="hidden sm:inline">{t("Сервисный режим")} · </span>
+              <span className="underline underline-offset-2">{t("Выйти")}</span>
             </button>
           )}
 

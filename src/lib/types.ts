@@ -104,6 +104,41 @@ export const SOURCE_LABELS: Record<ReadingSource, string> = {
   },
 };
 
+/**
+ * What the laptop camera tells apart. Kept apart from `SoundClass`: those
+ * codes travel in LoRa packets and must match the firmware.
+ */
+export const VISION_CLASSES = ["person", "vehicle", "weapon"] as const;
+
+export type VisionClass = (typeof VISION_CLASSES)[number];
+
+export const VISION_CLASS_LABELS: Record<VisionClass, string> = {
+  get person() {
+    return tr("Человек");
+  },
+  get vehicle() {
+    return tr("Транспорт");
+  },
+  get weapon() {
+    return tr("Оружие");
+  },
+};
+
+/**
+ * The sound class a camera verdict stands in for wherever the type demands
+ * one (classification, events). Only ever a slot: a weapon is shown as
+ * «Оружие», never as «Выстрел».
+ */
+export const VISION_SOUND_CLASS: Record<VisionClass, SoundClass> = {
+  person: "voice",
+  vehicle: "vehicle",
+  weapon: "gunshot",
+};
+
+export function isVisionClass(value: unknown): value is VisionClass {
+  return typeof value === "string" && (VISION_CLASSES as readonly string[]).includes(value);
+}
+
 /** What a device is hearing right now, when something is listening. */
 export interface LiveInfo {
   /** ms since epoch. */
@@ -151,6 +186,8 @@ export interface Device extends DeviceRecord {
   live?: LiveInfo | null;
   /** Where the last reading came from, even after the sensor stopped. */
   lastSource: ReadingSource | null;
+  /** What the camera sees while its alert is latched; absent for sound. */
+  vision?: VisionClass | null;
 }
 
 export type DeviceFilter = "all" | "alert" | "online" | "offline";
@@ -170,6 +207,10 @@ export interface SoundEvent {
   lng?: number;
   deviceName?: string;
   photoUrl?: string;
+  /** Camera alerts: what was seen. `sound` then only fills the slot. */
+  vision?: VisionClass;
+  /** Camera alerts: the snapshot's key in IndexedDB (src/lib/vision/photos.ts). */
+  photoId?: string;
 }
 
 /** The class the model is most confident about, or null without a breakdown. */

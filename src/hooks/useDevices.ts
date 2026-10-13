@@ -45,6 +45,7 @@ function compose(
           soundType: status === "alert" ? reading.soundType : null,
           classification: reading.classification,
           lastSource: reading.source,
+          vision: status === "alert" ? (reading.vision ?? null) : null,
           live:
             status === "offline"
               ? null

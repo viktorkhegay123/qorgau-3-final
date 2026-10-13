@@ -597,9 +597,8 @@ export function SensorPanel({
           : t("не слушает");
 
   return (
-    // Top-left: the basemap pill owns the top-right, and the map attribution
-    // must stay visible bottom-left — it is the tile licensing condition.
-    <div className="glass scrollbar-none absolute inset-x-4 top-16 z-30 max-h-[calc(100%-5rem)] overflow-y-auto rounded-2xl shadow-lifted md:z-10 md:inset-x-auto md:left-4 md:top-4 md:max-h-[calc(100%-2rem)] md:w-[360px] lg:w-[380px]">
+    // Placed by MonitorView, in a column with the camera panel.
+    <div className="glass scrollbar-none pointer-events-auto min-h-0 shrink overflow-y-auto rounded-2xl shadow-lifted">
       <button
         type="button"
         onClick={() => setOpen((v) => !v)}

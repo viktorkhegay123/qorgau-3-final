@@ -1,6 +1,7 @@
-import { isLegacyFakeDevice, purgeLegacyFakeDevices } from "@/lib/devices/store";
+import { isLegacyFakeDevice, loadDevices, purgeLegacyFakeDevices } from "@/lib/devices/store";
 import {
   SOUND_CLASSES,
+  isVisionClass,
   type Classification,
   type ReadingSource,
   type SoundClass,
@@ -79,15 +80,30 @@ function write(key: string, value: unknown): void {
   }
 }
 
+/**
+ * Ids of the devices that survived the purge. An id like QRG-002 looks like an
+ * old fake when seen without its name, but a real device that has it keeps its
+ * history: the purge already judged the record itself, with its name.
+ */
+function survivingIds(): Set<string> {
+  return new Set((loadDevices() ?? []).map((record) => record.id));
+}
+
 export function loadSummaries(): SummaryMap {
   purgeLegacyFakeDevices();
+  const surviving = survivingIds();
   const raw = read(SUMMARY_KEY);
   if (!raw || typeof raw !== "object") return {};
 
   const out: SummaryMap = {};
   for (const [deviceId, value] of Object.entries(raw as Record<string, unknown>)) {
     if (!value || typeof value !== "object") continue;
-    if (deviceId === "CAM-001" || deviceId === "MIC-001" || isLegacyFakeDevice({ id: deviceId })) continue;
+    if (
+      !surviving.has(deviceId) &&
+      (deviceId === "CAM-001" || deviceId === "MIC-001" || isLegacyFakeDevice({ id: deviceId }))
+    ) {
+      continue;
+    }
     const o = value as Record<string, unknown>;
     const classification = toClassification(o.classification);
     const at = Number(o.at);
@@ -112,6 +128,7 @@ export function saveSummaries(summaries: SummaryMap): void {
 
 export function loadEvents(): SoundEvent[] {
   purgeLegacyFakeDevices();
+  const surviving = survivingIds();
   const raw = read(EVENTS_KEY);
   if (!Array.isArray(raw)) return [];
 
@@ -134,8 +151,11 @@ export function loadEvents(): SoundEvent[] {
     const lng = typeof o.lng === "number" && Number.isFinite(o.lng) ? o.lng : undefined;
     const deviceName = typeof o.deviceName === "string" ? o.deviceName : undefined;
     const photoUrl = typeof o.photoUrl === "string" ? o.photoUrl : undefined;
+    const vision = isVisionClass(o.vision) ? o.vision : undefined;
+    const photoId = typeof o.photoId === "string" ? o.photoId : undefined;
 
     if (
+      !surviving.has(o.deviceId) &&
       isLegacyFakeDevice({
         id: o.deviceId,
         name: deviceName,
@@ -158,6 +178,8 @@ export function loadEvents(): SoundEvent[] {
       lng,
       deviceName,
       photoUrl,
+      vision,
+      photoId,
     });
   }
   return out.slice(-MAX_EVENTS);

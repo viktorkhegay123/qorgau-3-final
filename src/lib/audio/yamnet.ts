@@ -9,6 +9,7 @@
  */
 
 import { withBasePath } from "@/lib/basePath";
+import { downloadModel, getOrt } from "@/lib/ort";
 import type { AiVerdict } from "./aiClassifier";
 import { hybridVerdict, newGates, quietVerdict, threeFromAst, verdictFromHead, verdictFromThree } from "./aiThree";
 import { EMBEDDING_SIZE, predictHead, type Head } from "./head";
@@ -75,42 +76,20 @@ export function getYamnetError(): string | null {
   return loadError;
 }
 
-async function download(url: string, onProgress?: (percent: number) => void): Promise<Uint8Array> {
-  const response = await fetch(url);
-  if (!response.ok) throw new Error(`${url}: ${response.status}`);
-  const total = Number(response.headers.get("content-length")) || 0;
-  if (!response.body || !total) return new Uint8Array(await response.arrayBuffer());
-  const reader = response.body.getReader();
-  const out = new Uint8Array(total);
-  let got = 0;
-  for (;;) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    out.set(value, got);
-    got += value.length;
-    onProgress?.(Math.min(100, Math.round((got * 100) / total)));
-  }
-  return out;
-}
-
 /** Загружает модель один раз; повторные вызовы возвращают тот же результат. */
 export function loadYamnet(onProgress?: (percent: number) => void): Promise<Loaded> {
   if (loaded) return Promise.resolve(loaded);
   if (loading) return loading;
   loading = (async () => {
     try {
-      const ort = await import("onnxruntime-web/wasm");
-      ort.env.wasm.wasmPaths = withBasePath("/models/ort/");
-      // Один поток: не нужен заголовок cross-origin isolation, а модели хватает.
-      ort.env.wasm.numThreads = 1;
-      // В отдельном потоке: ответ модели не задерживает кадры звука и интерфейс.
-      ort.env.wasm.proxy = true;
+      // Настройки движка общие с камерой: их ставит src/lib/ort.ts.
+      const ort = await getOrt();
       const optionalHead = (file: string) =>
         fetch(withBasePath(`/models/${file}`))
           .then((r) => (r.ok ? (r.json() as Promise<Head>) : null))
           .catch(() => null);
       const [model, names, defaultHead, frameHead] = await Promise.all([
-        download(withBasePath("/models/yamnet.onnx"), onProgress),
+        downloadModel(withBasePath("/models/yamnet.onnx"), onProgress),
         fetch(withBasePath("/models/yamnet-classes.json")).then((r) => r.json() as Promise<string[]>),
         // Не обязательны: без них работают готовые пороги.
         optionalHead("head-default.json"),

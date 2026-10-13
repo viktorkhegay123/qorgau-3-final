@@ -1,4 +1,5 @@
 import type { Metadata, Viewport } from "next";
+import { CloudAuthProvider } from "@/context/CloudAuthContext";
 import { DebugModeProvider } from "@/context/DebugModeContext";
 import { LanguageProvider } from "@/context/LanguageContext";
 import { ThemeProvider } from "@/context/ThemeContext";
@@ -30,7 +31,9 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
       <body className="font-sans antialiased">
         <ThemeProvider>
           <LanguageProvider>
-            <DebugModeProvider>{children}</DebugModeProvider>
+            <DebugModeProvider>
+              <CloudAuthProvider>{children}</CloudAuthProvider>
+            </DebugModeProvider>
           </LanguageProvider>
         </ThemeProvider>
       </body>

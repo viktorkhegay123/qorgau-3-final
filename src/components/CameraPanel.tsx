@@ -1,0 +1,693 @@
+"use client";
+
+import { useCallback, useEffect, useRef, useState } from "react";
+
+import { useDebugMode } from "@/context/DebugModeContext";
+import { useLang } from "@/context/LanguageContext";
+import type { PublishVision } from "@/hooks/useReadings";
+import { localeOf, tr } from "@/lib/i18n";
+import { VISION_CLASS_LABELS, type VisionClass } from "@/lib/types";
+import { detect, isVisionReady, loadVision, sourceSize, type Detection } from "@/lib/vision/detector";
+import { savePhoto } from "@/lib/vision/photos";
+import { VisionTracker, type TrackerUpdate } from "@/lib/vision/tracker";
+import type { VisionBox } from "@/lib/vision/yolo";
+
+/**
+ * Камера ноутбука как ещё один датчик. Две сети YOLOv8 смотрят в кадр: человек,
+ * транспорт, оружие. Подтверждённая находка (два кадра подряд) поднимает
+ * тревогу на устройстве «Камера ноутбука» — так же, как звук, — а кадр с
+ * рамками сохраняется в IndexedDB и виден в карточке устройства.
+ *
+ * Панель смонтирована всегда, даже свёрнутая: в ней живёт цикл распознавания,
+ * и размонтировать её значило бы выключить камеру.
+ */
+
+/** Пауза между кадрами, не меньше. На медленном ноутбуке она равна времени распознавания. */
+const PAUSE_MS = 300;
+
+/** Столько неудачных кадров подряд — и камера сообщает об ошибке вместо «никого нет». */
+const MAX_FAILURES = 3;
+
+/** Сколько кадров подряд проверочный снимок стоит «перед камерой»: тревоге нужно два. */
+const TEST_FRAMES = 3;
+
+/** Снимок тревоги не крупнее этого по длинной стороне: хватает, чтобы разглядеть. */
+const SNAPSHOT_MAX_SIDE = 1280;
+
+/** Цвет рамок на снимке — тот же, что у тревоги на сайте (#E8705F). */
+const BOX_COLOR = "#E8705F";
+
+type Phase = "off" | "starting" | "loading" | "watching" | "error";
+
+interface CameraPanelProps {
+  /** The camera's own device, while it exists in the roster. */
+  deviceId: string | null;
+  /** Makes the camera's device when there is none yet; returns its id. */
+  onEnsureDevice: () => string;
+  publishVision: PublishVision;
+  /** Tells the parent whether the camera is on, for the header pill. */
+  onCameraChange: (on: boolean) => void;
+  /** The device's name and spot on the map, stored with each snapshot for the cloud copy. */
+  describeDevice?: (deviceId: string) => { name: string; lat: number; lng: number } | null;
+}
+
+interface TestRun {
+  image: HTMLImageElement;
+  framesLeft: number;
+  /** Самая уверенная рамка каждого класса за всю проверку. */
+  best: Map<VisionClass, number>;
+}
+
+function label(box: { cls: VisionClass; score: number }): string {
+  return `${VISION_CLASS_LABELS[box.cls]} ${Math.round(box.score * 100)}%`;
+}
+
+/** Самая уверенная рамка каждого класса, строками: «Оружие 81%». */
+function reasonsOf(boxes: readonly VisionBox[]): string[] {
+  const best = new Map<VisionClass, number>();
+  for (const box of boxes) best.set(box.cls, Math.max(best.get(box.cls) ?? 0, box.score));
+  return [...best.entries()].sort((a, b) => b[1] - a[1]).map(([cls, score]) => label({ cls, score }));
+}
+
+function cameraError(err: unknown): string {
+  const name = err instanceof Error ? err.name : "";
+  if (name === "NotAllowedError" || name === "SecurityError") {
+    return tr("Браузер не дал доступ к камере. Разрешите его в адресной строке и нажмите ещё раз.");
+  }
+  if (name === "NotFoundError" || name === "OverconstrainedError") {
+    return tr("Камера не найдена. Подключите камеру и попробуйте ещё раз.");
+  }
+  if (name === "NotReadableError" || name === "AbortError") {
+    return tr("Камера занята другой программой (Zoom, Teams, другая вкладка). Закройте её и попробуйте ещё раз.");
+  }
+  return tr("Камера не включилась: {msg}", { msg: err instanceof Error ? err.message : String(err) });
+}
+
+/** Кадр с рамками и подписями → JPEG. */
+async function renderSnapshot(source: CanvasImageSource, width: number, height: number, boxes: readonly VisionBox[]): Promise<Blob | null> {
+  const k = Math.min(1, SNAPSHOT_MAX_SIDE / Math.max(width, height));
+  const canvas = document.createElement("canvas");
+  canvas.width = Math.round(width * k);
+  canvas.height = Math.round(height * k);
+  const ctx = canvas.getContext("2d");
+  if (!ctx) return null;
+  ctx.drawImage(source, 0, 0, canvas.width, canvas.height);
+
+  const line = Math.max(2, Math.round(canvas.width / 240));
+  const font = Math.max(12, Math.round(canvas.width / 40));
+  ctx.lineWidth = line;
+  ctx.font = `600 ${font}px system-ui, sans-serif`;
+  ctx.textBaseline = "top";
+  for (const box of boxes) {
+    const x = box.x * k;
+    const y = box.y * k;
+    ctx.strokeStyle = BOX_COLOR;
+    ctx.strokeRect(x, y, box.width * k, box.height * k);
+    const text = label(box);
+    const tagW = ctx.measureText(text).width + font * 0.6;
+    const tagH = font * 1.4;
+    const tagY = y >= tagH ? y - tagH : y;
+    ctx.fillStyle = BOX_COLOR;
+    ctx.fillRect(x - line / 2, tagY, tagW, tagH);
+    ctx.fillStyle = "#FFFFFF";
+    ctx.fillText(text, x - line / 2 + font * 0.3, tagY + font * 0.2);
+  }
+
+  // Время снимка в углу: снимок может уйти дальше, чем карточка устройства.
+  const stamp = new Date().toLocaleString(localeOf(), {
+    day: "2-digit",
+    month: "2-digit",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+  });
+  const stampW = ctx.measureText(stamp).width + font * 0.6;
+  ctx.fillStyle = "rgba(0, 0, 0, 0.55)";
+  ctx.fillRect(0, canvas.height - font * 1.4, stampW, font * 1.4);
+  ctx.fillStyle = "#FFFFFF";
+  ctx.fillText(stamp, font * 0.3, canvas.height - font * 1.2);
+
+  return new Promise((resolve) => canvas.toBlob(resolve, "image/jpeg", 0.8));
+}
+
+export function CameraPanel({ deviceId, onEnsureDevice, publishVision, onCameraChange, describeDevice }: CameraPanelProps) {
+  const { t } = useLang();
+  const { debug } = useDebugMode();
+
+  const [open, setOpen] = useState(true);
+  const [phase, setPhase] = useState<Phase>("off");
+  const [error, setError] = useState<string | null>(null);
+  const [progress, setProgress] = useState<number | null>(null);
+  // Where the last answer came from: its boxes are drawn only over that picture.
+  const [detection, setDetection] = useState<(Detection & { from: "video" | "image" }) | null>(null);
+  const [update, setUpdate] = useState<TrackerUpdate | null>(null);
+  const [testUrl, setTestUrl] = useState<string | null>(null);
+  const [testing, setTesting] = useState(false);
+  const [testResult, setTestResult] = useState<string | null>(null);
+  const [savedAt, setSavedAt] = useState<number | null>(null);
+
+  const videoRef = useRef<HTMLVideoElement | null>(null);
+  const streamRef = useRef<MediaStream | null>(null);
+  const frameRef = useRef<HTMLCanvasElement | null>(null);
+  const trackerRef = useRef(new VisionTracker());
+  const timerRef = useRef<number | null>(null);
+  // Номер цикла: выключение и новое включение не должны оставить два цикла сразу.
+  const loopRef = useRef(0);
+  const loopRunningRef = useRef(false);
+  const deviceRef = useRef<string | null>(null);
+  const testRef = useRef<TestRun | null>(null);
+  const publishRef = useRef(publishVision);
+  publishRef.current = publishVision;
+  const describeRef = useRef(describeDevice);
+  describeRef.current = describeDevice;
+  // Bumped by every stop: an await that resumes after it belongs to the past.
+  const sessionRef = useRef(0);
+  const mountedRef = useRef(true);
+  const failuresRef = useRef(0);
+  const lastCycleRef = useRef<number | null>(null);
+  const lastDetectMsRef = useRef(0);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    // Start collapsed on small screens, like the sensor panel: the map comes first.
+    if (typeof window !== "undefined" && window.innerWidth < 768) setOpen(false);
+  }, []);
+
+  const watching = phase === "watching";
+  useEffect(() => onCameraChange(watching), [watching, onCameraChange]);
+
+  const stopLoop = useCallback(() => {
+    loopRef.current += 1;
+    loopRunningRef.current = false;
+    if (timerRef.current !== null) window.clearTimeout(timerRef.current);
+    timerRef.current = null;
+  }, []);
+
+  const stop = useCallback(() => {
+    // Anything still awaiting (camera permission, model download) is now stale.
+    sessionRef.current += 1;
+    stopLoop();
+    for (const track of streamRef.current?.getTracks() ?? []) {
+      track.onended = null;
+      track.stop();
+    }
+    streamRef.current = null;
+    if (videoRef.current) videoRef.current.srcObject = null;
+    testRef.current = null;
+    trackerRef.current.reset();
+    failuresRef.current = 0;
+    lastCycleRef.current = null;
+    setTesting(false);
+    setDetection(null);
+    setUpdate(null);
+    setProgress(null);
+    setPhase((current) => (current === "error" ? current : "off"));
+  }, [stopLoop]);
+
+  // Камера не должна остаться включённой, когда со страницы ушли.
+  useEffect(() => stop, [stop]);
+
+  // The camera's device was deleted: nothing left to report as.
+  useEffect(() => {
+    if (deviceId === null && deviceRef.current !== null && (streamRef.current || testRef.current)) stop();
+    if (deviceId === null) deviceRef.current = null;
+  }, [deviceId, stop]);
+
+  /** Сохраняет кадр тревоги; null, если сохранить не вышло. */
+  const saveSnapshot = useCallback(
+    async (source: CanvasImageSource, found: Detection, cls: VisionClass, score: number): Promise<string | null> => {
+      const target = deviceRef.current;
+      if (!target) return null;
+      try {
+        const blob = await renderSnapshot(source, found.width, found.height, found.boxes);
+        if (!blob) return null;
+        const where = describeRef.current?.(target) ?? null;
+        const id = await savePhoto({
+          deviceId: target,
+          at: Date.now(),
+          vision: cls,
+          score,
+          blob,
+          deviceName: where?.name,
+          lat: where?.lat ?? null,
+          lng: where?.lng ?? null,
+        });
+        if (id) setSavedAt(Date.now());
+        return id;
+      } catch (err) {
+        console.warn("[QORGAU] snapshot failed:", err);
+        return null;
+      }
+    },
+    [],
+  );
+
+  const failRef = useRef<(message: string) => void>(() => {});
+
+  const ensureLoop = useCallback(() => {
+    if (loopRunningRef.current) return;
+    loopRunningRef.current = true;
+    const generation = loopRef.current;
+
+    /** One frame. Returns whether there is anything left to look at. */
+    const step = async (): Promise<boolean> => {
+      const test = testRef.current;
+      const video = videoRef.current;
+
+      // Время между кадрами: от него зависит, сколько держать тревогу.
+      const startedAt = Date.now();
+      const interval = lastCycleRef.current === null ? 0 : startedAt - lastCycleRef.current;
+      lastCycleRef.current = startedAt;
+
+      // Кадр, который распознаём, сохраняется отдельно: распознавание идёт
+      // секунды, и к его концу видео уже показывает другой кадр.
+      let source: HTMLImageElement | HTMLCanvasElement | null = null;
+      if (test) {
+        source = test.image;
+      } else if (video && streamRef.current && video.readyState >= 2 && video.videoWidth > 0) {
+        const frame = (frameRef.current ??= document.createElement("canvas"));
+        if (frame.width !== video.videoWidth) frame.width = video.videoWidth;
+        if (frame.height !== video.videoHeight) frame.height = video.videoHeight;
+        frame.getContext("2d")?.drawImage(video, 0, 0, frame.width, frame.height);
+        source = frame;
+      }
+
+      let found: Detection | null = null;
+      if (source) {
+        try {
+          found = await detect(source);
+          failuresRef.current = 0;
+        } catch (err) {
+          if (generation !== loopRef.current) return false;
+          console.warn("[QORGAU] camera frame not recognised:", err);
+          // A failed frame is not "nobody there": say nothing, and give up
+          // after a few in a row rather than reporting a blind camera as fine.
+          failuresRef.current += 1;
+          if (failuresRef.current >= MAX_FAILURES) {
+            failRef.current(
+              tr("Распознавание не работает: {msg}", { msg: err instanceof Error ? err.message : String(err) }),
+            );
+            return false;
+          }
+          return true;
+        }
+      }
+      if (generation !== loopRef.current) return false;
+      if (found) lastDetectMsRef.current = found.ms;
+
+      const boxes = found?.boxes ?? [];
+      const result = trackerRef.current.update(boxes, Date.now(), interval);
+      let photoId: string | null = null;
+      if (result.snapshot && result.alert && source && found) {
+        photoId = await saveSnapshot(source, found, result.alert, result.score);
+        if (generation !== loopRef.current) return false;
+      }
+
+      const target = deviceRef.current;
+      if (target) {
+        publishRef.current(target, {
+          alert: result.alert,
+          score: result.score,
+          alertUntil: result.alertUntil,
+          reasons: reasonsOf(boxes),
+          photoId,
+        });
+      }
+      setDetection(found ? { ...found, from: test ? "image" : "video" } : null);
+      setUpdate(result);
+
+      if (test) {
+        for (const box of boxes) test.best.set(box.cls, Math.max(test.best.get(box.cls) ?? 0, box.score));
+        test.framesLeft -= 1;
+        if (test.framesLeft <= 0) {
+          testRef.current = null;
+          setTesting(false);
+          const seen = [...test.best.entries()].sort((a, b) => b[1] - a[1]);
+          setTestResult(
+            seen.length > 0
+              ? tr("На снимке: {what}", { what: seen.map(([cls, score]) => label({ cls, score })).join(", ") })
+              : tr("На снимке ничего подозрительного."),
+          );
+        }
+      }
+
+      // Без камеры и без проверочного снимка смотреть не на что.
+      return streamRef.current !== null || testRef.current !== null;
+    };
+
+    const cycle = async () => {
+      if (generation !== loopRef.current) return;
+      let again = false;
+      try {
+        again = await step();
+      } catch (err) {
+        console.warn("[QORGAU] camera loop error:", err);
+        again = streamRef.current !== null || testRef.current !== null;
+      } finally {
+        if (generation === loopRef.current) {
+          if (again) {
+            // Пауза не короче самого распознавания: процессор не должен быть занят целиком.
+            const pause = Math.max(PAUSE_MS, lastDetectMsRef.current);
+            timerRef.current = window.setTimeout(() => void cycle(), pause);
+          } else {
+            loopRunningRef.current = false;
+          }
+        }
+      }
+    };
+
+    void cycle();
+  }, [saveSnapshot]);
+
+  const loadModels = useCallback(async () => {
+    if (isVisionReady()) return;
+    setProgress(0);
+    try {
+      await loadVision((percent) => setProgress(percent));
+    } finally {
+      setProgress(null);
+    }
+  }, []);
+
+  const start = useCallback(async () => {
+    setError(null);
+    setTestResult(null);
+    if (!navigator.mediaDevices?.getUserMedia) {
+      setError(tr("Браузер не даёт доступ к камере: откройте сайт по https или с localhost."));
+      setPhase("error");
+      return;
+    }
+    const session = sessionRef.current;
+    const stale = () => session !== sessionRef.current || !mountedRef.current;
+    deviceRef.current = onEnsureDevice();
+    setPhase("starting");
+    setOpen(true);
+
+    let media: MediaStream;
+    try {
+      media = await navigator.mediaDevices.getUserMedia({
+        video: { width: { ideal: 640 }, height: { ideal: 480 } },
+        audio: false,
+      });
+    } catch (err) {
+      if (stale()) return;
+      setError(cameraError(err));
+      setPhase("error");
+      return;
+    }
+    // Turned off (or the page left) while the browser was asking: the camera
+    // arrived too late and must not stay lit.
+    if (stale()) {
+      for (const track of media.getTracks()) track.stop();
+      return;
+    }
+    streamRef.current = media;
+    for (const track of media.getVideoTracks()) {
+      // Камеру выдернули или её забрала другая программа.
+      track.onended = () => {
+        stop();
+        setError(tr("Камера отключилась."));
+        setPhase("error");
+      };
+    }
+    const video = videoRef.current;
+    try {
+      if (video) {
+        video.srcObject = media;
+        await video.play();
+      }
+    } catch (err) {
+      if (stale()) return;
+      stop();
+      setError(cameraError(err));
+      setPhase("error");
+      return;
+    }
+    if (stale()) return;
+
+    setPhase("loading");
+    try {
+      await loadModels();
+    } catch (err) {
+      if (stale()) return;
+      stop();
+      setError(
+        tr("Модель распознавания не загрузилась: {msg}", { msg: err instanceof Error ? err.message : String(err) }),
+      );
+      setPhase("error");
+      return;
+    }
+    if (stale() || streamRef.current !== media) return; // выключили, пока грузилось
+
+    trackerRef.current.reset();
+    lastCycleRef.current = null;
+    setTestUrl(null);
+    setPhase("watching");
+    // The first answer takes a while: say at once that the camera is on.
+    const target = deviceRef.current;
+    if (target) publishRef.current(target, { alert: null, score: 0, alertUntil: 0, reasons: [] });
+    ensureLoop();
+  }, [onEnsureDevice, stop, loadModels, ensureLoop]);
+
+  const turnOff = useCallback(() => {
+    setError(null);
+    stop();
+    setPhase("off");
+  }, [stop]);
+
+  failRef.current = (message: string) => {
+    stop();
+    setError(message);
+    setPhase("error");
+  };
+
+  // Проверка без живого оружия: снимок ставится «перед камерой» на несколько кадров
+  // и проходит тот же путь — подтверждение, тревога, снимок тревоги.
+  const testImage = useCallback(
+    async (file: File) => {
+      setError(null);
+      setTestResult(null);
+      const session = sessionRef.current;
+      const stale = () => session !== sessionRef.current || !mountedRef.current;
+      const url = URL.createObjectURL(file);
+      const image = new Image();
+      image.src = url;
+      try {
+        await image.decode();
+      } catch {
+        URL.revokeObjectURL(url);
+        if (!stale()) setError(tr("Не удалось открыть снимок."));
+        return;
+      }
+      if (stale()) {
+        URL.revokeObjectURL(url);
+        return;
+      }
+      deviceRef.current = onEnsureDevice();
+      setTestUrl(url);
+      setTesting(true);
+      try {
+        await loadModels();
+      } catch (err) {
+        if (stale()) return;
+        setTesting(false);
+        setError(
+          tr("Модель распознавания не загрузилась: {msg}", { msg: err instanceof Error ? err.message : String(err) }),
+        );
+        return;
+      }
+      if (stale()) return;
+      // Без живой камеры проверка начинается с чистого листа.
+      if (!streamRef.current) {
+        trackerRef.current.reset();
+        lastCycleRef.current = null;
+      }
+      testRef.current = { image, framesLeft: TEST_FRAMES, best: new Map() };
+      ensureLoop();
+    },
+    [onEnsureDevice, loadModels, ensureLoop],
+  );
+
+  // Старый проверочный снимок больше не нужен — освобождаем память.
+  useEffect(() => {
+    if (!testUrl) return;
+    return () => URL.revokeObjectURL(testUrl);
+  }, [testUrl]);
+
+  useEffect(() => {
+    if (savedAt === null) return;
+    const timer = window.setTimeout(() => setSavedAt(null), 4000);
+    return () => window.clearTimeout(timer);
+  }, [savedAt]);
+
+  const showImage = testUrl !== null && (testing || !watching);
+  const showVideo = watching && !showImage;
+  const alert = update?.alert ?? null;
+  const boxes =
+    (showImage && detection?.from === "image") || (showVideo && detection?.from === "video") ? detection.boxes : [];
+  const frameW = detection?.width || (videoRef.current ? sourceSize(videoRef.current).width : 0) || 640;
+  const frameH = detection?.height || (videoRef.current ? sourceSize(videoRef.current).height : 0) || 480;
+  const busy = phase === "starting" || phase === "loading";
+
+  const summary =
+    phase === "watching"
+      ? alert
+        ? t("{what} в кадре", { what: VISION_CLASS_LABELS[alert] })
+        : t("смотрит")
+      : busy
+        ? progress !== null
+          ? t("загрузка {n}%", { n: progress })
+          : t("включается…")
+        : testing
+          ? t("проверка снимка…")
+          : t("выключена");
+
+  return (
+    // Shrinks less than the sensor panel above it when the column runs out of
+    // height: the video is what this card is for.
+    <div className="glass scrollbar-none pointer-events-auto min-h-0 shrink-[0.25] overflow-y-auto rounded-2xl shadow-lifted">
+      <button
+        type="button"
+        onClick={() => setOpen((v) => !v)}
+        className="flex w-full items-center justify-between gap-3 px-4 py-3 text-left"
+      >
+        <span className="flex min-w-0 items-center gap-2.5">
+          <span
+            className={`h-2 w-2 shrink-0 rounded-full transition-colors duration-300 ${
+              alert ? "animate-pulse bg-alarm" : watching ? "animate-pulse bg-accent" : "bg-faint"
+            }`}
+          />
+          <span className="text-[15px] font-medium">{t("Камера")}</span>
+          <span className={`min-w-0 truncate text-[12px] ${alert ? "font-medium text-alarm" : "text-muted"}`}>
+            {summary}
+          </span>
+        </span>
+        <svg
+          width="11"
+          height="7"
+          viewBox="0 0 11 7"
+          aria-hidden="true"
+          className={`shrink-0 text-muted transition-transform duration-300 ease-apple ${open ? "" : "rotate-180"}`}
+        >
+          <path d="M1 5.5L5.5 1L10 5.5" stroke="currentColor" strokeWidth="1.5" fill="none" strokeLinecap="round" />
+        </svg>
+      </button>
+
+      {/* Collapsed by CSS, not unmounted: the video element and the loop live here. */}
+      <div className={open ? "border-t border-edge px-4 pb-4 pt-3" : "hidden"}>
+        <div
+          className={`relative overflow-hidden rounded-xl bg-subtle transition-shadow duration-300 ${
+            alert ? "shadow-[0_0_0_2px_rgb(var(--alarm))]" : ""
+          }`}
+        >
+          <video ref={videoRef} muted playsInline className={`block w-full ${showVideo ? "" : "hidden"}`} />
+          {showImage && testUrl && (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img src={testUrl} alt={t("Проверочный снимок")} className="block w-full" />
+          )}
+
+          {boxes.map((box, index) => (
+            <span
+              key={index}
+              style={{
+                left: `${(box.x / frameW) * 100}%`,
+                top: `${(box.y / frameH) * 100}%`,
+                width: `${(box.width / frameW) * 100}%`,
+                height: `${(box.height / frameH) * 100}%`,
+              }}
+              className="pointer-events-none absolute rounded-md border-2 border-alarm"
+            >
+              {/* Above the box, or inside it when the box touches the top edge. */}
+              <span
+                className={`absolute left-0 top-0 whitespace-nowrap rounded bg-alarm px-1.5 text-[10px] font-semibold leading-[16px] text-white ${
+                  box.y / frameH > 0.06 ? "-translate-y-full" : ""
+                }`}
+              >
+                {label(box)}
+              </span>
+            </span>
+          ))}
+
+          {!showVideo && !showImage && (
+            <p className="px-3 py-6 text-center text-[12px] leading-relaxed text-faint">
+              {busy
+                ? progress !== null
+                  ? t("Загрузка моделей камеры: {n}%", { n: progress })
+                  : t("Включаю камеру…")
+                : t("Камера ищет в кадре человека, транспорт и оружие. Кадр тревоги сохраняется в карточке устройства.")}
+            </p>
+          )}
+        </div>
+
+        {(watching || testing) && (
+          <p className={`mt-2 text-[13px] font-medium ${alert ? "text-alarm" : "text-muted"}`}>
+            {alert ? t("{what} в кадре", { what: VISION_CLASS_LABELS[alert] }) : t("В кадре никого")}
+            {savedAt !== null && (
+              <span className="ml-2 text-[11px] font-normal text-faint">{t("снимок сохранён")}</span>
+            )}
+          </p>
+        )}
+
+        {phase === "loading" && progress !== null && (
+          <p className="mt-2 text-[11px] leading-relaxed text-muted">
+            {t("Первый запуск: модели камеры загружаются (около 25 МБ).")}
+          </p>
+        )}
+
+        <button
+          type="button"
+          onClick={() => (watching ? turnOff() : void start())}
+          disabled={busy}
+          className={`mt-2 w-full rounded-xl px-3 py-2.5 text-[13px] font-medium transition-all duration-300 ease-apple active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-40 ${
+            watching ? "bg-accent text-white" : "bg-raised text-ink hover:bg-raised/70"
+          }`}
+        >
+          {watching ? t("Выключить камеру") : busy ? t("Загрузка…") : t("Включить камеру")}
+        </button>
+
+        {error && (
+          <p className="mt-2.5 rounded-xl bg-alarm-soft px-3 py-2 text-[12px] leading-relaxed text-alarm">{error}</p>
+        )}
+
+        {/* Service mode: a still image instead of a real weapon, and the timing. */}
+        {debug && (
+          <div className="mt-3 border-t border-edge pt-3">
+            <label
+              className={`block w-full cursor-pointer rounded-xl bg-raised px-3 py-2.5 text-center text-[13px] font-medium text-ink transition-all duration-300 ease-apple hover:bg-raised/70 active:scale-[0.98] ${
+                testing || busy ? "pointer-events-none opacity-40" : ""
+              }`}
+            >
+              {testing ? t("Проверяю снимок…") : t("Проверить на снимке")}
+              <input
+                type="file"
+                accept="image/*"
+                disabled={testing || busy}
+                data-testid="camera-test-image"
+                className="sr-only"
+                onChange={(event) => {
+                  const file = event.target.files?.[0];
+                  event.target.value = "";
+                  if (file) void testImage(file);
+                }}
+              />
+            </label>
+            {testing && progress !== null && (
+              <p className="mt-2 text-[11px] text-muted">{t("Загрузка моделей камеры: {n}%", { n: progress })}</p>
+            )}
+            {testResult && <p className="mt-2 text-[12px] leading-relaxed text-muted">{testResult}</p>}
+            {detection && detection.ms > 0 && (
+              <p className="mt-2 text-[11px] text-faint">{t("Распознавание кадра: {ms} мс", { ms: detection.ms })}</p>
+            )}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
