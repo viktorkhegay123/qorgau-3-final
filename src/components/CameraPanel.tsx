@@ -5,25 +5,44 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useDebugMode } from "@/context/DebugModeContext";
 import { useLang } from "@/context/LanguageContext";
 import type { PublishVision } from "@/hooks/useReadings";
+import { setAlarm, unlockAlarm } from "@/lib/alarmSound";
 import { localeOf, tr } from "@/lib/i18n";
 import { VISION_CLASS_LABELS, type VisionClass } from "@/lib/types";
-import { detect, isVisionReady, loadVision, sourceSize, type Detection } from "@/lib/vision/detector";
+import {
+  MODEL_NAMES,
+  VISION_MODELS,
+  detect,
+  isVisionReady,
+  loadVision,
+  sourceSize,
+  type Detection,
+  type VisionModel,
+} from "@/lib/vision/detector";
 import { savePhoto } from "@/lib/vision/photos";
 import { VisionTracker, type TrackerUpdate } from "@/lib/vision/tracker";
 import type { VisionBox } from "@/lib/vision/yolo";
 
 /**
  * Камера ноутбука как ещё один датчик. Две сети YOLOv8 смотрят в кадр: человек,
- * транспорт, оружие. Подтверждённая находка (два кадра подряд) поднимает
- * тревогу на устройстве «Камера ноутбука» — так же, как звук, — а кадр с
+ * транспорт, оружие. Каждая в своём потоке и в своём темпе: как только одна
+ * ответила, она берёт следующий кадр. Уверенная находка поднимает тревогу
+ * сразу, неуверенная — после второго кадра подряд; тревога звучит сиреной и
+ * горит на устройстве «Камера ноутбука» — так же, как звук, — а кадр с
  * рамками сохраняется в IndexedDB и виден в карточке устройства.
  *
  * Панель смонтирована всегда, даже свёрнутая: в ней живёт цикл распознавания,
  * и размонтировать её значило бы выключить камеру.
  */
 
-/** Пауза между кадрами, не меньше. На медленном ноутбуке она равна времени распознавания. */
-const PAUSE_MS = 300;
+/**
+ * Пауза между кадрами одной сети. Почти ноль: кадр берётся, как только сеть
+ * освободилась, — тревога без задержки. Сети живут в своих потоках, так что
+ * интерфейс и звук это не тормозит; пауза лишь отдаёт браузеру отрисовку.
+ */
+const PAUSE_MS = 16;
+
+/** Сирена выключена этим человеком: запоминается в браузере. */
+const MUTE_KEY = "qorgau.camera.alarmMuted";
 
 /** Столько неудачных кадров подряд — и камера сообщает об ошибке вместо «никого нет». */
 const MAX_FAILURES = 3;
@@ -53,7 +72,8 @@ interface CameraPanelProps {
 
 interface TestRun {
   image: HTMLImageElement;
-  framesLeft: number;
+  /** Сколько кадров снимка осталось показать каждой сети. */
+  framesLeft: Record<VisionModel, number>;
   /** Самая уверенная рамка каждого класса за всю проверку. */
   best: Map<VisionClass, number>;
 }
@@ -139,22 +159,25 @@ export function CameraPanel({ deviceId, onEnsureDevice, publishVision, onCameraC
   const [phase, setPhase] = useState<Phase>("off");
   const [error, setError] = useState<string | null>(null);
   const [progress, setProgress] = useState<number | null>(null);
-  // Where the last answer came from: its boxes are drawn only over that picture.
-  const [detection, setDetection] = useState<(Detection & { from: "video" | "image" }) | null>(null);
+  // Last answer of each network and where it came from: boxes are drawn only over that picture.
+  const [detections, setDetections] = useState<Partial<Record<VisionModel, Detection & { from: "video" | "image" }>>>(
+    {},
+  );
   const [update, setUpdate] = useState<TrackerUpdate | null>(null);
   const [testUrl, setTestUrl] = useState<string | null>(null);
   const [testing, setTesting] = useState(false);
   const [testResult, setTestResult] = useState<string | null>(null);
   const [savedAt, setSavedAt] = useState<number | null>(null);
+  const [muted, setMuted] = useState(false);
 
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
-  const frameRef = useRef<HTMLCanvasElement | null>(null);
+  const frameRef = useRef<Partial<Record<VisionModel, HTMLCanvasElement>>>({});
   const trackerRef = useRef(new VisionTracker());
-  const timerRef = useRef<number | null>(null);
+  const timerRef = useRef<Partial<Record<VisionModel, number>>>({});
   // Номер цикла: выключение и новое включение не должны оставить два цикла сразу.
   const loopRef = useRef(0);
-  const loopRunningRef = useRef(false);
+  const loopRunningRef = useRef<Record<VisionModel, boolean>>({ coco: false, weapon: false });
   const deviceRef = useRef<string | null>(null);
   const testRef = useRef<TestRun | null>(null);
   const publishRef = useRef(publishVision);
@@ -164,9 +187,10 @@ export function CameraPanel({ deviceId, onEnsureDevice, publishVision, onCameraC
   // Bumped by every stop: an await that resumes after it belongs to the past.
   const sessionRef = useRef(0);
   const mountedRef = useRef(true);
-  const failuresRef = useRef(0);
-  const lastCycleRef = useRef<number | null>(null);
-  const lastDetectMsRef = useRef(0);
+  const failuresRef = useRef<Record<VisionModel, number>>({ coco: 0, weapon: 0 });
+  const lastCycleRef = useRef<Record<VisionModel, number | null>>({ coco: null, weapon: null });
+  // Последние рамки каждой сети: причины тревоги — по обеим, а не по той, что ответила последней.
+  const latestBoxesRef = useRef<Record<VisionModel, VisionBox[]>>({ coco: [], weapon: [] });
 
   useEffect(() => {
     mountedRef.current = true;
@@ -183,11 +207,22 @@ export function CameraPanel({ deviceId, onEnsureDevice, publishVision, onCameraC
   const watching = phase === "watching";
   useEffect(() => onCameraChange(watching), [watching, onCameraChange]);
 
+  useEffect(() => {
+    try {
+      setMuted(window.localStorage.getItem(MUTE_KEY) === "1");
+    } catch {
+      /* без хранилища сирена просто включена */
+    }
+  }, []);
+
   const stopLoop = useCallback(() => {
     loopRef.current += 1;
-    loopRunningRef.current = false;
-    if (timerRef.current !== null) window.clearTimeout(timerRef.current);
-    timerRef.current = null;
+    for (const model of MODEL_NAMES) {
+      loopRunningRef.current[model] = false;
+      const timer = timerRef.current[model];
+      if (timer !== undefined) window.clearTimeout(timer);
+    }
+    timerRef.current = {};
   }, []);
 
   const stop = useCallback(() => {
@@ -202,10 +237,11 @@ export function CameraPanel({ deviceId, onEnsureDevice, publishVision, onCameraC
     if (videoRef.current) videoRef.current.srcObject = null;
     testRef.current = null;
     trackerRef.current.reset();
-    failuresRef.current = 0;
-    lastCycleRef.current = null;
+    failuresRef.current = { coco: 0, weapon: 0 };
+    lastCycleRef.current = { coco: null, weapon: null };
+    latestBoxesRef.current = { coco: [], weapon: [] };
     setTesting(false);
-    setDetection(null);
+    setDetections({});
     setUpdate(null);
     setProgress(null);
     setPhase((current) => (current === "error" ? current : "off"));
@@ -251,119 +287,132 @@ export function CameraPanel({ deviceId, onEnsureDevice, publishVision, onCameraC
 
   const failRef = useRef<(message: string) => void>(() => {});
 
+  /** Один цикл на сеть: каждая берёт следующий кадр, как только ответила на предыдущий. */
   const ensureLoop = useCallback(() => {
-    if (loopRunningRef.current) return;
-    loopRunningRef.current = true;
-    const generation = loopRef.current;
+    for (const model of MODEL_NAMES) {
+      if (loopRunningRef.current[model]) continue;
+      loopRunningRef.current[model] = true;
+      const generation = loopRef.current;
+      const classes = VISION_MODELS[model].classes;
 
-    /** One frame. Returns whether there is anything left to look at. */
-    const step = async (): Promise<boolean> => {
-      const test = testRef.current;
-      const video = videoRef.current;
+      /** One frame through this network. Returns whether there is anything left to look at. */
+      const step = async (): Promise<boolean> => {
+        const test = testRef.current && testRef.current.framesLeft[model] > 0 ? testRef.current : null;
+        const video = videoRef.current;
 
-      // Время между кадрами: от него зависит, сколько держать тревогу.
-      const startedAt = Date.now();
-      const interval = lastCycleRef.current === null ? 0 : startedAt - lastCycleRef.current;
-      lastCycleRef.current = startedAt;
+        // Время между кадрами этой сети: от него зависит, сколько держать её тревогу.
+        const startedAt = Date.now();
+        const last = lastCycleRef.current[model];
+        const interval = last === null ? 0 : startedAt - last;
+        lastCycleRef.current[model] = startedAt;
 
-      // Кадр, который распознаём, сохраняется отдельно: распознавание идёт
-      // секунды, и к его концу видео уже показывает другой кадр.
-      let source: HTMLImageElement | HTMLCanvasElement | null = null;
-      if (test) {
-        source = test.image;
-      } else if (video && streamRef.current && video.readyState >= 2 && video.videoWidth > 0) {
-        const frame = (frameRef.current ??= document.createElement("canvas"));
-        if (frame.width !== video.videoWidth) frame.width = video.videoWidth;
-        if (frame.height !== video.videoHeight) frame.height = video.videoHeight;
-        frame.getContext("2d")?.drawImage(video, 0, 0, frame.width, frame.height);
-        source = frame;
-      }
-
-      let found: Detection | null = null;
-      if (source) {
-        try {
-          found = await detect(source);
-          failuresRef.current = 0;
-        } catch (err) {
-          if (generation !== loopRef.current) return false;
-          console.warn("[QORGAU] camera frame not recognised:", err);
-          // A failed frame is not "nobody there": say nothing, and give up
-          // after a few in a row rather than reporting a blind camera as fine.
-          failuresRef.current += 1;
-          if (failuresRef.current >= MAX_FAILURES) {
-            failRef.current(
-              tr("Распознавание не работает: {msg}", { msg: err instanceof Error ? err.message : String(err) }),
-            );
-            return false;
-          }
+        // Кадр, который распознаём, сохраняется отдельно: распознавание идёт
+        // не мгновенно, и к его концу видео уже показывает другой кадр.
+        let source: HTMLImageElement | HTMLCanvasElement | null = null;
+        if (test) {
+          source = test.image;
+        } else if (video && streamRef.current && video.readyState >= 2 && video.videoWidth > 0) {
+          const frame = (frameRef.current[model] ??= document.createElement("canvas"));
+          if (frame.width !== video.videoWidth) frame.width = video.videoWidth;
+          if (frame.height !== video.videoHeight) frame.height = video.videoHeight;
+          frame.getContext("2d")?.drawImage(video, 0, 0, frame.width, frame.height);
+          source = frame;
+        } else if (testRef.current) {
+          // Эта сеть уже досмотрела снимок, другая ещё нет: подождать её.
           return true;
         }
-      }
-      if (generation !== loopRef.current) return false;
-      if (found) lastDetectMsRef.current = found.ms;
 
-      const boxes = found?.boxes ?? [];
-      const result = trackerRef.current.update(boxes, Date.now(), interval);
-      let photoId: string | null = null;
-      if (result.snapshot && result.alert && source && found) {
-        photoId = await saveSnapshot(source, found, result.alert, result.score);
-        if (generation !== loopRef.current) return false;
-      }
-
-      const target = deviceRef.current;
-      if (target) {
-        publishRef.current(target, {
-          alert: result.alert,
-          score: result.score,
-          alertUntil: result.alertUntil,
-          reasons: reasonsOf(boxes),
-          photoId,
-        });
-      }
-      setDetection(found ? { ...found, from: test ? "image" : "video" } : null);
-      setUpdate(result);
-
-      if (test) {
-        for (const box of boxes) test.best.set(box.cls, Math.max(test.best.get(box.cls) ?? 0, box.score));
-        test.framesLeft -= 1;
-        if (test.framesLeft <= 0) {
-          testRef.current = null;
-          setTesting(false);
-          const seen = [...test.best.entries()].sort((a, b) => b[1] - a[1]);
-          setTestResult(
-            seen.length > 0
-              ? tr("На снимке: {what}", { what: seen.map(([cls, score]) => label({ cls, score })).join(", ") })
-              : tr("На снимке ничего подозрительного."),
-          );
-        }
-      }
-
-      // Без камеры и без проверочного снимка смотреть не на что.
-      return streamRef.current !== null || testRef.current !== null;
-    };
-
-    const cycle = async () => {
-      if (generation !== loopRef.current) return;
-      let again = false;
-      try {
-        again = await step();
-      } catch (err) {
-        console.warn("[QORGAU] camera loop error:", err);
-        again = streamRef.current !== null || testRef.current !== null;
-      } finally {
-        if (generation === loopRef.current) {
-          if (again) {
-            // Пауза не короче самого распознавания: процессор не должен быть занят целиком.
-            const pause = Math.max(PAUSE_MS, lastDetectMsRef.current);
-            timerRef.current = window.setTimeout(() => void cycle(), pause);
-          } else {
-            loopRunningRef.current = false;
+        let found: Detection | null = null;
+        if (source) {
+          try {
+            found = await detect(source, model);
+            failuresRef.current[model] = 0;
+          } catch (err) {
+            if (generation !== loopRef.current) return false;
+            console.warn(`[QORGAU] camera frame not recognised (${model}):`, err);
+            // A failed frame is not "nobody there": say nothing, and give up
+            // after a few in a row rather than reporting a blind camera as fine.
+            failuresRef.current[model] += 1;
+            if (failuresRef.current[model] >= MAX_FAILURES) {
+              failRef.current(
+                tr("Распознавание не работает: {msg}", { msg: err instanceof Error ? err.message : String(err) }),
+              );
+              return false;
+            }
+            return true;
           }
         }
-      }
-    };
+        if (generation !== loopRef.current) return false;
 
-    void cycle();
+        const boxes = found?.boxes ?? [];
+        if (found) latestBoxesRef.current[model] = boxes;
+        const result = trackerRef.current.update(boxes, Date.now(), interval, classes);
+        const publish = (photoId: string | null) => {
+          const target = deviceRef.current;
+          if (!target) return;
+          publishRef.current(target, {
+            alert: result.alert,
+            score: result.score,
+            alertUntil: result.alertUntil,
+            reasons: reasonsOf(MODEL_NAMES.flatMap((name) => latestBoxesRef.current[name])),
+            photoId,
+          });
+        };
+        // Кадр тревоги объявляется вместе со снимком: событие в журнале берёт его
+        // фото при создании (useReadings), а не фото прежней тревоги.
+        if (result.snapshot && result.alert && source && found) {
+          const photoId = await saveSnapshot(source, found, result.alert, result.score);
+          if (generation !== loopRef.current) return false;
+          publish(photoId);
+        } else {
+          publish(null);
+        }
+        if (found) {
+          const answer = { ...found, from: test ? ("image" as const) : ("video" as const) };
+          setDetections((current) => ({ ...current, [model]: answer }));
+        }
+        setUpdate(result);
+
+        if (test) {
+          for (const box of boxes) test.best.set(box.cls, Math.max(test.best.get(box.cls) ?? 0, box.score));
+          test.framesLeft[model] -= 1;
+          if (MODEL_NAMES.every((name) => test.framesLeft[name] <= 0) && testRef.current === test) {
+            testRef.current = null;
+            setTesting(false);
+            const seen = [...test.best.entries()].sort((a, b) => b[1] - a[1]);
+            setTestResult(
+              seen.length > 0
+                ? tr("На снимке: {what}", { what: seen.map(([cls, score]) => label({ cls, score })).join(", ") })
+                : tr("На снимке ничего подозрительного."),
+            );
+          }
+        }
+
+        // Без камеры и без проверочного снимка смотреть не на что.
+        return streamRef.current !== null || testRef.current !== null;
+      };
+
+      const cycle = async () => {
+        if (generation !== loopRef.current) return;
+        let again = false;
+        try {
+          again = await step();
+        } catch (err) {
+          console.warn("[QORGAU] camera loop error:", err);
+          again = streamRef.current !== null || testRef.current !== null;
+        } finally {
+          if (generation === loopRef.current) {
+            if (again) {
+              timerRef.current[model] = window.setTimeout(() => void cycle(), PAUSE_MS);
+            } else {
+              loopRunningRef.current[model] = false;
+            }
+          }
+        }
+      };
+
+      void cycle();
+    }
   }, [saveSnapshot]);
 
   const loadModels = useCallback(async () => {
@@ -377,6 +426,8 @@ export function CameraPanel({ deviceId, onEnsureDevice, publishVision, onCameraC
   }, []);
 
   const start = useCallback(async () => {
+    // Ещё внутри клика: только так браузер разрешит сирене зазвучать потом.
+    unlockAlarm();
     setError(null);
     setTestResult(null);
     if (!navigator.mediaDevices?.getUserMedia) {
@@ -447,7 +498,8 @@ export function CameraPanel({ deviceId, onEnsureDevice, publishVision, onCameraC
     if (stale() || streamRef.current !== media) return; // выключили, пока грузилось
 
     trackerRef.current.reset();
-    lastCycleRef.current = null;
+    lastCycleRef.current = { coco: null, weapon: null };
+    latestBoxesRef.current = { coco: [], weapon: [] };
     setTestUrl(null);
     setPhase("watching");
     // The first answer takes a while: say at once that the camera is on.
@@ -472,6 +524,7 @@ export function CameraPanel({ deviceId, onEnsureDevice, publishVision, onCameraC
   // и проходит тот же путь — подтверждение, тревога, снимок тревоги.
   const testImage = useCallback(
     async (file: File) => {
+      unlockAlarm();
       setError(null);
       setTestResult(null);
       const session = sessionRef.current;
@@ -507,9 +560,10 @@ export function CameraPanel({ deviceId, onEnsureDevice, publishVision, onCameraC
       // Без живой камеры проверка начинается с чистого листа.
       if (!streamRef.current) {
         trackerRef.current.reset();
-        lastCycleRef.current = null;
+        lastCycleRef.current = { coco: null, weapon: null };
+        latestBoxesRef.current = { coco: [], weapon: [] };
       }
-      testRef.current = { image, framesLeft: TEST_FRAMES, best: new Map() };
+      testRef.current = { image, framesLeft: { coco: TEST_FRAMES, weapon: TEST_FRAMES }, best: new Map() };
       ensureLoop();
     },
     [onEnsureDevice, loadModels, ensureLoop],
@@ -530,11 +584,32 @@ export function CameraPanel({ deviceId, onEnsureDevice, publishVision, onCameraC
   const showImage = testUrl !== null && (testing || !watching);
   const showVideo = watching && !showImage;
   const alert = update?.alert ?? null;
-  const boxes =
-    (showImage && detection?.from === "image") || (showVideo && detection?.from === "video") ? detection.boxes : [];
-  const frameW = detection?.width || (videoRef.current ? sourceSize(videoRef.current).width : 0) || 640;
-  const frameH = detection?.height || (videoRef.current ? sourceSize(videoRef.current).height : 0) || 480;
+  const shown = MODEL_NAMES.map((model) => detections[model]).filter(
+    (d): d is Detection & { from: "video" | "image" } =>
+      d !== undefined && ((showImage && d.from === "image") || (showVideo && d.from === "video")),
+  );
+  const boxes = shown.flatMap((d) => d.boxes);
+  const frameW = shown[0]?.width || (videoRef.current ? sourceSize(videoRef.current).width : 0) || 640;
+  const frameH = shown[0]?.height || (videoRef.current ? sourceSize(videoRef.current).height : 0) || 480;
   const busy = phase === "starting" || phase === "loading";
+
+  // Сирена: пока на камере тревога. Выключили камеру или звук — тишина.
+  const siren = alert !== null && !muted && (watching || testing);
+  useEffect(() => setAlarm(siren), [siren]);
+  useEffect(() => () => setAlarm(false), []);
+
+  const toggleMuted = () => {
+    unlockAlarm();
+    setMuted((was) => {
+      const next = !was;
+      try {
+        window.localStorage.setItem(MUTE_KEY, next ? "1" : "0");
+      } catch {
+        /* запомнить не вышло — на этот раз хватит и так */
+      }
+      return next;
+    });
+  };
 
   const summary =
     phase === "watching"
@@ -641,16 +716,29 @@ export function CameraPanel({ deviceId, onEnsureDevice, publishVision, onCameraC
           </p>
         )}
 
-        <button
-          type="button"
-          onClick={() => (watching ? turnOff() : void start())}
-          disabled={busy}
-          className={`mt-2 w-full rounded-xl px-3 py-2.5 text-[13px] font-medium transition-all duration-300 ease-apple active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-40 ${
-            watching ? "bg-accent text-white" : "bg-raised text-ink hover:bg-raised/70"
-          }`}
-        >
-          {watching ? t("Выключить камеру") : busy ? t("Загрузка…") : t("Включить камеру")}
-        </button>
+        <div className="mt-2 flex gap-2">
+          <button
+            type="button"
+            onClick={() => (watching ? turnOff() : void start())}
+            disabled={busy}
+            className={`min-w-0 flex-1 rounded-xl px-3 py-2.5 text-[13px] font-medium transition-all duration-300 ease-apple active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-40 ${
+              watching ? "bg-accent text-white" : "bg-raised text-ink hover:bg-raised/70"
+            }`}
+          >
+            {watching ? t("Выключить камеру") : busy ? t("Загрузка…") : t("Включить камеру")}
+          </button>
+          <button
+            type="button"
+            onClick={toggleMuted}
+            aria-pressed={!muted}
+            title={muted ? t("Сирена выключена: включить") : t("Сирена включена: выключить")}
+            className={`shrink-0 rounded-xl px-3 py-2.5 text-[13px] font-medium transition-all duration-300 ease-apple active:scale-[0.98] ${
+              muted ? "bg-raised text-muted hover:bg-raised/70" : siren ? "bg-alarm text-white" : "bg-raised text-ink hover:bg-raised/70"
+            }`}
+          >
+            {muted ? t("Без звука") : t("Сирена")}
+          </button>
+        </div>
 
         {error && (
           <p className="mt-2.5 rounded-xl bg-alarm-soft px-3 py-2 text-[12px] leading-relaxed text-alarm">{error}</p>
@@ -682,8 +770,13 @@ export function CameraPanel({ deviceId, onEnsureDevice, publishVision, onCameraC
               <p className="mt-2 text-[11px] text-muted">{t("Загрузка моделей камеры: {n}%", { n: progress })}</p>
             )}
             {testResult && <p className="mt-2 text-[12px] leading-relaxed text-muted">{testResult}</p>}
-            {detection && detection.ms > 0 && (
-              <p className="mt-2 text-[11px] text-faint">{t("Распознавание кадра: {ms} мс", { ms: detection.ms })}</p>
+            {(detections.coco?.ms ?? 0) > 0 && (
+              <p className="mt-2 text-[11px] text-faint">
+                {t("Распознавание кадра: люди и транспорт {a} мс, оружие {b} мс", {
+                  a: detections.coco?.ms ?? 0,
+                  b: detections.weapon?.ms ?? 0,
+                })}
+              </p>
             )}
           </div>
         )}

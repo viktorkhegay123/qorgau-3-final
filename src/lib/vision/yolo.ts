@@ -5,12 +5,18 @@ import type { VisionClass } from "@/lib/types";
  * onnxruntime: тот же код гоняет и браузер (src/lib/vision/detector.ts), и
  * проверка в Node (scripts/test-vision.mjs) — копия рано или поздно разошлась бы.
  *
- * Обе модели (COCO и оружие) берут одно и то же: RGB 640×640, 0..1, картинка
- * вписана с сохранением пропорций, поля залиты серым 114 — как при обучении.
+ * Обе модели (COCO и оружие) берут одно и то же: RGB 0..1, картинка вписана с
+ * сохранением пропорций, поля залиты серым 114 — как при обучении. Размер
+ * входа у каждой свой (VISION_MODELS в ./detector.ts).
  */
 
-/** Сторона входа модели. */
-export const YOLO_SIZE = 640;
+/**
+ * Вход модели — 640×480, как кадр камеры: квадрат 640×640 тратил четверть
+ * времени на серые поля сверху и снизу. Свёрточной сети всё равно, какой
+ * формы вход; модели экспортированы под него (docs/MODELS.md).
+ */
+export const YOLO_WIDTH = 640;
+export const YOLO_HEIGHT = 480;
 
 /** Цвет полей вокруг вписанной картинки: так учили YOLOv8. */
 const PAD_VALUE = 114 / 255;
@@ -20,6 +26,17 @@ export const VISION_THRESHOLDS: Record<VisionClass, number> = {
   person: 0.5,
   vehicle: 0.5,
   weapon: 0.45,
+};
+
+/**
+ * С этой уверенностью класс поднимает тревогу с первого же кадра. Слабее —
+ * нужен второй кадр подряд (src/lib/vision/tracker.ts): случайная рамка редко
+ * бывает такой уверенной, а настоящий предмет обычно уверен сразу.
+ */
+export const VISION_INSTANT: Record<VisionClass, number> = {
+  person: 0.7,
+  vehicle: 0.7,
+  weapon: 0.6,
 };
 
 /** Две рамки одного класса, перекрытые сильнее этого, — один и тот же предмет. */
@@ -60,21 +77,21 @@ export interface Letterbox {
 }
 
 /** Как картинка ляжет во вход модели: как LetterBox в ultralytics. */
-export function letterbox(srcW: number, srcH: number, size = YOLO_SIZE): Letterbox {
-  const scale = Math.min(size / srcW, size / srcH);
+export function letterbox(srcW: number, srcH: number, inW = YOLO_WIDTH, inH = YOLO_HEIGHT): Letterbox {
+  const scale = Math.min(inW / srcW, inH / srcH);
   const width = Math.round(srcW * scale);
   const height = Math.round(srcH * scale);
   return {
     scale,
-    padX: Math.max(0, Math.round((size - width) / 2 - 0.1)),
-    padY: Math.max(0, Math.round((size - height) / 2 - 0.1)),
+    padX: Math.max(0, Math.round((inW - width) / 2 - 0.1)),
+    padY: Math.max(0, Math.round((inH - height) / 2 - 0.1)),
     width,
     height,
   };
 }
 
 export interface TensorData extends Letterbox {
-  /** NCHW [1, 3, size, size], RGB 0..1. */
+  /** NCHW [1, 3, inH, inW], RGB 0..1. */
   data: Float32Array;
 }
 
@@ -87,10 +104,11 @@ export function toTensorData(
   rgba: ArrayLike<number>,
   width: number,
   height: number,
-  size = YOLO_SIZE,
+  inW = YOLO_WIDTH,
+  inH = YOLO_HEIGHT,
 ): TensorData {
-  const box = letterbox(width, height, size);
-  const plane = size * size;
+  const box = letterbox(width, height, inW, inH);
+  const plane = inW * inH;
   const data = new Float32Array(3 * plane).fill(PAD_VALUE);
   const inv = 1 / box.scale;
 
@@ -99,7 +117,7 @@ export function toTensorData(
     const y0 = Math.floor(sy);
     const y1 = Math.min(height - 1, y0 + 1);
     const fy = sy - y0;
-    const row = (y + box.padY) * size + box.padX;
+    const row = (y + box.padY) * inW + box.padX;
     for (let x = 0; x < box.width; x += 1) {
       const sx = Math.min(width - 1, Math.max(0, (x + 0.5) * inv - 0.5));
       const x0 = Math.floor(sx);
@@ -160,15 +178,15 @@ export function nms(boxes: VisionBox[], threshold = NMS_IOU): VisionBox[] {
   return kept;
 }
 
-/** До NMS: больше кандидатов в кадре не бывает нужно, а сортировка всех 8400 не бесплатна. */
+/** До NMS: больше кандидатов в кадре не бывает нужно, а сортировка всех 6300 не бесплатна. */
 const PRE_NMS_CANDIDATES = 3000;
 
 /** После NMS: больше рамок за кадр не показываем. */
 const MAX_BOXES = 100;
 
 /**
- * Ответ YOLOv8 [1, 4 + классы, 8400] → рамки в пикселях исходной картинки.
- * Строки 0–3 — центр и размер рамки во входе 640, дальше оценки классов (уже
+ * Ответ YOLOv8 [1, 4 + классы, 6300] → рамки в пикселях исходной картинки.
+ * Строки 0–3 — центр и размер рамки во входе 640×480, дальше оценки классов (уже
  * после сигмоиды). У каждого кандидата один класс — самый сильный, как в
  * ultralytics; если это класс не из нашего списка, кандидат молчит.
  */
