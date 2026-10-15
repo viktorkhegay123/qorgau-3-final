@@ -29,7 +29,7 @@ import {
   normaliseId,
   saveCameraDeviceId,
 } from "@/lib/devices/store";
-import { distanceMeters } from "@/lib/geo";
+import { devicesToPlaceHere, distanceMeters } from "@/lib/geo";
 import { manualGpsPosition, mayAutoPlaceFromCached, type GpsPlacementSource } from "@/lib/gps";
 import { tr } from "@/lib/i18n";
 import { plural } from "@/lib/time";
@@ -129,8 +129,42 @@ export function MonitorView() {
     return () => window.clearTimeout(timer);
   }, [notice]);
 
-  // Where a new device lands before the user places it: the middle of the view.
+  // Where the laptop is (the browser's geolocation), once it has answered.
+  const hereRef = useRef<LatLng | null>(null);
+  const [here, setHere] = useState<(LatLng & { accuracy: number }) | null>(null);
+
+  // Ask once per visit: the laptop's own devices (camera, microphone) and any
+  // device still on the default spot belong where the laptop is, not in the park.
+  useEffect(() => {
+    if (typeof navigator === "undefined" || !navigator.geolocation) return;
+    navigator.geolocation.getCurrentPosition(
+      (position) => {
+        const point = { lat: position.coords.latitude, lng: position.coords.longitude };
+        hereRef.current = point;
+        setHere({ ...point, accuracy: Math.round(position.coords.accuracy) });
+      },
+      (err) => {
+        console.warn("[QORGAU] geolocation failed:", err.code, err.message);
+        setNotice(
+          err.code === err.PERMISSION_DENIED
+            ? {
+                title: tr("Геопозиция не разрешена"),
+                text: tr("Разрешите сайту доступ к местоположению в адресной строке и обновите страницу — метки встанут туда, где вы находитесь."),
+              }
+            : {
+                title: tr("Не удалось определить местоположение"),
+                text: tr("Браузер не смог узнать, где вы: {msg}", { msg: err.message || String(err.code) }),
+              },
+        );
+      },
+      { enableHighAccuracy: true, timeout: 20_000, maximumAge: 5 * 60_000 },
+    );
+  }, []);
+
+  // Where a new device lands before the user places it: where the laptop is,
+  // or the middle of the view until the browser has said.
   const viewCenter = useCallback((): LatLng => {
+    if (hereRef.current) return hereRef.current;
     const center = mapRef.current?.getCenter();
     return center ? { lat: center.lat, lng: center.lng } : PARK_CENTER;
   }, []);
@@ -145,6 +179,22 @@ export function MonitorView() {
       essential: true,
     });
   }, []);
+
+  // The browser said where the laptop is: move its devices there and look at it.
+  const placedRef = useRef(false);
+  useEffect(() => {
+    if (!here || !store.hydrated || placedRef.current) return;
+    placedRef.current = true;
+    const ids = devicesToPlaceHere(store.records, here, loadCameraDeviceId(), PARK_CENTER);
+    for (const id of ids) store.update(id, { lat: here.lat, lng: here.lng });
+    flyTo(here, 15);
+    if (ids.length > 0) {
+      setNotice({
+        title: tr("Метки на вашем месте"),
+        text: tr("Устройства ноутбука перенесены туда, где вы находитесь (точность ±{m} м).", { m: here.accuracy }),
+      });
+    }
+  }, [here, store, flyTo]);
 
   const boardsRef = useRef<BoardsResult | null>(null);
 
@@ -177,8 +227,10 @@ export function MonitorView() {
           ? { lat: matchingBoard.gps.lat, lng: matchingBoard.gps.lng }
           : null;
       const gps = initialGps ?? boardGps;
-      const lat = gps ? gps.lat : PARK_CENTER.lat;
-      const lng = gps ? gps.lng : PARK_CENTER.lng;
+      // A board without GPS is plugged into this laptop: it is where the laptop is.
+      const fallback = hereRef.current ?? PARK_CENTER;
+      const lat = gps ? gps.lat : fallback.lat;
+      const lng = gps ? gps.lng : fallback.lng;
 
       const record = store.add({
         id,

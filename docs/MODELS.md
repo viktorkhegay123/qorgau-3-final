@@ -232,33 +232,69 @@ Known: rain after silence still shows "Birds" / "Dog" for a few tenths of a seco
 
 # Laptop camera: person, vehicle, weapon
 
-The Camera panel watches the laptop/USB camera with two small YOLOv8 detectors, run in the browser in their
-own Web Worker (`src/lib/vision/vision.worker.ts`) with a separate ONNX Runtime Web instance, so a slow camera
-frame never queues in front of YAMNet. Sources, licences and export commands:
+The Camera panel watches the laptop/USB camera with two small YOLOv8 detectors, run in the browser. Each one has
+**its own Web Worker** with its own ONNX Runtime Web instance (`src/lib/vision/vision.worker.ts`): the two networks
+think at the same time on different cores, each answers at its own pace (the fast people network never waits for
+the slow weapon network), and neither queues in front of YAMNet. Sources, licences and export commands:
 `scripts/fixtures/vision/SOURCES.md`.
 
 | File | What |
 |---|---|
-| `public/models/vision-coco.onnx` | YOLOv8n, COCO (80 classes), 13 MB. Used: person → *person*; bicycle, car, motorcycle, bus, truck → *vehicle* |
-| `public/models/vision-weapon.onnx` | YOLOv8 gun detector, one class → *weapon*, int8 (dynamic quantisation), 11 MB |
+| `public/models/vision-coco.onnx` | YOLOv8n, COCO (80 classes), fp32, 13 MB, input **640×480**. Used: person → *person*; bicycle, car, motorcycle, bus, truck → *vehicle* |
+| `public/models/vision-weapon.onnx` | YOLOv8s gun detector, one class → *weapon*, int8 (dynamic quantisation), 11 MB, input **640×640** |
 
-Both take `images` [1, 3, 640, 640] (RGB 0..1, letterboxed, grey 114 padding) and answer `output0`
-[1, 4 + classes, 8400]. Preprocessing, decoding and per-class NMS (IoU 0.45) are pure functions in
-`src/lib/vision/yolo.ts`; thresholds are person 0.5, vehicle 0.5, weapon 0.45 (`VISION_THRESHOLDS`).
+Both take `images` [1, 3, H, W] (RGB 0..1, letterboxed, grey 114 padding) and answer `output0`
+[1, 4 + classes, anchors] (6300 anchors for 640×480, 8400 for 640×640). Input sizes per model are in
+`VISION_MODELS` (`src/lib/vision/detector.ts`). Preprocessing, decoding and per-class NMS (IoU 0.45) are pure
+functions in `src/lib/vision/yolo.ts`; thresholds are person 0.5, vehicle 0.5, weapon 0.45 (`VISION_THRESHOLDS`).
 
-`src/lib/vision/tracker.ts` turns frames into an alert: a class must be seen in **2 frames in a row**, the
-alert is **held 5 s** after it was last seen (or 2.5 frame intervals, whichever is longer, so one missed frame
-on a slow laptop does not drop and re-raise it), the priority is weapon > person > vehicle. A JPEG of the frame
-with its boxes is saved (IndexedDB, at most 60, `src/lib/vision/photos.ts`) when an alert starts, when it
-changes to a higher-priority class, and at most once per 30 s while it continues; the device card shows them
-under "Alarm snapshots". The camera reports as its own device, "Laptop camera".
+Why the inputs differ: a camera frame is 640×480, and in a 640×640 input a quarter of the work was grey padding, so
+the people network was re-exported at 640×480 (same weights, same answers on the test photos, ~15 % faster). The
+weapon network was **not**: it is sensitive to the amount of padding - the test pistol scores 0.64 at 384×640,
+0.14 at 480×640 and 0.79 at 640×640 (PyTorch and ONNX agree), so at 640×480 it lost the pistol. Its fp32 export
+is slower than the int8 one (2.2 s against 1.5 s per frame in Node), and static int8 (QOperator) gained only 20 %
+with a calibration risk, so the shipped int8 model is kept.
+
+`src/lib/vision/tracker.ts` turns answers into an alert. Each network updates only its own classes
+(`update(..., classes)`), so a people frame never clears a weapon alert:
+
+- a box at or above `VISION_INSTANT` (person 0.7, vehicle 0.7, weapon 0.6) raises the alert **on the first frame**;
+  a weaker box must be seen in **2 frames in a row** (one stray low box does not raise an alarm);
+- the alert is **held 5 s** after the class was last seen, or 2.5 intervals of *that class's network*, whichever
+  is longer, so one missed frame on a slow laptop does not drop and re-raise it;
+- the priority is weapon > person > vehicle.
+
+A JPEG of the frame with that network's boxes is saved (IndexedDB, at most 60, `src/lib/vision/photos.ts`) when an
+alert starts, when it changes to a higher-priority class, and at most once per 30 s while it continues; the device
+card shows them under "Alarm snapshots". The camera reports as its own device, "Laptop camera".
+
+## Alarm siren
+
+While the camera has an alert, a siren plays (`src/lib/alarmSound.ts`). It is a real recording, not a synthesised
+tone: US Navy "Alarm - Missile Jettison" (https://commons.wikimedia.org/wiki/File:Alarm_-_Missile_Jettison.ogg,
+public domain, PD-USGov-Military-Navy), cut to four sweeps on zero crossings, mono MP3, 34 KB:
+`public/audio/alarm.mp3`. It plays through Web Audio with `loopEnd` = 2.35 s, because the MP3 carries ~27 ms of
+encoder padding that would click on every repeat of an `<audio loop>`. Browsers allow sound only after a user
+action, so "Turn camera on" unlocks it. The **Siren / Muted** button next to it turns the siren off; the choice is
+remembered in the browser. The microphone can hear the siren: if the laptop microphone is listening at the same
+time, mute the siren or turn the volume down.
+
+## Speed
+
+Measured in Chromium on this project's laptop (AMD A12, 4 cores, no WebGPU), the same fake camera video (a person
+with a rifle), from "camera on" to the alarm:
+
+| | before | now |
+|---|---|---|
+| per frame | ~4.9 s (both networks one after another, then a pause as long again) | people ~1.4 s, weapon ~3.3 s, in parallel, no pause |
+| alarm after the camera is on | 14.5-17.4 s | 1.5-2.6 s |
+
+The first answer of the people network raises the alarm; the weapon alarm follows on its first frame. On a modern
+laptop both are several times faster. In service mode the panel shows each network's time per frame and has **Test
+on an image**, which puts a still image "in front of the camera" for three frames of each network (the same alarm,
+siren and snapshot path), so the weapon alarm can be shown without a weapon.
 
 `scripts/test-vision.mjs` (part of `npm test`) runs both shipped models with onnxruntime-node on the fixture
-photos through the site's own preprocessing and decoding: bus → person, truck → vehicle, rifle and pistol →
-weapon, an empty forest painting → nothing.
-
-Speed: both models together take about 2 s per frame on a 2017 AMD A12 laptop in Node and about 4 s in
-Chromium (wasm, one thread), so on such a laptop the camera answers every few seconds, not every video
-frame; a confirmed alarm then takes two answers. A modern laptop is several times faster. In service mode the panel shows the time per frame and
-has **Test on an image**, which puts a still image "in front of the camera" for three frames (the same alarm
-and snapshot path), so the weapon alarm can be shown without a weapon.
+photos through the site's own preprocessing and decoding, each at its own input size: bus → person, truck → vehicle,
+rifle and pistol → weapon, an empty forest painting → nothing; and checks the tracker (two-frame rule, instant
+alarm, per-network classes and holds).

@@ -186,5 +186,13 @@ export const COMMON: Record<string, string> = {
   "Удалить навсегда": "Delete permanently",
   "Удалить устройство": "Delete device",
   "GPS координаты получены": "GPS coordinates received",
+  "Геопозиция не разрешена": "Location not allowed",
+  "Разрешите сайту доступ к местоположению в адресной строке и обновите страницу — метки встанут туда, где вы находитесь.":
+    "Allow this site to use your location in the address bar and reload the page: the markers will move to where you are.",
+  "Не удалось определить местоположение": "Could not find your location",
+  "Браузер не смог узнать, где вы: {msg}": "The browser could not tell where you are: {msg}",
+  "Метки на вашем месте": "Markers moved to you",
+  "Устройства ноутбука перенесены туда, где вы находитесь (точность ±{m} м).":
+    "The laptop's devices were moved to where you are (accuracy ±{m} m).",
   "Датчик перемещён в {lat}, {lng}": "Sensor moved to {lat}, {lng}",
 };

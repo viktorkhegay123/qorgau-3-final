@@ -1,27 +1,27 @@
 /**
- * Поток модели камеры. У него свой экземпляр ONNX Runtime: прогон YOLO
- * длится секунды на слабом ноутбуке, и в общем потоке с YAMNet звук ждал бы
- * каждый кадр камеры. Здесь и подготовка кадра, и обе модели, и разбор ответа
- * (функции из ./yolo.ts); главный поток только снимает пиксели с canvas.
+ * Поток одной модели камеры. Их два — люди/транспорт и оружие, — у каждого
+ * свой экземпляр ONNX Runtime: так обе сети думают одновременно на разных
+ * ядрах, а не друг за другом, и ни одна не стоит в очереди с YAMNet (звук).
+ * Здесь и подготовка кадра, и модель, и разбор ответа (функции из ./yolo.ts);
+ * главный поток только снимает пиксели с canvas.
  */
 
 import { downloadModel } from "@/lib/ort";
 
-import {
-  COCO_CLASS_MAP,
-  WEAPON_CLASS_MAP,
-  YOLO_SIZE,
-  decodeYolo,
-  toTensorData,
-  type VisionBox,
-} from "./yolo";
+import { COCO_CLASS_MAP, WEAPON_CLASS_MAP, decodeYolo, toTensorData, type VisionBox } from "./yolo";
+
+/** Какая сеть: от этого зависят её классы. */
+export type VisionModel = "coco" | "weapon";
 
 export interface LoadMessage {
   type: "load";
+  model: VisionModel;
   /** Absolute URLs: a worker resolves relative ones against its own chunk. */
   wasmPaths: string;
-  coco: string;
-  weapon: string;
+  url: string;
+  /** Вход модели, пиксели. */
+  width: number;
+  height: number;
 }
 
 export interface DetectMessage {
@@ -50,10 +50,10 @@ interface Session {
   outputNames: readonly string[];
 }
 
-interface Models {
-  coco: Session;
-  weapon: Session;
+interface Loaded {
+  session: Session;
   Tensor: new (type: string, data: Float32Array, dims: number[]) => unknown;
+  config: LoadMessage;
 }
 
 const scope = self as unknown as {
@@ -61,78 +61,66 @@ const scope = self as unknown as {
   onmessage: ((event: MessageEvent<LoadMessage | DetectMessage>) => void) | null;
 };
 
-/** Размеры файлов, МБ: доля каждого в общем проценте загрузки. */
-const COCO_MB = 12.9;
-const WEAPON_MB = 11.5;
+const CLASSES = {
+  coco: { numClasses: 80, classMap: COCO_CLASS_MAP },
+  weapon: { numClasses: 1, classMap: WEAPON_CLASS_MAP },
+} as const;
 
-let models: Promise<Models> | null = null;
+let loaded: Promise<Loaded> | null = null;
 
-function load(message: LoadMessage): Promise<Models> {
-  models ??= (async () => {
+function load(message: LoadMessage): Promise<Loaded> {
+  loaded ??= (async () => {
     const ort = await import("onnxruntime-web/wasm");
     ort.env.wasm.wasmPaths = message.wasmPaths;
     // Один поток и без ещё одного прокси: этот поток и есть отдельный.
     ort.env.wasm.numThreads = 1;
     ort.env.wasm.proxy = false;
-    const parts = [0, 0];
-    const report = () =>
-      scope.postMessage({
-        type: "progress",
-        percent: Math.round((parts[0] * COCO_MB + parts[1] * WEAPON_MB) / (COCO_MB + WEAPON_MB)),
-      });
-    const [cocoBytes, weaponBytes] = await Promise.all([
-      downloadModel(message.coco, (p) => {
-        parts[0] = p;
-        report();
-      }),
-      downloadModel(message.weapon, (p) => {
-        parts[1] = p;
-        report();
-      }),
-    ]);
-    const options = { executionProviders: ["wasm"] };
-    const coco = (await ort.InferenceSession.create(cocoBytes, options)) as unknown as Session;
-    const weapon = (await ort.InferenceSession.create(weaponBytes, options)) as unknown as Session;
-    const Tensor = ort.Tensor as unknown as Models["Tensor"];
+    const bytes = await downloadModel(message.url, (percent) => scope.postMessage({ type: "progress", percent }));
+    const session = (await ort.InferenceSession.create(bytes, {
+      executionProviders: ["wasm"],
+      graphOptimizationLevel: "all",
+    })) as unknown as Session;
+    const Tensor = ort.Tensor as unknown as Loaded["Tensor"];
     // Первый прогон заметно медленнее остальных: делаем его сейчас, а не на первом кадре.
-    const blank = new Float32Array(3 * YOLO_SIZE * YOLO_SIZE);
-    for (const session of [coco, weapon]) {
-      try {
-        await session.run({ [session.inputNames[0]]: new Tensor("float32", blank, [1, 3, YOLO_SIZE, YOLO_SIZE]) });
-      } catch {
-        /* прогрев не обязателен */
-      }
+    try {
+      const blank = new Float32Array(3 * message.width * message.height);
+      await session.run({
+        [session.inputNames[0]]: new Tensor("float32", blank, [1, 3, message.height, message.width]),
+      });
+    } catch {
+      /* прогрев не обязателен */
     }
-    return { coco, weapon, Tensor };
+    return { session, Tensor, config: message };
   })().catch((err: unknown) => {
-    models = null;
+    loaded = null;
     throw err;
   });
-  return models;
+  return loaded;
 }
 
 async function detect(message: DetectMessage): Promise<{ boxes: VisionBox[]; ms: number }> {
-  if (!models) throw new Error("vision models are not loaded");
-  const { coco, weapon, Tensor } = await models;
+  if (!loaded) throw new Error("vision model is not loaded");
+  const { session, Tensor, config } = await loaded;
   const started = performance.now();
-  const input = toTensorData(new Uint8ClampedArray(message.pixels), message.width, message.height);
-  const geometry = {
+  const input = toTensorData(
+    new Uint8ClampedArray(message.pixels),
+    message.width,
+    message.height,
+    config.width,
+    config.height,
+  );
+  const output = await session.run({
+    [session.inputNames[0]]: new Tensor("float32", input.data, [1, 3, config.height, config.width]),
+  });
+  const out = output[session.outputNames[0]];
+  const boxes = decodeYolo(out.data, out.dims, {
+    ...CLASSES[config.model],
     scale: input.scale * message.k,
     padX: input.padX,
     padY: input.padY,
     srcW: message.srcW,
     srcH: message.srcH,
-  };
-  const dims = [1, 3, YOLO_SIZE, YOLO_SIZE];
-  // Без прокси буфер остаётся здесь: обеим моделям хватает одного.
-  const a = await coco.run({ [coco.inputNames[0]]: new Tensor("float32", input.data, dims) });
-  const b = await weapon.run({ [weapon.inputNames[0]]: new Tensor("float32", input.data, dims) });
-  const ca = a[coco.outputNames[0]];
-  const cb = b[weapon.outputNames[0]];
-  const boxes = [
-    ...decodeYolo(ca.data, ca.dims, { numClasses: 80, classMap: COCO_CLASS_MAP, ...geometry }),
-    ...decodeYolo(cb.data, cb.dims, { numClasses: 1, classMap: WEAPON_CLASS_MAP, ...geometry }),
-  ].sort((x, y) => y.score - x.score);
+  });
   return { boxes, ms: Math.round(performance.now() - started) };
 }
 

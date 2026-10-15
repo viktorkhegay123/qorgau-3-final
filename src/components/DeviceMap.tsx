@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Map, {
   AttributionControl,
   Marker,
@@ -13,6 +13,7 @@ import { useLang } from "@/context/LanguageContext";
 import { DeviceMarker } from "@/components/DeviceMarker";
 import { STATUS_LABELS } from "@/components/StatusPill";
 import { displayDeviceName } from "@/lib/devices/store";
+import { stackOffsets } from "@/lib/geo";
 import { SATELLITE_STYLE } from "@/lib/mapStyles";
 import { VISION_CLASS_LABELS, type Device } from "@/lib/types";
 
@@ -85,6 +86,8 @@ export function DeviceMap({ devices, selectedId, onSelect, mapRef, pick = null }
     [pick],
   );
 
+  const offsets = useMemo(() => stackOffsets(devices), [devices]);
+
   return (
     <>
       <Map
@@ -106,6 +109,7 @@ export function DeviceMap({ devices, selectedId, onSelect, mapRef, pick = null }
             longitude={device.lng}
             latitude={device.lat}
             anchor="center"
+            offset={offsets.get(device.id) ?? [0, 0]}
             onClick={handleMarkerClick(device)}
           >
             <button

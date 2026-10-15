@@ -10,7 +10,11 @@
 
 ## Модели
 
-- `public/models/vision-coco.onnx` — YOLOv8n (COCO, 80 классов), Ultralytics, AGPL-3.0. Экспорт: `YOLO("yolov8n.pt").export(format="onnx", imgsz=640, opset=17, simplify=True)`. Вход `images` [1,3,640,640], выход `output0` [1,84,8400].
+- `public/models/vision-coco.onnx` — YOLOv8n (COCO, 80 классов), Ultralytics, AGPL-3.0. Экспорт (ultralytics 8.4): `YOLO("yolov8n.pt").export(format="onnx", imgsz=(480, 640), opset=17, simplify=True)`. Вход `images` [1,3,480,640] — как кадр камеры, выход `output0` [1,84,6300].
 - `public/models/vision-weapon.onnx` — YOLOv8 «Guns Detection» (https://huggingface.co/Zcket/gun_dtct, файл `yolov8_background1k_best.pt`, MIT; основа YOLOv8 — AGPL-3.0). Экспорт как выше, затем `onnxruntime.quantization.quantize_dynamic(..., weight_type=QUInt8)`. Один класс «оружие», выход `output0` [1,5,8400].
 
 Проверка в Python (ultralytics 8.4, порог 0.25): оружие найдено на 6 из 6 явных снимков, ложных срабатываний на 10 снимках без оружия нет.
+
+## Звук тревоги
+
+- `public/audio/alarm.mp3` — https://commons.wikimedia.org/wiki/File:Alarm_-_Missile_Jettison.ogg · US Navy · public domain (PD-USGov-Military-Navy). Обрезано до 4 витков сирены, моно, MP3 112 кбит/с.

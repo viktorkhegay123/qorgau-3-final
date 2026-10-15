@@ -36,7 +36,12 @@ export const VISION: Record<string, string> = {
   "На снимке: {what}": "In the image: {what}",
   "На снимке ничего подозрительного.": "Nothing suspicious in the image.",
   "Не удалось открыть снимок.": "Could not open the image.",
-  "Распознавание кадра: {ms} мс": "Frame recognition: {ms} ms",
+  "Распознавание кадра: люди и транспорт {a} мс, оружие {b} мс":
+    "Frame recognition: people and vehicles {a} ms, weapons {b} ms",
+  "Сирена": "Siren",
+  "Без звука": "Muted",
+  "Сирена включена: выключить": "Siren on: turn it off",
+  "Сирена выключена: включить": "Siren off: turn it on",
 
   // Camera errors
   "Браузер не даёт доступ к камере: откройте сайт по https или с localhost.":

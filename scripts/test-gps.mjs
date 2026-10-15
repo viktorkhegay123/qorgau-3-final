@@ -18,6 +18,7 @@ const {
   mayAutoPlaceFromCached,
   gpsAgeSeconds,
 } = await import("../src/lib/gps.ts");
+const { devicesToPlaceHere, stackOffsets, STACK_GAP_PX } = await import("../src/lib/geo.ts");
 
 function makeFakePort(data) {
   let sent = false;
@@ -201,6 +202,34 @@ await test("cached position places only a never-placed board device", async () =
   assert.equal(mayAutoPlaceFromCached({ ...drop, origin: "board" }, drop), true);
   assert.equal(mayAutoPlaceFromCached({ lat: 43.2, lng: 76.98, origin: "board" }, drop), false, "moved already");
   assert.equal(mayAutoPlaceFromCached({ ...drop, origin: "manual" }, drop), false, "placed by a person");
+});
+
+await test("browser location moves the laptop's devices and never-placed ones only", async () => {
+  const park = { lat: 43.11, lng: 76.98 };
+  const here = { lat: 51.1694, lng: 71.4491 };
+  const records = [
+    { id: "QRG-001", ...park }, // board on the default spot
+    { id: "QRG-007", lat: 43.1103, lng: 76.9811 }, // camera, dropped near the park centre
+    { id: "QRG-008", lat: 43.2, lng: 77.0 }, // placed by a person
+    { id: "QRG-009", lat: here.lat + 0.0001, lng: here.lng }, // already here (~11 m)
+  ];
+  assert.deepEqual(devicesToPlaceHere(records, here, "QRG-007", park), ["QRG-001", "QRG-007"]);
+  assert.deepEqual(devicesToPlaceHere(records, here, null, park), ["QRG-001"], "without a camera device");
+  // A second visit from the same place moves nothing.
+  const moved = records.map((r) => (r.id === "QRG-001" || r.id === "QRG-007" ? { ...r, ...here } : r));
+  assert.deepEqual(devicesToPlaceHere(moved, here, "QRG-007", park), []);
+});
+
+await test("markers on one spot are spread on screen, others stay put", async () => {
+  const spot = { lat: 51.1694, lng: 71.4491 };
+  const offsets = stackOffsets([
+    { id: "A", ...spot },
+    { id: "B", ...spot },
+    { id: "C", lat: 51.2, lng: 71.5 },
+  ]);
+  assert.deepEqual(offsets.get("A"), [-STACK_GAP_PX / 2, 0]);
+  assert.deepEqual(offsets.get("B"), [STACK_GAP_PX / 2, 0]);
+  assert.deepEqual(offsets.get("C"), [0, 0]);
 });
 
 console.log(`\nAll ${passed} GPS tests passed.`);
