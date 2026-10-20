@@ -625,9 +625,9 @@ export function CameraPanel({ deviceId, onEnsureDevice, publishVision, onCameraC
           : t("выключена");
 
   return (
-    // Shrinks less than the sensor panel above it when the column runs out of
-    // height: the video is what this card is for.
-    <div className="glass scrollbar-none pointer-events-auto min-h-0 shrink-[0.25] overflow-y-auto rounded-2xl shadow-lifted">
+    // Gives up height before the sensor panel above it when the column runs
+    // out: there the microphone button would end up out of sight.
+    <div className="glass scrollbar-none pointer-events-auto min-h-0 shrink overflow-y-auto rounded-2xl shadow-lifted">
       <button
         type="button"
         onClick={() => setOpen((v) => !v)}
@@ -657,6 +657,32 @@ export function CameraPanel({ deviceId, onEnsureDevice, publishVision, onCameraC
 
       {/* Collapsed by CSS, not unmounted: the video element and the loop live here. */}
       <div className={open ? "border-t border-edge px-4 pb-4 pt-3" : "hidden"}>
+        {/* Above the video: when the column runs short this card scrolls, and the
+            switch must stay in sight. */}
+        <div className="mb-3 flex gap-2">
+          <button
+            type="button"
+            onClick={() => (watching ? turnOff() : void start())}
+            disabled={busy}
+            className={`min-w-0 flex-1 rounded-xl px-3 py-2.5 text-[13px] font-medium transition-all duration-300 ease-apple active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-40 ${
+              watching ? "bg-accent text-white" : "bg-raised text-ink hover:bg-raised/70"
+            }`}
+          >
+            {watching ? t("Выключить камеру") : busy ? t("Загрузка…") : t("Включить камеру")}
+          </button>
+          <button
+            type="button"
+            onClick={toggleMuted}
+            aria-pressed={!muted}
+            title={muted ? t("Сирена выключена: включить") : t("Сирена включена: выключить")}
+            className={`shrink-0 rounded-xl px-3 py-2.5 text-[13px] font-medium transition-all duration-300 ease-apple active:scale-[0.98] ${
+              muted ? "bg-raised text-muted hover:bg-raised/70" : siren ? "bg-alarm text-white" : "bg-raised text-ink hover:bg-raised/70"
+            }`}
+          >
+            {muted ? t("Без звука") : t("Сирена")}
+          </button>
+        </div>
+
         <div
           className={`relative overflow-hidden rounded-xl bg-subtle transition-shadow duration-300 ${
             alert ? "shadow-[0_0_0_2px_rgb(var(--alarm))]" : ""
@@ -715,30 +741,6 @@ export function CameraPanel({ deviceId, onEnsureDevice, publishVision, onCameraC
             {t("Первый запуск: модели камеры загружаются (около 25 МБ).")}
           </p>
         )}
-
-        <div className="mt-2 flex gap-2">
-          <button
-            type="button"
-            onClick={() => (watching ? turnOff() : void start())}
-            disabled={busy}
-            className={`min-w-0 flex-1 rounded-xl px-3 py-2.5 text-[13px] font-medium transition-all duration-300 ease-apple active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-40 ${
-              watching ? "bg-accent text-white" : "bg-raised text-ink hover:bg-raised/70"
-            }`}
-          >
-            {watching ? t("Выключить камеру") : busy ? t("Загрузка…") : t("Включить камеру")}
-          </button>
-          <button
-            type="button"
-            onClick={toggleMuted}
-            aria-pressed={!muted}
-            title={muted ? t("Сирена выключена: включить") : t("Сирена включена: выключить")}
-            className={`shrink-0 rounded-xl px-3 py-2.5 text-[13px] font-medium transition-all duration-300 ease-apple active:scale-[0.98] ${
-              muted ? "bg-raised text-muted hover:bg-raised/70" : siren ? "bg-alarm text-white" : "bg-raised text-ink hover:bg-raised/70"
-            }`}
-          >
-            {muted ? t("Без звука") : t("Сирена")}
-          </button>
-        </div>
 
         {error && (
           <p className="mt-2.5 rounded-xl bg-alarm-soft px-3 py-2 text-[12px] leading-relaxed text-alarm">{error}</p>

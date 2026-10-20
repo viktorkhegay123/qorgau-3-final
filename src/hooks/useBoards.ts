@@ -20,6 +20,7 @@ import {
 import { AutoGain, loadStoredGain } from "@/lib/audio/autogain";
 import { FeatureExtractor, type Features } from "@/lib/audio/features";
 import { QuietTracker } from "@/lib/audio/endpoint";
+import { isYamnetReady } from "@/lib/audio/yamnet";
 import { isLegacyFakeDevice, isValidId, normaliseId } from "@/lib/devices/store";
 import { gpsPlacement, type GpsPlacementSource } from "@/lib/gps";
 import type { PublishFeatures } from "@/hooks/useReadings";
@@ -136,6 +137,14 @@ function saveBindings(bindings: Record<string, string>): void {
 }
 
 /** Errors Chrome throws for a port another program holds or when board resets. */
+/**
+ * Стрим звука включили, пока порт ещё открывался: команда тогда не ушла.
+ * Шлём её сразу, иначе плата начнёт слать звук только на keepalive через 20 с.
+ */
+function sendStreamIfWanted(slot: Slot): void {
+  if (slot.board.streamAi) void slot.handle?.send({ set: { stream: 1 } }).catch(() => {});
+}
+
 function friendlyError(message: string): string {
   if (/already open|in use|Failed to open|access denied/i.test(message)) {
     return tr("Порт занят другой программой. Закройте Монитор порта в Arduino IDE и нажмите «Повторить».");
@@ -353,40 +362,59 @@ function createSlotHandlers(
   };
 
   const onPcm = (pcm: Int16Array) => {
-    if (slot.board.streamAi && slot.board.deviceId) {
-      slot.board.frames += 1;
-      slot.board.lastAt = Date.now();
-
-      const floatChunk = new Float32Array(pcm.length);
-      let dcIn = slot.dcPrevIn ?? 0;
-      let dcOut = slot.dcPrevOut ?? 0;
-      for (let i = 0; i < pcm.length; i++) {
-        // Базовое предусиление x4 (+12 дБ) для малочувствительного микрофона INMP441
-        const raw = (pcm[i] / 32768.0) * 4.0;
-        // Фильтр высоких частот ~90 Гц + устранение DC-смещения и низкочастотных наводок USB/I2S
-        const y = raw - dcIn + 0.965 * dcOut;
-        dcIn = raw;
-        dcOut = y;
-        floatChunk[i] = y > 1 ? 1 : y < -1 ? -1 : y;
+    if (slot.board.gateway || !slot.board.streamAi) return;
+    if (!slot.board.deviceId) {
+      const boardId = slot.board.boardId;
+      if (boardId) {
+        const norm = normaliseId(boardId);
+        if (norm === "QRG-001" || (!isLegacyFakeDevice({ id: norm }) && isValidId(norm))) {
+          slot.board.boardId = norm;
+          slot.board.deviceId = routeFor(norm);
+        }
+      } else if (opts.current.fallbackDeviceId && opts.current.hasDevice(opts.current.fallbackDeviceId)) {
+        slot.board.deviceId = opts.current.fallbackDeviceId;
+      } else {
+        const defaultBoardId = "QRG-001";
+        slot.board.boardId = defaultBoardId;
+        slot.board.deviceId = routeFor(defaultBoardId);
       }
-      slot.dcPrevIn = dcIn;
-      slot.dcPrevOut = dcOut;
-
-      if (!slot.autoGain) slot.autoGain = new AutoGain(loadStoredGain() || 15);
-      slot.autoGain.process(floatChunk);
-
-      if (!slot.extractor) slot.extractor = new FeatureExtractor(16000);
-      const features = slot.extractor.extract(floatChunk);
-
-      if (!slot.quietTracker) slot.quietTracker = new QuietTracker();
-      const quietMs = slot.quietTracker.push(features.rms, 64);
-
-      opts.current.publish(slot.board.deviceId, "esp32", features, {
-        aiOwned: true,
-        quietMs,
-      });
-      audioListener?.current?.(slot.board.deviceId, floatChunk, features, quietMs);
+      flush();
     }
+    const target = slot.board.deviceId;
+    if (!target) return;
+
+    slot.board.frames += 1;
+    slot.board.lastAt = Date.now();
+
+    const floatChunk = new Float32Array(pcm.length);
+    let dcIn = slot.dcPrevIn ?? 0;
+    let dcOut = slot.dcPrevOut ?? 0;
+    for (let i = 0; i < pcm.length; i++) {
+      // Базовое предусиление x4 (+12 дБ) для малочувствительного микрофона INMP441
+      const raw = (pcm[i] / 32768.0) * 4.0;
+      // Фильтр высоких частот ~90 Гц + устранение DC-смещения и низкочастотных наводок USB/I2S
+      const y = raw - dcIn + 0.965 * dcOut;
+      dcIn = raw;
+      dcOut = y;
+      floatChunk[i] = y > 1 ? 1 : y < -1 ? -1 : y;
+    }
+    slot.dcPrevIn = dcIn;
+    slot.dcPrevOut = dcOut;
+
+    if (!slot.autoGain) slot.autoGain = new AutoGain(loadStoredGain() || 15);
+    slot.autoGain.process(floatChunk);
+
+    if (!slot.extractor) slot.extractor = new FeatureExtractor(16000);
+    const features = slot.extractor.extract(floatChunk);
+
+    if (!slot.quietTracker) slot.quietTracker = new QuietTracker();
+    const quietMs = slot.quietTracker.push(features.rms, 64);
+
+    opts.current.publish(target, "esp32", features, {
+      aiOwned: isYamnetReady(),
+      quietMs,
+    });
+    audioListener?.current?.(target, floatChunk, features, quietMs);
   };
 
   return { onFrame, onHello, onGps, onCam, onPcm, onError, onClose };
@@ -437,8 +465,23 @@ export function useBoards(options: BoardsOptions): BoardsResult {
       if (!alive.current) return;
       // The same physical port can show up twice: once from getPorts() at load
       // and once from the connect event a moment later.
-      for (const slot of slots.current.values()) {
-        if (slot.port === port) return;
+      let prevBoardId: string | null = null;
+      let prevDeviceId: string | null = null;
+      let prevStreamAi: boolean | undefined = undefined;
+      for (const [existingKey, existingSlot] of slots.current.entries()) {
+        if (existingSlot.port === port) {
+          if (existingSlot.board.state === "error") {
+            prevBoardId = existingSlot.board.boardId;
+            prevDeviceId = existingSlot.board.deviceId;
+            prevStreamAi = existingSlot.board.streamAi;
+            try {
+              await existingSlot.handle?.stop();
+            } catch {}
+            slots.current.delete(existingKey);
+          } else {
+            return;
+          }
+        }
       }
 
       slotCounter += 1;
@@ -449,8 +492,8 @@ export function useBoards(options: BoardsOptions): BoardsResult {
         board: {
           key,
           label: describePort(port),
-          boardId: null,
-          deviceId: null,
+          boardId: prevBoardId,
+          deviceId: prevDeviceId,
           firmware: null,
           mic: null,
           state: "connecting",
@@ -460,6 +503,7 @@ export function useBoards(options: BoardsOptions): BoardsResult {
           battery: null,
           gps: null,
           verdict: null,
+          streamAi: prevStreamAi,
         },
       };
       slots.current.set(key, slot);
@@ -475,6 +519,7 @@ export function useBoards(options: BoardsOptions): BoardsResult {
         }
         slot.board.state = "listening";
         slot.board.error = null;
+        sendStreamIfWanted(slot);
         flush();
       } catch (error) {
         slot.board.state = "error";
@@ -524,11 +569,31 @@ export function useBoards(options: BoardsOptions): BoardsResult {
       if (slots.current.size > 0) flush();
     }, 500);
 
+    // Auto-reconnect errored or newly re-enumerated ports without requiring a manual click.
+    const reconnectTimer = window.setInterval(() => {
+      if (!alive.current) return;
+      void getGrantedPorts().then((ports) => {
+        if (!alive.current) return;
+        for (const port of ports) {
+          const existing = [...slots.current.values()].find((s) => s.port === port);
+          if (!existing || existing.board.state === "error") {
+            void attach(port);
+          }
+        }
+        for (const slot of slots.current.values()) {
+          if (slot.board.state === "error" && !ports.includes(slot.port)) {
+            void attach(slot.port);
+          }
+        }
+      });
+    }, 2500);
+
     return () => {
       alive.current = false;
       unwatch();
       window.removeEventListener("storage", onStorage);
       window.clearInterval(timer);
+      window.clearInterval(reconnectTimer);
       for (const slot of slots.current.values()) {
         const { handle, port } = slot;
         if (handle) void enqueue(port, () => handle.stop());
@@ -571,6 +636,7 @@ export function useBoards(options: BoardsOptions): BoardsResult {
           slot.handle = await openPort(slot.port, handlers);
           slot.board.state = "listening";
           slot.board.error = null;
+          sendStreamIfWanted(slot);
           flush();
         } catch (error) {
           slot.board.state = "error";

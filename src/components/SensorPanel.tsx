@@ -597,8 +597,9 @@ export function SensorPanel({
           : t("не слушает");
 
   return (
-    // Placed by MonitorView, in a column with the camera panel.
-    <div className="glass scrollbar-none pointer-events-auto min-h-0 shrink overflow-y-auto rounded-2xl shadow-lifted">
+    // Placed by MonitorView, in a column with the camera panel. Gives up height
+    // more slowly than the camera card: the microphone lives here.
+    <div className="glass scrollbar-none pointer-events-auto min-h-0 shrink-[0.25] overflow-y-auto rounded-2xl shadow-lifted">
       <button
         type="button"
         onClick={() => setOpen((v) => !v)}
@@ -692,6 +693,21 @@ export function SensorPanel({
               </p>
             )}
           </div>
+
+          {/* Right under the graph, not at the bottom: on a short screen the
+              panel scrolls without a scrollbar, and a button down there was
+              simply never seen. */}
+          <button
+            type="button"
+            onClick={() => void toggleMic()}
+            disabled={connecting || (devices.length === 0 && !onEnsureDevice)}
+            title={devices.length === 0 && !onEnsureDevice ? t("Сначала добавьте устройство на карте") : undefined}
+            className={`${buttonClass} mb-4 w-full ${
+              micOn ? "bg-accent text-white" : "bg-raised text-ink hover:bg-raised/70"
+            }`}
+          >
+            {micOn ? t("Выключить микрофон") : t("Микрофон ноутбука")}
+          </button>
 
           {/* ── Boards over USB ─────────────────────────────────────── */}
           <p
@@ -843,18 +859,6 @@ export function SensorPanel({
 
             </>
             )}
-
-            <button
-              type="button"
-              onClick={() => void toggleMic()}
-              disabled={connecting || (devices.length === 0 && !onEnsureDevice)}
-              title={devices.length === 0 && !onEnsureDevice ? t("Сначала добавьте устройство на карте") : undefined}
-              className={`${buttonClass} w-full ${
-                micOn ? "bg-accent text-white" : "bg-raised text-ink hover:bg-raised/70"
-              }`}
-            >
-              {micOn ? t("Выключить микрофон") : t("Микрофон ноутбука")}
-            </button>
 
             {debug && (
             <>

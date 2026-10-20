@@ -165,6 +165,39 @@
   #include <driver/i2s.h>
 #endif
 
+// ─────────────── Вывод сразу в оба разъёма USB платы ──────────────
+// На ESP32-S3-DevKitC-1 два разъёма Type-C: «USB» (нативный USB CDC, Serial)
+// и «UART/COM» (мост CH343/CP2102 на GPIO43/44, Serial0). Чтобы плата работала
+// независимо от того, в какой из двух разъёмов воткнули кабель, при включённом
+// USB CDC On Boot дублируем весь вывод в оба порта и слушаем команды с обоих.
+#if ARDUINO_USB_CDC_ON_BOOT
+class DualSerial : public Print {
+public:
+  using Print::write;
+  void begin(unsigned long baud) {
+    Serial0.begin(baud, SERIAL_8N1, 44, 43);
+    Serial.begin(baud);
+    Serial.setTxTimeoutMs(5);
+  }
+  size_t write(uint8_t b) override {
+    size_t n = Serial0.write(b);
+    Serial.write(b);
+    return n;
+  }
+  size_t write(const uint8_t *buf, size_t size) override {
+    size_t n = Serial0.write(buf, size);
+    Serial.write(buf, size);
+    return n;
+  }
+  void flush() override {
+    Serial0.flush();
+  }
+};
+static DualSerial OutSerial;
+#else
+#define OutSerial Serial
+#endif
+
 // ─────────────────────────── Буферы ───────────────────────────────
 
 static int32_t rawBuf[FRAME_LEN * 2];  // сырые 32-битные слова из I2S, два слота вперемешку
@@ -194,6 +227,10 @@ static char micStatus[128] = "ok";    // "ok" или что нашла пров�
 static int  batteryPct = -1;          // -1 — не измеряем
 static char cmdBuf[128];              // строка команды с сайта, копится по байту
 static int  cmdLen = 0;
+#if ARDUINO_USB_CDC_ON_BOOT
+static char cmdBuf0[128];             // строка команды со второго разъёма (UART0 / Serial0)
+static int  cmdLen0 = 0;
+#endif
 
 // Вердикт: индекс класса и уверенность, плюс защёлка тревоги для светодиода.
 static int      lastTop = 7;          // CLS_OTHER (= 7 в enum CLS_* ниже; 6 — это CLS_GUNSHOT)
@@ -599,7 +636,7 @@ static bool micDeadThrottle(float rms) {
       snprintf(micStatus, sizeof(micStatus),
                "слот %d живой, но уровень на нуле: проверьте VDD→3V3 и GND", micSlot);
     }
-    Serial.printf("{\"error\":\"микрофон молчит — %s\"}\n", micStatus);
+    OutSerial.printf("{\"error\":\"микрофон молчит — %s\"}\n", micStatus);
   }
 
   if (now - lastFrameMs < 1000) return false;
@@ -608,7 +645,7 @@ static bool micDeadThrottle(float rms) {
 }
 
 static void micSelfTest() {
-  Serial.println("--- Qorgau: проверка микрофона (1 сек) ---");
+  OutSerial.println("--- Qorgau: проверка микрофона (1 сек) ---");
 
   float minDb = 1e9f, maxDb = -1e9f;
   int frames = 0;
@@ -621,26 +658,26 @@ static void micSelfTest() {
     if (db > maxDb) maxDb = db;
   }
 
-  Serial.printf("пины: BCLK=%d  WS=%d  SD=%d\n", PIN_BCLK, PIN_LRCL, PIN_DOUT);
+  OutSerial.printf("пины: BCLK=%d  WS=%d  SD=%d\n", PIN_BCLK, PIN_LRCL, PIN_DOUT);
 
   if (frames == 0) {
-    Serial.println("ОШИБКА: I2S не отдал ни одного кадра.");
-    Serial.println("  Проверьте BCLK и WS — без тактов микрофон молчит.");
+    OutSerial.println("ОШИБКА: I2S не отдал ни одного кадра.");
+    OutSerial.println("  Проверьте BCLK и WS — без тактов микрофон молчит.");
     strlcpy(micStatus, "I2S не отдаёт кадры: проверьте BCLK и WS", sizeof(micStatus));
   } else if (micSlot < 0) {
-    Serial.println("ОШИБКА: линия SD залипла на одном значении в обоих слотах.");
-    Serial.println("  Проверьте SD/DOUT и питание VDD=3V3. Землю не забыли?");
+    OutSerial.println("ОШИБКА: линия SD залипла на одном значении в обоих слотах.");
+    OutSerial.println("  Проверьте SD/DOUT и питание VDD=3V3. Землю не забыли?");
     strlcpy(micStatus, "линия SD залипла: проверьте SD, VDD и GND", sizeof(micStatus));
   } else if (maxDb < -85.0f) {
-    Serial.printf("ОШИБКА: данные идут (слот %d), но уровень на нуле (%.0f дБ).\n", micSlot, maxDb);
-    Serial.println("  Проверьте питание VDD=3V3 и GND.");
+    OutSerial.printf("ОШИБКА: данные идут (слот %d), но уровень на нуле (%.0f дБ).\n", micSlot, maxDb);
+    OutSerial.println("  Проверьте питание VDD=3V3 и GND.");
     snprintf(micStatus, sizeof(micStatus), "слот %d живой, но уровень на нуле: проверьте VDD и GND", micSlot);
   } else {
-    Serial.printf("OK: микрофон работает, слот %d. Уровень %.0f...%.0f дБ.\n", micSlot, minDb, maxDb);
-    Serial.println("  Похлопайте — верхняя цифра должна подскочить к -20 дБ.");
+    OutSerial.printf("OK: микрофон работает, слот %d. Уровень %.0f...%.0f дБ.\n", micSlot, minDb, maxDb);
+    OutSerial.println("  Похлопайте — верхняя цифра должна подскочить к -20 дБ.");
     snprintf(micStatus, sizeof(micStatus), "ok (слот %d)", micSlot);
   }
-  Serial.println("------------------------------------------");
+  OutSerial.println("------------------------------------------");
 }
 
 // ──────────────────── ID, hello и команды с сайта ─────────────────
@@ -709,8 +746,8 @@ static void saveCachedGps(double lat, double lng, float alt) {
 
 /** Так плата представляется: при старте и по запросу сайта. */
 static void printHello() {
-  Serial.printf("{\"hello\":\"qorgau\",\"fw\":\"%s\",\"id\":\"%s\",\"mic\":\"%s\",\"gain\":%.1f}\n",
-                FW_VERSION, deviceId, micStatus, (double)(MIC_GAIN_DB));
+  OutSerial.printf("{\"hello\":\"qorgau\",\"fw\":\"%s\",\"id\":\"%s\",\"mic\":\"%s\",\"gain\":%.1f}\n",
+                   FW_VERSION, deviceId, micStatus, (double)(MIC_GAIN_DB));
 }
 
 // ──────────────── Запись звука для калибровки ────────────────────
@@ -725,7 +762,7 @@ static void sendPcmFrame() {
   const size_t total = FRAME_LEN * sizeof(int16_t);
   char out[256];
   size_t o = 0;
-  Serial.print("{\"pcm\":\"");
+  OutSerial.print("{\"pcm\":\"");
   for (size_t i = 0; i < total; i += 3) {
     const uint32_t b0 = bytes[i];
     const uint32_t b1 = (i + 1 < total) ? bytes[i + 1] : 0;
@@ -736,12 +773,12 @@ static void sendPcmFrame() {
     out[o++] = (i + 1 < total) ? B64_ALPHABET[(v >> 6) & 63] : '=';
     out[o++] = (i + 2 < total) ? B64_ALPHABET[v & 63] : '=';
     if (o == sizeof(out)) {
-      Serial.write((const uint8_t *)out, o);
+      OutSerial.write((const uint8_t *)out, o);
       o = 0;
     }
   }
-  if (o > 0) Serial.write((const uint8_t *)out, o);
-  Serial.print("\"}\n");
+  if (o > 0) OutSerial.write((const uint8_t *)out, o);
+  OutSerial.print("\"}\n");
 }
 
 /**
@@ -779,7 +816,7 @@ static void handleCommand(const char *line) {
     for (size_t i = 0; i < n; i++) id[i] = (char)toupper((unsigned char)id[i]);
 
     if (!validId(id)) {
-      Serial.println("{\"error\":\"ID: только латиница, цифры, дефис, до 24 знаков\"}");
+      OutSerial.println("{\"error\":\"ID: только латиница, цифры, дефис, до 24 знаков\"}");
       return;
     }
     saveDeviceId(id);
@@ -787,22 +824,30 @@ static void handleCommand(const char *line) {
   }
 }
 
-/** Собирает байты из порта в строку и отдаёт готовые строки на разбор. Не блокирует. */
-static void pollCommands() {
-  while (Serial.available() > 0) {
-    char c = (char)Serial.read();
+/** Собирает байты из одного порта в строку и отдаёт готовые строки на разбор. */
+static void pollStream(Stream &port, char *buf, int &len, size_t cap) {
+  while (port.available() > 0) {
+    char c = (char)port.read();
     if (c == '\n' || c == '\r') {
-      if (cmdLen > 0) {
-        cmdBuf[cmdLen] = '\0';
-        handleCommand(cmdBuf);
-        cmdLen = 0;
+      if (len > 0) {
+        buf[len] = '\0';
+        handleCommand(buf);
+        len = 0;
       }
-    } else if (cmdLen < (int)sizeof(cmdBuf) - 1) {
-      cmdBuf[cmdLen++] = c;
+    } else if (len < (int)cap - 1) {
+      buf[len++] = c;
     } else {
-      cmdLen = 0;   // мусор длиннее буфера — выбрасываем
+      len = 0;   // мусор длиннее буфера — выбрасываем
     }
   }
+}
+
+/** Собирает байты из обоих USB-портов в строку и отдаёт готовые строки на разбор. Не блокирует. */
+static void pollCommands() {
+  pollStream(Serial, cmdBuf, cmdLen, sizeof(cmdBuf));
+#if ARDUINO_USB_CDC_ON_BOOT
+  pollStream(Serial0, cmdBuf0, cmdLen0, sizeof(cmdBuf0));
+#endif
 }
 
 // <<< ОБЩЕЕ С САЙТОМ: window.ts + classify.ts — начало >>>
@@ -1235,15 +1280,19 @@ static void updateLed() {
     led(LED_BRIGHT, 0, 0);
     return;
   }
+  if (lastTop != CLS_OTHER) {
+    led(0, LED_BRIGHT, 0);
+    return;
+  }
   #if PIN_GPS_RX >= 0
-  // GPS подключён, но захвата ещё нет: мигаем жёлтым раз в секунду.
-  if (!gpsFix && gpsLastByteMs != 0 && (now / 500) % 2 == 0) {
+  // GPS активно передаёт данные, но захвата ещё нет: в тишине даём короткую жёлтую вспышку раз в 2 с.
+  bool gpsActive = gpsLastByteMs != 0 && (now - gpsLastByteMs < GPS_SILENT_MS);
+  if (!gpsFix && gpsActive && (now % 2000) < 200) {
     led(LED_BRIGHT, LED_BRIGHT / 2, 0);
     return;
   }
   #endif
-  if (lastTop == CLS_OTHER) led(0, 0, LED_BRIGHT / 3);
-  else led(0, LED_BRIGHT, 0);
+  led(0, 0, LED_BRIGHT / 3);
 #endif
 }
 
@@ -1445,7 +1494,8 @@ static void pollGps() {
 #endif
   // Давно не было достоверного фикса — фикса нет, что бы ни говорили раньше.
   if (gpsFix && millis() - gpsFixMs > GPS_FIX_STALE_MS) gpsFix = false;
-  while (GPS.available() > 0) {
+  int budget = 128;
+  while (GPS.available() > 0 && budget-- > 0) {
     char c = (char)GPS.read();
     gpsLastByteMs = millis();
     if (c == '\n' || c == '\r') {
@@ -1494,7 +1544,7 @@ static void reportGps() {
   if (!fix && hasCachedGps) ok = ok && gpsAppendf(buf, sizeof(buf), &len, ",\"cached\":true");
   if (silent) ok = ok && gpsAppendf(buf, sizeof(buf), &len, ",\"seen\":false");
   ok = ok && gpsAppendf(buf, sizeof(buf), &len, "}}\n");
-  if (ok) Serial.print(buf);   // не влезло — лучше промолчать, чем отдать обрубок JSON
+  if (ok) OutSerial.print(buf);   // не влезло — лучше промолчать, чем отдать обрубок JSON
 #endif
 }
 
@@ -1513,7 +1563,7 @@ static void pollBattery() {
 void setup() {
   // 921600, а не 115200: поток звука для ИИ (base64, ~43 КБ/с) на 115200 не
   // проходит — теряется ~75% звука. Сайт открывает порт на той же скорости.
-  Serial.begin(921600);
+  OutSerial.begin(921600);
   delay(300);
 
   setupTables();
@@ -1538,7 +1588,7 @@ void setup() {
     strlcpy(micStatus, "I2S не запустился: проверьте распиновку INMP441", sizeof(micStatus));
     while (true) {
       printHello();
-      Serial.println("{\"error\":\"I2S не запустился — проверьте распиновку INMP441\"}");
+      OutSerial.println("{\"error\":\"I2S не запустился — проверьте распиновку INMP441\"}");
       pollCommands();   // ID можно записать и в таком состоянии
       delay(2000);
     }
@@ -1557,13 +1607,16 @@ void loop() {
   pollBattery();
   if (!readFrame()) return;
 
-  // Идёт запись для калибровки: вместо признаков — сырой звук.
+  // Идёт запись для калибровки (или поток для ИИ): сырой звук уходит сайту,
+  // а строка признаков ниже не печатается. Классификатор, диагностика микрофона
+  // и светодиод при этом работают как обычно.
+  bool streaming = false;
   if (streamPcm) {
     if ((int32_t)(millis() - streamUntilMs) >= 0) {
       streamPcm = false;                    // сайт не остановил — останавливаемся сами
     } else {
       sendPcmFrame();
-      return;
+      streaming = true;
     }
   }
 
@@ -1618,7 +1671,7 @@ void loop() {
   classifyWindow();
   updateLed();
 
-  if (!printFrame) return;
+  if (streaming || !printFrame) return;
 
   // ── одна строка JSON ──
   char line[640];
@@ -1640,5 +1693,5 @@ void loop() {
   }
   snprintf(line + n, sizeof(line) - n, "]}");
 
-  Serial.println(line);
+  OutSerial.println(line);
 }

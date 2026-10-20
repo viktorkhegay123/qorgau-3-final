@@ -189,10 +189,14 @@ export interface SerialOptions {
 export async function openPort(port: SerialPortLike, options: SerialOptions): Promise<SerialHandle> {
   await port.open({ baudRate: options.baudRate ?? 921600 });
 
-  // Assert DTR so ESP32-S3 native USB CDC activates transmission, but keep RTS low so auto-reset transistor circuit is not triggered
+  // Native ESP32-S3 USB CDC (0x303a) needs DTR=true to activate transmission,
+  // while UART bridges (CH343/CH340 0x1a86, CP2102 0x10c4, etc.) must keep both
+  // DTR=false and RTS=false so the auto-reset circuit does not hold GPIO0 low.
   try {
     if (typeof port.setSignals === "function") {
-      await port.setSignals({ dataTerminalReady: true, requestToSend: false });
+      const info = typeof port.getInfo === "function" ? port.getInfo() : {};
+      const isNativeUsb = info.usbVendorId === 0x303a;
+      await port.setSignals({ dataTerminalReady: isNativeUsb, requestToSend: false });
     }
   } catch {
     // Some drivers/platforms do not support setSignals, ignore.

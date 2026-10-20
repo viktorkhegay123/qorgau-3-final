@@ -328,9 +328,9 @@ export function DevicePanel({
               </p>
               <div className="mt-2.5 flex flex-wrap items-center gap-1.5 text-[11px]">
                 {/* A microphone fault is spelled out in the banner below instead. */}
-                {(!board.mic || board.mic === "ok") && (
+                {(!board.mic || board.mic.startsWith("ok")) && (
                   <span className={`inline-flex items-center gap-1 rounded-md px-2 py-0.5 font-medium ${
-                    board.mic === "ok" ? "bg-accent-soft text-accent" : "bg-alarm-soft text-alarm"
+                    board.mic?.startsWith("ok") ? "bg-accent-soft text-accent" : "bg-alarm-soft text-alarm"
                   }`}>
                     {t("Микрофон")}: {board.mic ?? "—"}
                   </span>
@@ -350,7 +350,7 @@ export function DevicePanel({
                   </span>
                 )}
               </div>
-              {board.mic && board.mic !== "ok" && (
+              {board.mic && !board.mic.startsWith("ok") && (
                 <p className="mt-2 rounded-xl bg-alarm-soft px-3 py-2 text-[12px] leading-relaxed text-alarm">
                   {t("Микрофон")}: {board.mic}
                 </p>
