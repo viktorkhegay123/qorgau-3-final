@@ -533,25 +533,35 @@ static bool setupI2S() {
 #endif
 }
 
-/** Размах сырых значений в слоте (0 или 1) за последний кадр. 0 — линия мертва. */
-static uint32_t slotRange(int slot) {
-  int32_t lo = INT32_MAX, hi = INT32_MIN;
+/**
+ * Сколько отсчётов в слоте похожи на звук. У живого микрофона младшие биты
+ * 24-битного отсчёта шумят всегда, даже в тишине. Слот, где микрофон молчит
+ * (его линия SD отпущена), читает «висящий» провод: слова из одних единиц или
+ * нулей, изредка 0xF000… — заряд стекает посреди слова. Младший байт там почти
+ * всегда 0x00 или 0xFF. По размаху такой мусор выглядит громче настоящей
+ * тишины, поэтому слот выбираем по этому признаку, а не по размаху.
+ */
+static int slotActivity(int slot) {
+  int live = 0;
   for (int i = 0; i < FRAME_LEN; i++) {
-    int32_t v = rawBuf[i * 2 + slot];
-    if (v < lo) lo = v;
-    if (v > hi) hi = v;
+    const uint32_t low = ((uint32_t)rawBuf[i * 2 + slot] >> 8) & 0xFF;
+    if (low != 0x00 && low != 0xFF) live++;
   }
-  return (uint32_t)(hi - lo);
+  return live;
 }
 
+/** Меньше этого числа живых отсчётов из FRAME_LEN — в слоте не микрофон. */
+#define SLOT_LIVE_MIN (FRAME_LEN / 4)
+
 /**
- * Находит слот с микрофоном: тот, где данные меняются. Если оба живые
- * (два микрофона на одной шине) — тот, что размашистее. -1 — оба мертвы.
+ * Находит слот с микрофоном: тот, где отсчёты похожи на звук (slotActivity).
+ * Если оба живые (два микрофона на одной шине) — тот, что живее. -1 — в
+ * обоих слотах нет микрофона: линия SD не подключена или он без питания.
  */
 static int pickSlot() {
-  uint32_t r0 = slotRange(0), r1 = slotRange(1);
-  if (r0 == 0 && r1 == 0) return -1;
-  return r1 > r0 ? 1 : 0;
+  const int a0 = slotActivity(0), a1 = slotActivity(1);
+  if (a0 < SLOT_LIVE_MIN && a1 < SLOT_LIVE_MIN) return -1;
+  return a1 > a0 ? 1 : 0;
 }
 
 /** Читает ровно FRAME_LEN отсчётов и раскладывает их в frame[] как -1..1. */
@@ -569,7 +579,7 @@ static bool readFrame() {
 
   // Слот выбираем заново, пока не нашли или пока в выбранном тишина по
   // линии — микрофон могли переткнуть, не выключая плату.
-  if (micSlot < 0 || slotRange(micSlot) == 0) micSlot = pickSlot();
+  if (micSlot < 0 || slotActivity(micSlot) < SLOT_LIVE_MIN) micSlot = pickSlot();
   const int slot = micSlot < 0 ? 0 : micSlot;
 
   // INMP441 отдаёт 24 бита, выровненных влево в 32-битном слове.
@@ -653,13 +663,15 @@ static void micSelfTest() {
   }
 
   Serial.printf("пины: BCLK=%d  WS=%d  SD=%d\n", PIN_BCLK, PIN_LRCL, PIN_DOUT);
+  Serial.printf("живых отсчётов в слотах: L=%d R=%d из %d (микрофон — где больше %d)\n",
+               slotActivity(0), slotActivity(1), FRAME_LEN, SLOT_LIVE_MIN);
 
   if (frames == 0) {
     Serial.println("ОШИБКА: I2S не отдал ни одного кадра.");
     Serial.println("  Проверьте BCLK и WS — без тактов микрофон молчит.");
     strlcpy(micStatus, "I2S не отдаёт кадры: проверьте BCLK и WS", sizeof(micStatus));
   } else if (micSlot < 0) {
-    Serial.println("ОШИБКА: линия SD залипла на одном значении в обоих слотах.");
+    Serial.println("ОШИБКА: ни в одном слоте нет звука с микрофона — линия SD висит или залипла.");
     Serial.println("  Проверьте SD/DOUT и питание VDD=3V3. Землю не забыли?");
     strlcpy(micStatus, "линия SD залипла: проверьте SD, VDD и GND", sizeof(micStatus));
   } else if (maxDb < -85.0f) {
