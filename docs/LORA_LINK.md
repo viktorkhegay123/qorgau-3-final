@@ -192,3 +192,44 @@ RX: "QRG-PING #0"  RSSI -75 дБм  SNR 11.8 дБ
 ## Откуда взяты пины
 
 Блок GPIO 8–13 — единственный свободный подряд идущий блок рядом с микрофоном (14–16), GPS (17–18) и светодиодом (48); раскладка подключения по подписям модулей взята из `firmware/lora_test/lora_test.ino`. Тестовые скетчи `lora_rx`, `lora_tx`, `lora_tx_text` — его версия, разделённая на две роли. Полная распиновка датчика — в `docs/HARDWARE_WIRING_GUIDE.md`, раздел 4.1.
+
+
+## Текстовый пакет и приёмник с отправкой на сайт (feat/lora-integration)
+
+Цепочка: **звуколовушка → LoRa → приёмник → Wi-Fi → `POST /api/alert` → сайт**. Она работает рядом с прежней (12 байт → `lora_gateway` → USB → браузер) и не заменяет её: формат выбирается в `firmware/qorgau_sensor_lora/lora_config.h` (`LORA_TEXT_MODE 1` — текст, `0` — прежние 12 байт).
+
+### Пакет
+
+```
+Q,<node_id>,<seq>,<class>,<conf%>,<lat>,<lon>
+Q,1,42,gunshot,91,43.238200,76.945600
+```
+
+`node_id` — число из ID платы (`QRG-001` → 1); `seq` растёт на 1 с каждым отправленным пакетом; `class` — `nature|animal|voice|dog|vehicle|chainsaw|gunshot|other`; `lat,lon` — последняя достоверная точка GPS с этого включения, без фикса — `0.000000,0.000000` (сайт тогда не ставит метку). Пакет уходит, когда тревога началась, и повторяется раз в 3 с, пока она горит; минимальная пауза между пакетами — `LORA_MIN_GAP_MS` (3 с). Передачу делает отдельная задача FreeRTOS на ядре 0, цикл звука только кладёт тревогу в очередь.
+
+### Пины (все в `lora_config.h`, у датчика и у приёмника одинаковые)
+
+| SX1278 (Ra-01 / Ra-02) | ESP32-S3 | Макрос |
+|---|:---:|---|
+| SCK | GPIO 12 | `PIN_LORA_SCK` |
+| MISO | GPIO 13 | `PIN_LORA_MISO` |
+| MOSI | GPIO 11 | `PIN_LORA_MOSI` |
+| NSS | GPIO 10 | `PIN_LORA_NSS` |
+| RST | GPIO 9 | `PIN_LORA_RST` |
+| DIO0 | GPIO 8 | `PIN_LORA_DIO0` |
+| 3V3 / GND | 3V3 / GND | только 3,3 В |
+
+С остальным железом датчика пересечений нет: микрофон INMP441 — GPIO 14, 15, 16; GPS NEO-6M — GPIO 18 (TX модуля), 17 (RX модуля); светодиод — GPIO 48. Радио: 433,0 МГц, BW 125, SF9, CR 4/7, syncword 0x12, 17 дБм.
+
+### Приёмник `firmware/lora_receiver_wifi`
+
+1. Скопируйте `secrets.example.h` в `secrets.h` (он в `.gitignore`) и впишите `WIFI_SSID`, `WIFI_PASS`, `ALERT_URL` (`https://qorgau-neon.vercel.app/api/alert`) и `ALERT_TOKEN`.
+2. Каждый принятый пакет печатается строкой `{"raw":"Q,1,42,...","rssi":-71,"snr":9.5}` (115200) и уходит тем же телом POST-ом на `ALERT_URL`; ответ сайта печатается как `{"post":201}`.
+3. Нет `secrets.h` или нет Wi-Fi — приёмник только печатает в Serial; строки можно переслать с ноутбука: `curl -H "Content-Type: application/json" -H "X-Alert-Token: …" --data '<строка>' <ALERT_URL>`.
+
+### Сайт
+
+- `POST /api/alert` — тело `{raw, rssi, snr}`, заголовок `X-Alert-Token` (обязателен в production). Ответы: `201` — сохранено, `400` — пакет или поле не прошли проверку, `401` — токен, `502` — хранилище недоступно. `GET /api/alert?limit=20` — последние события.
+- Переменные окружения на Vercel: `ALERT_TOKEN` и `SUPABASE_SERVICE_ROLE_KEY` (+ уже имеющийся `NEXT_PUBLIC_SUPABASE_URL`). Таблица `lora_alerts` создаётся блоком 5 в `supabase/schema.sql` (SQL Editor → Run). Без ключа события живут в памяти функции и пропадают при её перезапуске.
+- Маршрут есть только в сборке с сервером (Vercel, `npm run dev`). Статическая выгрузка для GitHub Pages его не содержит: `next.config.mjs` включает `route.api.ts` только когда есть сервер.
+- Проверка без железа: `bash scripts/test-alert.sh [url] [token] ["Q,1,42,gunshot,91,43.2382,76.9456"]`.
