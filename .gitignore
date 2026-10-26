@@ -17,3 +17,6 @@ corpus-dog
 corpus-bird
 corpus-cache
 corpus-ext
+
+# Wi-Fi и токен приёмника LoRa (образец: firmware/lora_receiver_wifi/secrets.example.h)
+secrets.h

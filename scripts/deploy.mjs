@@ -13,7 +13,7 @@
  */
 
 import { execFileSync } from "node:child_process";
-import { cpSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdtempSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -49,13 +49,23 @@ rmSync(OUT, { recursive: true, force: true });
 // "/qorgau" в путь вида "C:/Program Files/Git/qorgau".
 const buildEnv = { ...process.env, NEXT_PUBLIC_BASE_PATH: BASE_PATH };
 
-run(npm, ["run", "build"], {
-  cwd: ROOT,
-  // npm is a .cmd on Windows and will not spawn without a shell; git is a real
-  // executable and must NOT have one, or Windows re-splits its arguments.
-  shell: process.platform === "win32",
-  env: buildEnv,
-});
+// Статическая выгрузка не умеет серверные маршруты (src/app/api — приём тревог
+// LoRa, он живёт на Vercel), поэтому на время сборки папка уходит в сторону.
+const API_DIR = path.join(ROOT, "src", "app", "api");
+const API_ASIDE = path.join(ROOT, ".api-aside");   // вне src/app, иначе Next всё равно найдёт маршрут
+const moveApi = existsSync(API_DIR);
+if (moveApi) renameSync(API_DIR, API_ASIDE);
+try {
+  run(npm, ["run", "build"], {
+    cwd: ROOT,
+    // npm is a .cmd on Windows and will not spawn without a shell; git is a real
+    // executable and must NOT have one, or Windows re-splits its arguments.
+    shell: process.platform === "win32",
+    env: buildEnv,
+  });
+} finally {
+  if (moveApi) renameSync(API_ASIDE, API_DIR);
+}
 
 console.log("\n2/3  Готовлю ветку " + BRANCH + "...");
 const staging = mkdtempSync(path.join(tmpdir(), "qorgau-pages-"));

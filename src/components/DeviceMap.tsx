@@ -15,7 +15,8 @@ import { STATUS_LABELS } from "@/components/StatusPill";
 import { displayDeviceName } from "@/lib/devices/store";
 import { stackOffsets } from "@/lib/geo";
 import { SATELLITE_STYLE } from "@/lib/mapStyles";
-import { VISION_CLASS_LABELS, type Device } from "@/lib/types";
+import type { AlertEvent } from "@/lib/alerts/store";
+import { SOUND_CLASS_LABELS, VISION_CLASS_LABELS, type Device } from "@/lib/types";
 
 /** Ile-Alatau National Park, south of Almaty. */
 const INITIAL_VIEW = {
@@ -39,9 +40,11 @@ interface DeviceMapProps {
    * and the draft point (if any) is drawn so the user sees where it landed.
    */
   pick?: { draft: LatLng | null; onPick: (point: LatLng) => void } | null;
+  /** Тревоги, принятые по LoRa: метка там, где ловушка стояла в момент сигнала. */
+  loraAlerts?: AlertEvent[];
 }
 
-export function DeviceMap({ devices, selectedId, onSelect, mapRef, pick = null }: DeviceMapProps) {
+export function DeviceMap({ devices, selectedId, onSelect, mapRef, pick = null, loraAlerts = [] }: DeviceMapProps) {
   const fitted = useRef(false);
   const { t } = useLang();
 
@@ -125,6 +128,20 @@ export function DeviceMap({ devices, selectedId, onSelect, mapRef, pick = null }
             </button>
           </Marker>
         ))}
+
+        {loraAlerts.map((alert) =>
+          alert.lat === null || alert.lng === null ? null : (
+            <Marker key={alert.id} longitude={alert.lng} latitude={alert.lat} anchor="center">
+              <span
+                title={`${SOUND_CLASS_LABELS[alert.sound]} · ${alert.confidence}%`}
+                className="relative flex h-6 w-6 items-center justify-center"
+              >
+                <span className="absolute inset-0 animate-breathe rounded-full bg-alarm/40" />
+                <span className="relative block h-[12px] w-[12px] rounded-full bg-alarm ring-2 ring-canvas/80 shadow-lifted" />
+              </span>
+            </Marker>
+          ),
+        )}
 
         {pick?.draft && (
           <Marker longitude={pick.draft.lng} latitude={pick.draft.lat} anchor="center">

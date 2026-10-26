@@ -90,3 +90,26 @@ begin
   end if;
 end
 $$;
+
+
+-- 5. Тревоги, принятые по LoRa (приёмник → POST /api/alert). Пишет и читает только
+--    сервер сайта ключом service_role; RLS включён и политик нет, поэтому ни
+--    анонимы, ни вошедшие пользователи напрямую к таблице не обращаются.
+create table if not exists public.lora_alerts (
+  id uuid primary key default gen_random_uuid(),
+  node_id bigint not null,
+  seq bigint not null,
+  sound text not null,
+  confidence int not null check (confidence between 0 and 100),
+  lat double precision,
+  lng double precision,
+  rssi int,
+  snr real,
+  raw text not null,
+  received_at timestamptz not null default now()
+);
+
+create index if not exists lora_alerts_received_at_idx on public.lora_alerts (received_at desc);
+
+alter table public.lora_alerts enable row level security;
+revoke all on table public.lora_alerts from anon, authenticated;
