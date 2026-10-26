@@ -4,9 +4,8 @@ import { parseTextPacket } from "@/lib/lora/textPacket";
 
 /**
  * Приёмник LoRa (firmware/lora_receiver_wifi) шлёт сюда POST {raw, rssi, snr};
- * сайт читает GET. Файл называется route.api.ts: расширение "api.ts" включает
- * next.config.mjs только для сборки с сервером (Vercel, npm run dev). Статическая
- * выгрузка для GitHub Pages его не видит — маршруты в ней невозможны.
+ * сайт читает GET. На GitHub Pages маршрутов нет: scripts/deploy.mjs на время
+ * статической сборки убирает src/app/api в сторону.
  */
 export const dynamic = "force-dynamic";
 

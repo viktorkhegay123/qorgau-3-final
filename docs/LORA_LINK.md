@@ -231,5 +231,5 @@ Q,1,42,gunshot,91,43.238200,76.945600
 
 - `POST /api/alert` — тело `{raw, rssi, snr}`, заголовок `X-Alert-Token` (обязателен в production). Ответы: `201` — сохранено, `400` — пакет или поле не прошли проверку, `401` — токен, `502` — хранилище недоступно. `GET /api/alert?limit=20` — последние события.
 - Переменные окружения на Vercel: `ALERT_TOKEN` и `SUPABASE_SERVICE_ROLE_KEY` (+ уже имеющийся `NEXT_PUBLIC_SUPABASE_URL`). Таблица `lora_alerts` создаётся блоком 5 в `supabase/schema.sql` (SQL Editor → Run). Без ключа события живут в памяти функции и пропадают при её перезапуске.
-- Маршрут есть только в сборке с сервером (Vercel, `npm run dev`). Статическая выгрузка для GitHub Pages его не содержит: `next.config.mjs` включает `route.api.ts` только когда есть сервер.
+- Маршрут есть только в сборке с сервером (Vercel, `npm run dev`). Статическая выгрузка для GitHub Pages его не содержит: `npm run deploy` на время сборки убирает `src/app/api` в сторону.
 - Проверка без железа: `bash scripts/test-alert.sh [url] [token] ["Q,1,42,gunshot,91,43.2382,76.9456"]`.

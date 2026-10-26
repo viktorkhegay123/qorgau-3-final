@@ -20,10 +20,9 @@ export default function config(phase) {
   /** @type {import('next').NextConfig} */
   return {
     reactStrictMode: true,
-    // Static export cannot hold route handlers, so it is off wherever there is a server.
+    // Static export cannot hold route handlers (src/app/api), so it is off wherever there is
+    // a server; scripts/deploy.mjs moves src/app/api aside for the Pages build.
     ...(withServer ? {} : { output: "export" }),
-    // src/app/api/**/route.api.ts is a route only when "api.ts" is a page extension.
-    pageExtensions: withServer ? ["tsx", "ts", "jsx", "js", "api.ts"] : ["tsx", "ts", "jsx", "js"],
     basePath,
     assetPrefix: basePath || undefined,
     // Static export has no image optimiser behind it.
