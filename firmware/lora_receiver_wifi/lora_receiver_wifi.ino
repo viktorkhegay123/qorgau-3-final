@@ -41,7 +41,7 @@ static bool looksLikeAlert(const char *s, size_t n) {
   if (n < 8 || s[0] != 'Q' || s[1] != ',') return false;
   for (size_t i = 0; i < n; i++) {
     char c = s[i];
-    if (c < 0x20 || c > 0x7e || c == '"' || c == '\') return false;
+    if (c < 0x20 || c > 0x7e || c == '"' || c == '\\') return false;
   }
   return true;
 }
