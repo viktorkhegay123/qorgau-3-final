@@ -1,0 +1,88 @@
+import { timingSafeEqual } from "node:crypto";
+import { alertStorage, recentAlerts, saveAlert } from "@/lib/alerts/store";
+import { parseTextPacket } from "@/lib/lora/textPacket";
+
+/**
+ * Приёмник LoRa (firmware/lora_receiver_wifi) шлёт сюда POST {raw, rssi, snr};
+ * сайт читает GET. Файл называется route.api.ts: расширение "api.ts" включает
+ * next.config.mjs только для сборки с сервером (Vercel, npm run dev). Статическая
+ * выгрузка для GitHub Pages его не видит — маршруты в ней невозможны.
+ */
+export const dynamic = "force-dynamic";
+
+const CORS = { "Access-Control-Allow-Origin": "*" } as const;
+
+function json(body: unknown, status = 200) {
+  return Response.json(body, { status, headers: { ...CORS, "Cache-Control": "no-store" } });
+}
+
+/** Сравнение без утечки по времени. Нет токена в окружении: пускаем только вне production. */
+function authorised(request: Request): boolean {
+  const expected = process.env.ALERT_TOKEN;
+  if (!expected) return process.env.VERCEL_ENV !== "production";
+  const given = request.headers.get("x-alert-token") ?? "";
+  const a = Buffer.from(given);
+  const b = Buffer.from(expected);
+  return a.length === b.length && timingSafeEqual(a, b);
+}
+
+function integerIn(value: unknown, min: number, max: number): number | null {
+  if (value === undefined || value === null) return null;
+  if (typeof value !== "number" || !Number.isFinite(value)) return NaN;
+  const rounded = Math.round(value);
+  return rounded >= min && rounded <= max ? rounded : NaN;
+}
+
+export async function POST(request: Request) {
+  if (!authorised(request)) return json({ ok: false, error: "unauthorised" }, 401);
+
+  let body: unknown;
+  try {
+    body = await request.json();
+  } catch {
+    return json({ ok: false, error: "body must be JSON" }, 400);
+  }
+  if (typeof body !== "object" || body === null) return json({ ok: false, error: "body must be an object" }, 400);
+  const { raw, rssi, snr } = body as Record<string, unknown>;
+
+  const packet = typeof raw === "string" ? parseTextPacket(raw) : null;
+  if (!packet) return json({ ok: false, error: "raw is not a valid Q,node,seq,class,conf,lat,lon packet" }, 400);
+
+  const rssiValue = integerIn(rssi, -200, 0);
+  if (Number.isNaN(rssiValue)) return json({ ok: false, error: "rssi must be an integer from -200 to 0" }, 400);
+  const snrValue = typeof snr === "number" && Number.isFinite(snr) && Math.abs(snr) <= 50 ? snr : snr == null ? null : NaN;
+  if (Number.isNaN(snrValue)) return json({ ok: false, error: "snr must be a number from -50 to 50" }, 400);
+
+  try {
+    const event = await saveAlert({
+      nodeId: packet.nodeId,
+      seq: packet.seq,
+      sound: packet.sound,
+      confidence: packet.confidence,
+      lat: packet.lat,
+      lng: packet.lng,
+      rssi: rssiValue,
+      snr: snrValue,
+      raw: (raw as string).trim(),
+    });
+    return json({ ok: true, event }, 201);
+  } catch {
+    return json({ ok: false, error: "storage unavailable" }, 502);
+  }
+}
+
+export async function GET(request: Request) {
+  const limit = Math.min(Math.max(Number(new URL(request.url).searchParams.get("limit")) || 20, 1), 100);
+  try {
+    return json({ ok: true, storage: alertStorage(), alerts: await recentAlerts(limit) });
+  } catch {
+    return json({ ok: false, error: "storage unavailable" }, 502);
+  }
+}
+
+export function OPTIONS() {
+  return new Response(null, {
+    status: 204,
+    headers: { ...CORS, "Access-Control-Allow-Methods": "GET, POST, OPTIONS", "Access-Control-Allow-Headers": "Content-Type, X-Alert-Token" },
+  });
+}
