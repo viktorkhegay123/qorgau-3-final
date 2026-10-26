@@ -8,6 +8,7 @@ import { DeviceForm, type DeviceFormValues } from "@/components/DeviceForm";
 import { DeviceList } from "@/components/DeviceList";
 import { DeviceMap, type LatLng } from "@/components/DeviceMap";
 import { DevicePanel } from "@/components/DevicePanel";
+import { LoraAlertsPanel } from "@/components/LoraAlertsPanel";
 import { Header, type ConnectionState } from "@/components/Header";
 import { SegmentedControl } from "@/components/SegmentedControl";
 import { SensorPanel } from "@/components/SensorPanel";
@@ -17,6 +18,7 @@ import { useDocumentTitle, useLang } from "@/context/LanguageContext";
 import { useBoards, type Board, type BoardsResult } from "@/hooks/useBoards";
 import { useDeviceStore } from "@/hooks/useDeviceStore";
 import { useDevices } from "@/hooks/useDevices";
+import { useLoraAlerts } from "@/hooks/useLoraAlerts";
 import { useNow } from "@/hooks/useNow";
 import { useReadings } from "@/hooks/useReadings";
 import {
@@ -75,6 +77,7 @@ export function MonitorView() {
   const { readings, summaries, publish, publishVision, forget, sensitivity, setSensitivity } = useReadings();
   const devices = useDevices(store.records, readings, summaries);
   const now = useNow();
+  const lora = useLoraAlerts();
   const mapRef = useRef<MapRef | null>(null);
 
   const [filter, setFilter] = useState<DeviceFilter>("all");
@@ -575,6 +578,19 @@ export function MonitorView() {
               now={now}
               loading={!store.hydrated}
             />
+            {lora.available && (
+              <LoraAlertsPanel
+                alerts={lora.alerts}
+                storage={lora.storage}
+                now={now}
+                onSelect={(alert) => {
+                  if (alert.lat !== null && alert.lng !== null) {
+                    flyTo({ lat: alert.lat, lng: alert.lng }, Math.max(14, mapRef.current?.getZoom() ?? 14));
+                    setListOpen(false);
+                  }
+                }}
+              />
+            )}
           </div>
           {!debug && (
             <div className="flex justify-end px-5 pb-4">
@@ -604,6 +620,7 @@ export function MonitorView() {
             onSelect={select}
             mapRef={mapRef}
             pick={pick}
+            loraAlerts={lora.alerts}
           />
 
           {/* Drawer handle, mobile only */}
