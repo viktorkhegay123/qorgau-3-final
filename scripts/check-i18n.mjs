@@ -27,6 +27,7 @@ const { EN } = await import("../src/lib/i18n/en.ts");
 /** Файлы, где русский текст — это данные, а не интерфейс. */
 const DATA_FILES = new Set([
   "src/lib/devices/store.ts",
+  "src/lib/brief/prompt.ts",
 ]);
 
 function walk(dir) {
