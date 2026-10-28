@@ -113,7 +113,16 @@ void setup() {
 #endif
 }
 
+static uint32_t rxCount = 0;      // принятые пакеты Qorgau с включения
+static uint32_t lastBeatMs = 0;
+
 void loop() {
+  // «Я жив» раз в 5 с: по строке видно, что приёмник работает и сколько пакетов поймал,
+  // даже если в эфире тихо. Сайт строки без признаков звука пропускает.
+  if (millis() - lastBeatMs >= 5000) {
+    lastBeatMs = millis();
+    Serial.printf("{\"rx\":\"alive\",\"packets\":%lu}\n", (unsigned long)rxCount);
+  }
   if (!rxFlag) { delay(2); return; }
   rxFlag = false;
 
@@ -123,6 +132,7 @@ void loop() {
   if (st == RADIOLIB_ERR_NONE && len < sizeof(buf)) {   // битая CRC и чужие пакеты пропускаем
     buf[len] = '\0';
     if (looksLikeAlert((const char *)buf, len)) {
+      rxCount++;
       Rx r;
       memcpy(r.raw, buf, len + 1);
       r.rssi = (int)lroundf(radio.getRSSI());
