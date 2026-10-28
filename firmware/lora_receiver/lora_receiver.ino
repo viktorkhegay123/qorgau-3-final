@@ -4,35 +4,22 @@
  * Принимает текстовые пакеты звуколовушки (firmware/qorgau_sensor_lora, LORA_TEXT_MODE 1):
  *   Q,<node_id>,<seq>,<class>,<conf%>,<lat>,<lon>        Q,1,42,gunshot,91,43.238200,76.945600
  * и на каждый пакет:
- *   1. печатает в Serial одну строку JSON:  {"raw":"Q,1,42,...","rssi":-71,"snr":9.5}
- *   2. если есть Wi-Fi и secrets.h — отправляет то же тело POST-ом на ALERT_URL
- *      (src/app/api/alert на сайте).
- * Нет Wi-Fi или нет secrets.h — приёмник просто печатает в Serial; строки в том же формате,
- * их можно подхватить скриптом на ноутбуке и переслать на сайт (curl -d @-).
+ *   печатает в Serial одну строку JSON:  {"raw":"Q,1,42,...","rssi":-71,"snr":9.5}
+ * Только провод, без Wi-Fi: сайт (Chrome/Edge, Web Serial) читает эти строки прямо из USB-порта.
+ * Закройте Монитор порта в Arduino IDE, иначе порт занят и сайт его не увидит.
  *
- * Подключение и радио — lora_config.h. Секреты — secrets.h (образец: secrets.example.h).
- * Библиотека: RadioLib (Jan Gromeš). Монитор порта: 921600 (так же открывает порт сайт — тревоги видны и по USB).
+ * Подключение и радио — lora_config.h.
+ * Библиотека: RadioLib (Jan Gromeš). Скорость порта: 921600.
  * Плата: ESP32S3 Dev Module, USB CDC On Boot → Enabled.
  */
 #include <SPI.h>
 #include <RadioLib.h>
-#include <WiFi.h>
-#include <WiFiClientSecure.h>
-#include <HTTPClient.h>
 #include "lora_config.h"
-
-#if __has_include("secrets.h")
-  #include "secrets.h"
-  #define HAVE_SECRETS 1
-#else
-  #define HAVE_SECRETS 0
-#endif
 
 struct Rx { char raw[96]; int rssi; float snr; };
 
 static SX1278 radio = new Module(PIN_LORA_NSS, PIN_LORA_DIO0, PIN_LORA_RST, RADIOLIB_NC);
 static volatile bool rxFlag = false;
-static QueueHandle_t postQueue = nullptr;
 
 static void IRAM_ATTR onRx() { rxFlag = true; }
 
@@ -50,44 +37,6 @@ static int buildBody(const Rx &r, char *out, size_t size) {
   return snprintf(out, size, "{\"raw\":\"%s\",\"rssi\":%d,\"snr\":%.1f}", r.raw, r.rssi, (double)r.snr);
 }
 
-#if HAVE_SECRETS
-/** Отдельная задача: HTTPS-запрос идёт секунду и не должен мешать приёму. */
-static void postTask(void *) {
-  uint32_t lastTryMs = 0;
-  WiFi.mode(WIFI_STA);
-  WiFi.begin(WIFI_SSID, WIFI_PASS);
-  Rx r;
-  for (;;) {
-    if (xQueueReceive(postQueue, &r, pdMS_TO_TICKS(1000)) != pdTRUE) {
-      if (WiFi.status() != WL_CONNECTED && millis() - lastTryMs > WIFI_RETRY_MS) {
-        lastTryMs = millis();
-        WiFi.disconnect();
-        WiFi.begin(WIFI_SSID, WIFI_PASS);
-      }
-      continue;
-    }
-    if (WiFi.status() != WL_CONNECTED) {
-      Serial.println("{\"post\":\"skip\",\"why\":\"no wifi\"}");   // пакет остался в строке выше
-      continue;
-    }
-    char body[160];
-    buildBody(r, body, sizeof(body));
-    WiFiClientSecure tls;
-    tls.setInsecure();   // без проверки сертификата: корневой CA в прошивке не хранится
-    HTTPClient http;
-    http.setTimeout(POST_TIMEOUT_MS);
-    if (http.begin(tls, ALERT_URL)) {
-      http.addHeader("Content-Type", "application/json");
-      http.addHeader("X-Alert-Token", ALERT_TOKEN);
-      int code = http.POST((uint8_t *)body, strlen(body));
-      Serial.printf("{\"post\":%d}\n", code);
-      http.end();
-    } else {
-      Serial.println("{\"post\":\"skip\",\"why\":\"bad url\"}");
-    }
-  }
-}
-#endif
 
 void setup() {
   Serial.begin(921600);
@@ -104,13 +53,7 @@ void setup() {
   radio.setPacketReceivedAction(onRx);
   radio.startReceive();
 
-  postQueue = xQueueCreate(POST_QUEUE_LEN, sizeof(Rx));
-#if HAVE_SECRETS
-  xTaskCreatePinnedToCore(postTask, "post", 8192, nullptr, 1, nullptr, 0);
-  Serial.println("{\"hello\":\"qorgau-rx\",\"lora\":\"ok\",\"wifi\":\"on\"}");
-#else
-  Serial.println("{\"hello\":\"qorgau-rx\",\"lora\":\"ok\",\"wifi\":\"off (нет secrets.h)\"}");
-#endif
+  Serial.println("{\"hello\":\"qorgau-rx\",\"lora\":\"ok\"}");
 }
 
 static uint32_t rxCount = 0;      // принятые пакеты Qorgau с включения
@@ -140,9 +83,6 @@ void loop() {
       char line[160];
       buildBody(r, line, sizeof(line));
       Serial.println(line);
-#if HAVE_SECRETS
-      xQueueSend(postQueue, &r, 0);   // очередь полна — пакет остаётся только в Serial
-#endif
     }
   }
   radio.startReceive();

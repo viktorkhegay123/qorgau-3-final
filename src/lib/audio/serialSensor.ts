@@ -182,7 +182,7 @@ export interface SerialAlert {
 export interface SerialOptions {
   baudRate?: number;
   onFrame: (frame: BoardFrame) => void;
-  /** Тревога из текстового LoRa-пакета (firmware/lora_receiver_wifi, firmware/usb_fake_alert). */
+  /** Тревога из текстового LoRa-пакета (firmware/lora_receiver, firmware/usb_fake_alert). */
   onAlert?: (alert: SerialAlert) => void;
   onHello?: (hello: BoardHello) => void;
   onGps?: (gps: BoardGps) => void;

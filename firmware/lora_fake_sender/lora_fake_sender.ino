@@ -6,7 +6,7 @@
  * Микрофон и GPS не нужны: достаточно ESP32-S3 и модуля SX1278 (Ra-02 или Ra-01).
  * Классы идут по кругу: gunshot, chainsaw, vehicle, dog. Узел — QRG-099.
  *
- * Приёмник (firmware/lora_receiver_wifi) в это время должен быть включён на другой плате.
+ * Приёмник (firmware/lora_receiver) в это время должен быть включён на другой плате.
  * Подключение и радио — lora_config.h. Монитор порта: 115200.
  * Плата: ESP32S3 Dev Module, USB CDC On Boot → Enabled. Библиотека: RadioLib.
  */

@@ -1,11 +1,11 @@
 // Настройки LoRa датчика Qorgau (SX1278, 433 МГц): все пины и параметры радио — здесь.
-// Подключается из qorgau_sensor_lora.ino. Приёмник (firmware/lora_receiver_wifi/lora_config.h)
+// Подключается из qorgau_sensor_lora.ino. Приёмник (firmware/lora_receiver/lora_config.h)
 // должен иметь те же LORA_FREQ / BW / SF / CR / SYNC — один в один.
 #pragma once
 
 // ── Выбор формата пакета ───────────────────────────────────────────
 // 1 — текстовый пакет «Q,<node>,<seq>,<class>,<conf>,<lat>,<lon>» из отдельной
-//     задачи FreeRTOS (его принимает firmware/lora_receiver_wifi и сайт /api/alert);
+//     задачи FreeRTOS (его принимает firmware/lora_receiver и сайт /api/alert);
 // 0 — прежние 12 байт без блокировки (их принимает firmware/lora_gateway по USB).
 #define LORA_TEXT_MODE        1
 #define LORA_ENABLED          1       // 0 — вернуть прошивку 1.9 без радио

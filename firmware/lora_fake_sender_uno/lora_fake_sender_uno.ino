@@ -1,13 +1,13 @@
 /*
  * QORGAU — фейковый датчик на Arduino UNO + SX1278 (Ra-02 / Ra-01, 433 МГц).
- * Для проверки цепочки UNO → LoRa → приёмник (ESP32-S3, firmware/lora_receiver_wifi) → сайт.
+ * Для проверки цепочки UNO → LoRa → приёмник (ESP32-S3, firmware/lora_receiver) → сайт.
  *
  * Раз в 10 с шлёт пакет в том же формате, что настоящий датчик:
  *   Q,<node_id>,<seq>,<class>,<conf%>,<lat>,<lon>        Q,99,3,dog,81,43.238200,76.945600
  * Классы идут по кругу: gunshot, chainsaw, vehicle, dog. Узел — QRG-099.
  *
  * Библиотека: «LoRa» (Sandeep Mistry), Менеджер библиотек → LoRa. RadioLib на UNO не нужна:
- * она тяжёлая для 2 КБ ОЗУ. Параметры радио — те же, что у приёмника (firmware/lora_receiver_wifi):
+ * она тяжёлая для 2 КБ ОЗУ. Параметры радио — те же, что у приёмника (firmware/lora_receiver):
  * 433 МГц, BW 125, SF9, CR 4/7, syncword 0x12, CRC.
  *
  * ── Подключение: UNO 5 В, а модуль 3,3 В ───────────────────────────
