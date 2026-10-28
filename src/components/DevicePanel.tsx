@@ -3,7 +3,6 @@
 import { useEffect, useState } from "react";
 
 import { AlarmPhotos } from "@/components/AlarmPhotos";
-import { NemotronBrief } from "@/components/NemotronBrief";
 import { StatusPill } from "@/components/StatusPill";
 import { AudioVisualizer } from "@/components/AudioVisualizer";
 import { useDebugMode } from "@/context/DebugModeContext";
@@ -284,17 +283,6 @@ export function DevicePanel({
 
           {/* What the camera saw when it raised an alert. */}
           <AlarmPhotos key={shown.id} deviceId={shown.id} now={now} />
-
-          {/* NVIDIA Nemotron on Nebius Token Factory: what the alert means and what to do. */}
-          {alert && top && !shown.vision && (
-            <NemotronBrief
-              sound={top.name}
-              confidence={top.value}
-              lat={shown.lat}
-              lng={shown.lng}
-              eventKey={`${shown.id}:${top.name}:${shown.lastSignal?.getTime() ?? 0}`}
-            />
-          )}
 
           {/* The board's own decision — the thing that would travel over LoRa.
               Shown next to the site's so a disagreement is visible, not hidden.
