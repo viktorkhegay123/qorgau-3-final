@@ -1,10 +1,11 @@
 "use client";
 
+import { NemotronBrief } from "@/components/NemotronBrief";
 import { useLang } from "@/context/LanguageContext";
 import type { AlertEvent, AlertStorage } from "@/lib/alerts/store";
 import { formatNodeId } from "@/lib/lora/textPacket";
 import { formatRelativeTime } from "@/lib/time";
-import { SOUND_CLASS_LABELS } from "@/lib/types";
+import { SOUND_CLASS_LABELS, SOUND_SAFETY } from "@/lib/types";
 
 interface LoraAlertsPanelProps {
   alerts: AlertEvent[];
@@ -51,6 +52,15 @@ export function LoraAlertsPanel({ alerts, storage, now, onSelect }: LoraAlertsPa
                   <span>{alert.rssi !== null ? `${alert.rssi} dBm` : ""}</span>
                 </div>
               </button>
+              {SOUND_SAFETY[alert.sound] === "danger" && (
+                <NemotronBrief
+                  sound={alert.sound}
+                  confidence={alert.confidence}
+                  lat={alert.lat}
+                  lng={alert.lng}
+                  eventKey={alert.id}
+                />
+              )}
             </li>
           ))}
         </ul>
