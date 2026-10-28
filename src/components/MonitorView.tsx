@@ -387,6 +387,7 @@ export function MonitorView() {
     hasDevice,
     fallbackDeviceId: sensorDeviceId || null,
     onFix,
+    onAlert: lora.addLocal,
   });
   boardsRef.current = boards;
 

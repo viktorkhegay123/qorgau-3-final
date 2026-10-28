@@ -14,6 +14,7 @@ import {
   type BoardGps,
   type BoardHello,
   type BoardVerdict,
+  type SerialAlert,
   type SerialHandle,
   type SerialPortLike,
 } from "@/lib/audio/serialSensor";
@@ -88,6 +89,8 @@ export interface BoardsOptions {
    * board's NVS copy while it has no fix.
    */
   onFix: (deviceId: string, point: { lat: number; lng: number }, source: GpsPlacementSource) => void;
+  /** A text LoRa alert printed by a receiver board over USB. */
+  onAlert?: (alert: SerialAlert) => void;
 }
 
 export interface BoardsResult {
@@ -417,7 +420,9 @@ function createSlotHandlers(
     audioListener?.current?.(target, floatChunk, features, quietMs);
   };
 
-  return { onFrame, onHello, onGps, onCam, onPcm, onError, onClose };
+  const onAlert = (alert: SerialAlert) => opts.current.onAlert?.(alert);
+
+  return { onFrame, onAlert, onHello, onGps, onCam, onPcm, onError, onClose };
 }
 
 export function useBoards(options: BoardsOptions): BoardsResult {
