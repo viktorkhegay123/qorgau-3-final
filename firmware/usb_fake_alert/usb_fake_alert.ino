@@ -12,11 +12,13 @@
  * из браузера: порт может держать только одна программа.
  *
  * Плата (Инструменты → Плата):
+ *   ESP32-S3       → «ESP32S3 Dev Module», USB CDC On Boot → Enabled, PSRAM → Disabled.
+ *       Кабель — в порт «USB» (родной, обычно подписан USB или COM). Если на плате два разъёма,
+ *       порт «UART» (через мост CH340/CP2102) при включённом CDC On Boot молчит;
+ *   обычная ESP32  → «ESP32 Dev Module»; больше ничего менять не нужно;
  *   ESP8266 (NodeMCU, Wemos D1 mini) → «NodeMCU 1.0 (ESP-12E Module)» или «LOLIN(WEMOS) D1 mini»
  *       (плата ESP8266 ставится из Менеджера плат: в «Дополнительные ссылки» добавьте
- *       http://arduino.esp8266.com/stable/package_esp8266com_index.json, пакет «esp8266»);
- *   обычная ESP32  → «ESP32 Dev Module»; больше ничего менять не нужно;
- *   ESP32-S3       → «ESP32S3 Dev Module», USB CDC On Boot → Enabled.
+ *       http://arduino.esp8266.com/stable/package_esp8266com_index.json, пакет «esp8266»).
  * Библиотеки не нужны: скетч использует только встроенный Serial, один и тот же код
  * собирается для ESP8266, ESP32 и ESP32-S3.
  */
@@ -32,9 +34,16 @@ static const char *CLASSES[] = {"gunshot", "chainsaw", "vehicle", "dog"};
 static uint32_t seq = 0;
 static uint32_t lastMs = 0;
 
+#if defined(ARDUINO_USB_CDC_ON_BOOT) && !ARDUINO_USB_CDC_ON_BOOT
+#warning "ESP32-S3: включите Инструменты → USB CDC On Boot → Enabled, иначе Serial идёт не в USB-порт платы, а в порт UART"
+#endif
+
 void setup() {
-  Serial.begin(921600);
-  delay(500);
+  Serial.begin(921600);   // на родном USB ESP32-S3 скорость не важна, на мостах UART — важна
+  // ESP32-S3 с USB CDC: Serial «готов», когда компьютер открыл порт. Ждём до 2 с, но не вечно.
+  uint32_t t0 = millis();
+  while (!Serial && millis() - t0 < 2000) delay(10);
+  delay(300);
   Serial.println("{\"hello\":\"qorgau-fake-usb\"}");
   lastMs = millis() - FAKE_PERIOD_MS + 2000;   // первый пакет через 2 с
 }
