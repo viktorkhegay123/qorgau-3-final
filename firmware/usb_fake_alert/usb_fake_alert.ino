@@ -21,6 +21,8 @@
  * собирается для ESP8266, ESP32 и ESP32-S3.
  */
 
+#include <Arduino.h>
+
 #define FAKE_NODE_ID        99
 #define FAKE_LAT      43.238200   // 0,0 — «нет GPS», метки на карте не будет
 #define FAKE_LON      76.945600
@@ -38,11 +40,16 @@ void setup() {
 }
 
 void loop() {
+  yield();   // ESP8266: отдаём время системе, иначе длинный loop() сбрасывает сторожевой таймер
   if (millis() - lastMs < FAKE_PERIOD_MS) return;
   lastMs = millis();
 
-  Serial.printf("{\"raw\":\"Q,%d,%lu,%s,%d,%.6f,%.6f\",\"rssi\":-70,\"snr\":9.5}\n",
-                FAKE_NODE_ID, (unsigned long)seq, CLASSES[seq % 4],
-                80 + (int)((seq * 7) % 20), FAKE_LAT, FAKE_LON);
+  // snprintf + println, а не Serial.printf: так строка собирается одинаково на ESP8266, ESP32 и ESP32-S3.
+  char line[128];
+  snprintf(line, sizeof(line),
+           "{\"raw\":\"Q,%d,%lu,%s,%d,%.6f,%.6f\",\"rssi\":-70,\"snr\":9.5}",
+           FAKE_NODE_ID, (unsigned long)seq, CLASSES[seq % 4],
+           80 + (int)((seq * 7) % 20), FAKE_LAT, FAKE_LON);
+  Serial.println(line);
   seq++;
 }
