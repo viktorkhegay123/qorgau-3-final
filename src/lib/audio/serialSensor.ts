@@ -1,6 +1,7 @@
 import { parseFeatures, type Features } from "./features";
 import { decodeBase64Pcm } from "./recording";
 import { parseLoraPacket, loraPacketToBoardFrame } from "@/lib/lora/packet";
+import { parseTextPacket, type TextPacket } from "@/lib/lora/textPacket";
 import { tr } from "@/lib/i18n";
 import { isValidCoord } from "@/lib/gps";
 import { SOUND_CLASSES, type SoundClass } from "@/lib/types";
@@ -170,9 +171,19 @@ export interface SerialHandle {
   send(command: Record<string, unknown>): Promise<void>;
 }
 
+/** A text alert a LoRa receiver printed: {"raw":"Q,1,42,gunshot,91,43.2382,76.9456","rssi":-71,"snr":9.5}. */
+export interface SerialAlert {
+  packet: TextPacket;
+  raw: string;
+  rssi: number | null;
+  snr: number | null;
+}
+
 export interface SerialOptions {
   baudRate?: number;
   onFrame: (frame: BoardFrame) => void;
+  /** Тревога из текстового LoRa-пакета (firmware/lora_receiver_wifi, firmware/usb_fake_alert). */
+  onAlert?: (alert: SerialAlert) => void;
   onHello?: (hello: BoardHello) => void;
   onGps?: (gps: BoardGps) => void;
   onCam?: (cam: BoardCam) => void;
@@ -339,6 +350,20 @@ function handleLine(line: string, options: SerialOptions): void {
       options.onPcm?.(decodeBase64Pcm(packet.pcm));
     } catch {
       // Повреждённый кадр — пропускаем, запись переживёт.
+    }
+    return;
+  }
+
+  // Текстовый LoRa-пакет, принятый приёмником: целиком в "raw", с уровнем сигнала.
+  if (typeof packet.raw === "string") {
+    const parsed = parseTextPacket(packet.raw);
+    if (parsed) {
+      options.onAlert?.({
+        packet: parsed,
+        raw: packet.raw.trim(),
+        rssi: typeof packet.rssi === "number" && Number.isFinite(packet.rssi) ? Math.round(packet.rssi) : null,
+        snr: typeof packet.snr === "number" && Number.isFinite(packet.snr) ? packet.snr : null,
+      });
     }
     return;
   }
