@@ -11,7 +11,7 @@
  * их можно подхватить скриптом на ноутбуке и переслать на сайт (curl -d @-).
  *
  * Подключение и радио — lora_config.h. Секреты — secrets.h (образец: secrets.example.h).
- * Библиотека: RadioLib (Jan Gromeš). Монитор порта: 115200.
+ * Библиотека: RadioLib (Jan Gromeš). Монитор порта: 921600 (так же открывает порт сайт — тревоги видны и по USB).
  * Плата: ESP32S3 Dev Module, USB CDC On Boot → Enabled.
  */
 #include <SPI.h>
@@ -90,7 +90,7 @@ static void postTask(void *) {
 #endif
 
 void setup() {
-  Serial.begin(115200);
+  Serial.begin(921600);
   delay(300);
 
   SPI.begin(PIN_LORA_SCK, PIN_LORA_MISO, PIN_LORA_MOSI, PIN_LORA_NSS);
