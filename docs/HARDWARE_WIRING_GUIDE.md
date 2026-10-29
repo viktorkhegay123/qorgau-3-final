@@ -523,7 +523,7 @@ Both modules use the Semtech SX1278 and run the same firmware and parameters
 | Not needed | `DIO1`, `DIO2`, `DIO3` | leave unconnected |
 
 - The `RST` pin on the ESP32-S3 board edge next to `3V3` resets the ESP32 itself (EN), it is **not a GPIO**. The radio reset goes to GPIO 9 only.
-- Pins 8–13 do not overlap the microphone (14/15/16) и GPS (17/18).
+- Pins 8–13 do not overlap the microphone (14/15/16) and GPS (17/18).
 
 > ⚠️ **RF SAFETY WARNING:**
 > **Never apply power or trigger transmission without a 433 MHz antenna connected.**
