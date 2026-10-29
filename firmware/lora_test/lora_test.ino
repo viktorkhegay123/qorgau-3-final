@@ -1,5 +1,5 @@
 /*
- * QORGAU — изолированный тест LoRa (SX1278): XL1278-SMT и Ra-01 v4.0, оба 433 МГц.
+ * QORGAU — изолированный тест LoRa (SX1278): Ra-01 v4.0 и Ra-02 v4.0, оба 433 МГц.
  * Библиотека: RadioLib (Менеджер библиотек → "RadioLib" by Jan Gromeš).
  *
  * Прошей ОДИН скетч на ДВЕ платы: на первой ROLE_TX = 1, на второй ROLE_TX = 0.
@@ -14,16 +14,16 @@
 #define ROLE_TX    1        // 1 = передатчик, 0 = приёмник
 
 // Подключение по ПОДПИСЯМ на модуле (не по номерам ножек):
-//   сигнал     XL1278-SMT   Ra-01 v4.0   ESP32-S3
-//   питание    VCC          3V3          3V3 (не 5 В!)
-//   земля      GND          GND          GND
-//   SCK        SLCK         SCK          GPIO 12
-//   MISO       MISO         MISO         GPIO 13
-//   MOSI       MOSI         MOSI         GPIO 11
-//   CS         NSS          NSS          GPIO 10
-//   сброс      REST         RST          GPIO 9   (НЕ пин RST платы ESP32 — это её сброс)
-//   прерывание DIO0         IO0          GPIO 8
-//   DIO1..DIO3 на XL1278-SMT не подключать.
+//   сигнал     Ra-01 / Ra-02   ESP32-S3
+//   питание    3V3             3V3 (не 5 В!)
+//   земля      GND             GND
+//   SCK        SCK             GPIO 12
+//   MISO       MISO            GPIO 13
+//   MOSI       MOSI            GPIO 11
+//   CS         NSS             GPIO 10
+//   сброс      RST             GPIO 9   (НЕ пин RST платы ESP32 — это её сброс)
+//   прерывание IO0 (DIO0)     GPIO 8
+//   DIO1..DIO3 не подключать.
 // Если Serial пустой на плате с USB-C: Tools → USB CDC On Boot → Enabled.
 #define PIN_SCK    12
 #define PIN_MISO   13

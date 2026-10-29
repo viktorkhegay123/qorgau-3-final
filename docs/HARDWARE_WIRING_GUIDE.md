@@ -1,5 +1,5 @@
 # 🔌 Полное руководство по распиновке и подключению модулей QORGAU (ESP32-S3)
-## Master Hardware Wiring & Pinout Guide: LoRa SX1278 (XL1278-SMT / Ra-01, 433 МГц), OV7670 Camera, GPS Neo-6M & INMP441
+## Master Hardware Wiring & Pinout Guide: LoRa SX1278 (Ra-01 / Ra-02, 433 МГц), OV7670 Camera, GPS Neo-6M & INMP441
 
 Настоящее руководство содержит исчерпывающую информацию по сборке, подключению, согласованию уровней питания и настройке прошивки для автономного охранно-экологического узла **QORGAU** на базе микроконтроллера **ESP32-S3**.
 
@@ -10,7 +10,7 @@
 > - Тестовые скетчи `lora_test`, `lora_tx`, `lora_rx`, `lora_tx_text`, `lora_spi_test` — проверка связи и проводов, Монитор порта на **115200** (см. [docs/LORA_LINK.md](LORA_LINK.md)).
 >
 > Датчик и шлюз работают на **921600** бод. Микрофон — **GPIO 14 (BCLK), 15 (WS), 16 (SD)**, GPS — **UART1: TX модуля → GPIO 18, RX модуля → GPIO 17**,
-> LoRa — **GPIO 8–13** (раздел 4.1). Модули LoRa — **XL1278-SMT** и **Ra-01 v4.0**, оба на SX1278; подключайте по **подписям сигналов** на модуле, а не по номерам ножек.
+> LoRa — **GPIO 8–13** (раздел 4.1). Модули LoRa — **Ra-01 v4.0** и **Ra-02 v4.0**, оба на SX1278; подключайте по **подписям сигналов** на модуле, а не по номерам ножек.
 > Радио: 433.0 МГц, BW 125 кГц, SF9, CR 4/7, sync 0x12, CRC, 2 дБм.
 > Описания камеры OV7670 и пинов микрофона GPIO 42/41/2 ниже оставлены как архив и к текущей прошивке не относятся.
 
@@ -21,7 +21,7 @@
 2. [Матрица распределения GPIO и исключение конфликтов](#2-матрица-распределения-gpio-и-исключение-конфликтов)
 3. [Сводная таблица подключений (Master Pinout Table)](#3-сводная-таблица-подключений-master-pinout-table)
 4. [Детальная схема для каждого модуля](#4-детальная-схема-для-каждого-модуля)
-   - [4.1. LoRa 433 МГц на SX1278: XL1278-SMT и Ra-01 v4.0](#41-lora-433-мгц-на-sx1278-xl1278-smt-и-ra-01-v40)
+   - [4.1. LoRa 433 МГц на SX1278: Ra-01 v4.0 и Ra-02 v4.0](#41-lora-433-мгц-на-sx1278-ra-01-v40-и-ra-02-v40)
    - [4.2. GPS модуль Neo-6M (GY-NEO6MV2 / GY-GPS6MV2)](#42-gps-модуль-neo-6m-gy-neo6mv2--gy-gps6mv2)
    - [4.3. Модуль видеокамеры OV7670 (DVP 8-бит + SCCB)](#43-модуль-видеокамеры-ov7670-dvp-8-бит--sccb)
    - [4.4. Цифровой I2S микрофон INMP441 / ICS-43434](#44-цифровой-i2s-микрофон-inmp441--ics-43434)
@@ -40,7 +40,7 @@
 | Модуль | Чип / Интерфейс | Назначение в системе QORGAU |
 |---|---|---|
 | **Микроконтроллер** | **ESP32-S3-DevKitC-1** (WROOM-1 / N8R2 / N16R8) | Двухъядерный процессор Xtensa LX7 (240 МГц), DSP-векторизация, I2S DMA, LCD_CAM DMA |
-| **LoRa трансивер** | **XL1278-SMT** или **Ra-01 v4.0** (Semtech SX1278, SPI) | Передача вердикта и тревоги 12-байтным пакетом (LoRa P2P: 433.0 МГц, BW 125 кГц, SF9, CR 4/7, sync 0x12, 2 дБм) |
+| **LoRa трансивер** | **Ra-01 v4.0** или **Ra-02 v4.0** (Semtech SX1278, SPI) | Передача вердикта и тревоги 12-байтным пакетом (LoRa P2P: 433.0 МГц, BW 125 кГц, SF9, CR 4/7, sync 0x12, 2 дБм) |
 | **GPS приемник** | **Neo-6M** (GY-NEO6MV2 / GY-GPS6MV2, UART) | Фиксация геокоординат точки (широта, долгота, высота, HDOP, спутники) |
 | **Видеокамера** | **OV7670** (OmniVision, DVP 8-бит + SCCB) | Фиксация фотоснимков нарушителей при звуковых тревогах (выстрел, бензопила, собака, мотор) |
 | **I2S микрофон** | **INMP441** или **ICS-43434** (I2S цифровой) | Акустический мониторинг 16 кГц / 24-бит с расчётом БПФ спектра и признаков |
@@ -62,7 +62,7 @@ ESP32-S3 имеет мощную матрицу GPIO, однако при одн
 
 ### 🎯 Разделение шин без взаимных помех:
 - **I2S Микрофон**: в текущей прошивке — **GPIO 14 (BCLK), 15 (WS), 16 (SD)**. *(Устарело: в версии с камерой микрофон был вынесен на GPIO 42, 41, 2, чтобы освободить 14/15/16 под шину камеры.)*
-- **LoRa SX1278** (XL1278-SMT / Ra-01 v4.0): занимает компактный последовательный SPI-блок выводов (**GPIO 8, 9, 10, 11, 12, 13**). Все 6 контактов идут подряд на разъеме платы.
+- **LoRa SX1278** (Ra-01 v4.0 / Ra-02 v4.0): занимает компактный последовательный SPI-блок выводов (**GPIO 8, 9, 10, 11, 12, 13**). Все 6 контактов идут подряд на разъеме платы.
 - **GPS Neo-6M**: выделен на аппаратный UART1 (**GPIO 18 — RX платы, к нему TX модуля; GPIO 17 — TX платы, к нему RX модуля**).
 - **Камера OV7670**: задействует аппаратный контроллер `LCD_CAM`:
   - SCCB (I2C): **GPIO 39 (SCL), GPIO 40 (SDA)**.
@@ -82,13 +82,13 @@ ESP32-S3 имеет мощную матрицу GPIO, однако при одн
 | | `SCK` (BCLK) | **`GPIO 14`** | Левый ряд (J1) | Цифровой I2S Clock | Тактовый сигнал I2S (Bit Clock). *Устарело: GPIO 42* |
 | | `WS` (LRCL) | **`GPIO 15`** | Левый ряд (J1) | Цифровой I2S Word | Выбор кадра/канала (Word Select). *Устарело: GPIO 41* |
 | | `SD` (DOUT) | **`GPIO 16`** | Левый ряд (J1) | Цифровой I2S Data | Данные оцифрованного звука. *Устарело: GPIO 2* |
-| **LoRa SX1278** (подписи XL1278-SMT / Ra-01) | `VCC` / `3V3` | **`3V3`** | Питание | 3.3V DC (**НЕ 5V!**) | Питание радиомодуля (макс. 3.6V) |
+| **LoRa SX1278** (подписи Ra-01 / Ra-02) | `VCC` / `3V3` | **`3V3`** | Питание | 3.3V DC (**НЕ 5V!**) | Питание радиомодуля (макс. 3.6V) |
 | | `GND` | **`GND`** | Земля | 0V | Общий провод |
-| | `SLCK` / `SCK` | **`GPIO 12`** | Левый ряд (J1, пин 20) | SPI Clock | Тактовая частота SPI |
+| | `SCK` | **`GPIO 12`** | Левый ряд (J1, пин 20) | SPI Clock | Тактовая частота SPI |
 | | `MISO` | **`GPIO 13`** | Левый ряд (J1, пин 21) | SPI Data Out | Данные от SX1278 к ESP32 |
 | | `MOSI` | **`GPIO 11`** | Левый ряд (J1, пин 19) | SPI Data In | Данные от ESP32 к SX1278 |
 | | `NSS` (CS) | **`GPIO 10`** | Левый ряд (J1, пин 18) | SPI Chip Select | Выбор ведомого (Active LOW) |
-| | `REST` / `RST` | **`GPIO 9`** | Левый ряд (J1, пин 17) | GPIO Output | Аппаратный сброс радиомодуля (не пин RST платы!) |
+| | `RST` | **`GPIO 9`** | Левый ряд (J1, пин 17) | GPIO Output | Аппаратный сброс радиомодуля (не пин RST платы!) |
 | | `DIO0` / `IO0` | **`GPIO 8`** | Левый ряд (J1, пин 12) | GPIO Input / IRQ | Сигнал прерывания TxDone/RxDone |
 | | антенна | **Антенна 433 МГц** | IPEX / спираль | ВЧ тракт 50 Ом | **Без антенны не включать!** |
 | **GPS Neo-6M** | `VCC` | **`5V` (или 3V3)** | Питание | 5V — только если на плате модуля есть свой стабилизатор (у GY-NEO6MV2 есть), иначе 3.3V | Питание GPS |
@@ -120,30 +120,26 @@ ESP32-S3 имеет мощную матрицу GPIO, однако при одн
 
 ## 4. Детальная схема для каждого модуля
 
-### 4.1. LoRa 433 МГц на SX1278: XL1278-SMT и Ra-01 v4.0
+### 4.1. LoRa 433 МГц на SX1278: Ra-01 v4.0 и Ra-02 v4.0
 
 Оба модуля — на чипе Semtech SX1278, работают с одной прошивкой и одними параметрами
 (433.0 МГц, BW 125 кГц, SF9, CR 4/7, sync 0x12). Подключаются одинаково — **по подписям сигналов**.
 - **Интерфейс**: SPI (Mode 0: CPOL=0, CPHA=0).
 - **Напряжение питания**: строго **1.8 В – 3.6 В** (номинал 3.3 В). **Подключение к 5V сожжет радиочип!**
 
-| Сигнал | XL1278-SMT (подпись) | Ra-01 v4.0 (подпись) | ESP32-S3 |
-|---|---|---|---|
-| Питание | `VCC` | `3V3` | **3V3** |
-| Земля | `GND` (любой из двух) | `GND` | **GND** |
-| SPI clock | `SLCK` | `SCK` | **GPIO 12** |
-| SPI MISO | `MISO` | `MISO` | **GPIO 13** |
-| SPI MOSI | `MOSI` | `MOSI` | **GPIO 11** |
-| Chip select | `NSS` | `NSS` | **GPIO 10** |
-| Сброс | `REST` | `RST` | **GPIO 9** |
-| Прерывание | `DIO0` | `IO0` | **GPIO 8** |
-| Не нужны | `DIO1`, `DIO2`, `DIO3` | — | не подключать |
-
-Подписи XL1278-SMT по краю, сверху вниз: GND, DIO1, DIO2, DIO3, VCC, MISO, MOSI, SLCK, NSS, DIO0, REST, GND.
-Разъём Ra-01 v4.0 (2×4): MISO/IO0, SCK/MOSI, RST/NSS, GND/3V3.
+| Сигнал | Ra-01 / Ra-02 v4.0 (подпись) | ESP32-S3 |
+|---|---|---|
+| Питание | `3V3` | **3V3** |
+| Земля | `GND` | **GND** |
+| SPI clock | `SCK` | **GPIO 12** |
+| SPI MISO | `MISO` | **GPIO 13** |
+| SPI MOSI | `MOSI` | **GPIO 11** |
+| Chip select | `NSS` | **GPIO 10** |
+| Сброс | `RST` | **GPIO 9** |
+| Прерывание | `IO0` | **GPIO 8** |
+| Не нужны | `DIO1`, `DIO2`, `DIO3` | не подключать |
 
 - Пин `RST` на краю платы ESP32-S3 рядом с `3V3` — это сброс самой ESP32 (EN), **не GPIO**. RESET лоры — только на GPIO 9.
-- На XL1278-SMT есть клетки `433M` / `169M`: модуль должен быть на 433, иначе не услышит Ra-01.
 - Пины 8–13 не пересекаются с микрофоном (14/15/16), GPS (17/18) и светодиодом (48).
 
 > ⚠️ **КРИТИЧЕСКИ ВАЖНО (RF SAFETY):**
@@ -339,10 +335,10 @@ ESP32-S3 имеет мощную матрицу GPIO, однако при одн
 4. **Шаг 4 (GPS модуль)**:
    - `VCC` → к выводу `5V` платы ESP32 (только если на плате модуля есть стабилизатор, как у GY-NEO6MV2; иначе — к `3V3`), `GND` → к `GND`.
    - `TX` модуля → **GPIO 18**, `RX` модуля → **GPIO 17**.
-5. **Шаг 5 (LoRa SX1278: XL1278-SMT или Ra-01 v4.0)** — только для `qorgau_sensor_lora` и `lora_gateway`:
+5. **Шаг 5 (LoRa SX1278: Ra-01 v4.0 или Ra-02 v4.0)** — только для `qorgau_sensor_lora` и `lora_gateway`:
    - Прикрутите или припаяйте антенну 433 МГц!
    - `VCC`/`3V3` → строго к шине **`3V3`**, `GND` → к `GND`, конденсатор 100 мкФ между ними у модуля.
-   - `SLCK`/`SCK` → **GPIO 12**, `MISO` → **GPIO 13**, `MOSI` → **GPIO 11**, `NSS` → **GPIO 10**, `REST`/`RST` → **GPIO 9**, `DIO0`/`IO0` → **GPIO 8**.
+   - `SCK` → **GPIO 12**, `MISO` → **GPIO 13**, `MOSI` → **GPIO 11**, `NSS` → **GPIO 10**, `RST` → **GPIO 9**, `DIO0`/`IO0` → **GPIO 8**.
 6. **Шаг 6 (Камера OV7670)**:
    - Соедините `3V3` и `GND`.
    - Соедините `RESET` с `3V3`, а `PWDN` с `GND`.
@@ -406,7 +402,7 @@ ESP32-S3 имеет мощную матрицу GPIO, однако при одн
 ---
 
 # 🌐 Part II: English Hardware Wiring & Pinout Guide
-## Master Hardware Wiring & Pinout Guide: LoRa SX1278 (XL1278-SMT / Ra-01, 433 MHz), OV7670 Camera, GPS Neo-6M & INMP441
+## Master Hardware Wiring & Pinout Guide: LoRa SX1278 (Ra-01 / Ra-02, 433 MHz), OV7670 Camera, GPS Neo-6M & INMP441
 
 This section provides complete English engineering documentation for assembling, wiring, level-shifting, and configuring the **QORGAU** autonomous wildlife and acoustic IoT sensor station based on **ESP32-S3**.
 
@@ -417,7 +413,7 @@ This section provides complete English engineering documentation for assembling,
 > - Test sketches `lora_test`, `lora_tx`, `lora_rx`, `lora_tx_text`, `lora_spi_test` — link and wiring checks, Serial Monitor at **115200** (see [docs/LORA_LINK.md](LORA_LINK.md)).
 >
 > Sensor and gateway run at **921600** baud. Microphone: **GPIO 14 (BCLK), 15 (WS), 16 (SD)**. GPS on **UART1: module TX → GPIO 18, module RX → GPIO 17**, 9600 baud.
-> LoRa: **GPIO 8–13** (section 4.1). LoRa modules are **XL1278-SMT** and **Ra-01 v4.0**, both SX1278; wire them by the **signal labels** printed on the module, not by pin numbers.
+> LoRa: **GPIO 8–13** (section 4.1). LoRa modules are **Ra-01 v4.0** and **Ra-02 v4.0**, both SX1278; wire them by the **signal labels** printed on the module, not by pin numbers.
 > Radio: 433.0 MHz, BW 125 kHz, SF9, CR 4/7, sync 0x12, CRC, 2 dBm.
 > The OV7670 camera sections and the old microphone pins GPIO 42/41/2 below are kept as an archive and do not apply to the current firmware.
 
@@ -428,7 +424,7 @@ This section provides complete English engineering documentation for assembling,
 2. [ESP32-S3 GPIO Matrix & Conflict Avoidance](#2-esp32-s3-gpio-matrix--conflict-avoidance-en)
 3. [Master Connection Pinout Table](#3-master-connection-pinout-table-en)
 4. [Per-Module Detailed Schematics](#4-per-module-detailed-schematics-en)
-   - [4.1. LoRa 433 MHz on SX1278: XL1278-SMT and Ra-01 v4.0](#41-lora-433-mhz-on-sx1278-xl1278-smt-and-ra-01-v40-en)
+   - [4.1. LoRa 433 MHz on SX1278: Ra-01 v4.0 and Ra-02 v4.0](#41-lora-433-mhz-on-sx1278-ra-01-v40-and-ra-02-v40-en)
    - [4.2. GPS Module Neo-6M (GY-NEO6MV2 / GY-GPS6MV2)](#42-gps-module-neo-6m-gy-neo6mv2--gy-gps6mv2-en)
    - [4.3. OV7670 Video Camera Module (DVP 8-bit + SCCB)](#43-ov7670-video-camera-module-dvp-8-bit--sccb-en)
    - [4.4. Digital I2S Microphone INMP441 / ICS-43434](#44-digital-i2s-microphone-inmp441--ics-43434-en)
@@ -445,7 +441,7 @@ This section provides complete English engineering documentation for assembling,
 | Module | Chipset / Bus | Role in QORGAU Station |
 |---|---|---|
 | **MCU Board** | **ESP32-S3-DevKitC-1** (WROOM-1 / N8R2 / N16R8) | Dual-core Xtensa LX7 (240 MHz), vector DSP instructions, I2S DMA, LCD_CAM DMA |
-| **LoRa Transceiver** | **XL1278-SMT** or **Ra-01 v4.0** (Semtech SX1278, SPI) | Verdict and alarm as a 12-byte packet (LoRa P2P: 433.0 MHz, BW 125 kHz, SF9, CR 4/7, sync 0x12, 2 dBm) |
+| **LoRa Transceiver** | **Ra-01 v4.0** or **Ra-02 v4.0** (Semtech SX1278, SPI) | Verdict and alarm as a 12-byte packet (LoRa P2P: 433.0 MHz, BW 125 kHz, SF9, CR 4/7, sync 0x12, 2 dBm) |
 | **GPS Receiver** | **Neo-6M** (GY-NEO6MV2 / GY-GPS6MV2, UART) | Geolocation telemetry (latitude, longitude, altitude, HDOP, satellites) with NVS cache fallback |
 | **Camera Sensor** | **OV7670** (OmniVision, DVP 8-bit + SCCB) | Visual snapshots upon acoustic threat triggers (gunshot, chainsaw, dog bark, motor) |
 | **I2S Microphone** | **INMP441** or **ICS-43434** (I2S digital) | 16 kHz / 24-bit acoustic stream acquisition with real-time FFT feature extraction |
@@ -467,7 +463,7 @@ When combining 4 high-speed hardware peripherals on a single ESP32-S3 microcontr
 
 #### 🎯 Conflict-Free Bus Partitioning:
 - **I2S Microphone**: current firmware uses **GPIO 14 (BCLK), 15 (WS), 16 (SD)**. *(Outdated: the camera build moved the mic to GPIO 42, 41, 2 to free 14/15/16 for the camera data bus.)*
-- **LoRa SX1278** (XL1278-SMT / Ra-01 v4.0): Assigned to consecutive SPI pins (**GPIO 8, 9, 10, 11, 12, 13**).
+- **LoRa SX1278** (Ra-01 v4.0 / Ra-02 v4.0): Assigned to consecutive SPI pins (**GPIO 8, 9, 10, 11, 12, 13**).
 - **GPS Neo-6M**: Connected to hardware UART1 (**GPIO 18 — board RX, wire the module TX to it; GPIO 17 — board TX, wire the module RX to it**).
 - **OV7670 Camera**: Uses the high-speed hardware `LCD_CAM` controller:
   - SCCB (I2C): **GPIO 39 (SCL), GPIO 40 (SDA)**.
@@ -487,13 +483,13 @@ When combining 4 high-speed hardware peripherals on a single ESP32-S3 microcontr
 | | `SCK` (BCLK) | **`GPIO 14`** | Left Header (J1) | Digital I2S Clock | Bit Clock (16 kHz audio). *Outdated: GPIO 42* |
 | | `WS` (LRCL) | **`GPIO 15`** | Left Header (J1) | Digital I2S Word | Word Select / Frame Sync. *Outdated: GPIO 41* |
 | | `SD` (DOUT) | **`GPIO 16`** | Left Header (J1) | Digital I2S Data | Digitized audio stream. *Outdated: GPIO 2* |
-| **LoRa SX1278** (XL1278-SMT / Ra-01 labels) | `VCC` / `3V3` | **`3V3`** | Power | 3.3V DC (**NOT 5V!**) | Transceiver power (max 3.6V) |
+| **LoRa SX1278** (Ra-01 / Ra-02 labels) | `VCC` / `3V3` | **`3V3`** | Power | 3.3V DC (**NOT 5V!**) | Transceiver power (max 3.6V) |
 | | `GND` | **`GND`** | Ground | 0V | Common ground |
-| | `SLCK` / `SCK` | **`GPIO 12`** | Left Header (J1, pin 20) | SPI Clock | SPI Bus Clock |
+| | `SCK` | **`GPIO 12`** | Left Header (J1, pin 20) | SPI Clock | SPI Bus Clock |
 | | `MISO` | **`GPIO 13`** | Left Header (J1, pin 21) | SPI Data Out | SX1278 to ESP32 data |
 | | `MOSI` | **`GPIO 11`** | Left Header (J1, pin 19) | SPI Data In | ESP32 to SX1278 data |
 | | `NSS` (CS) | **`GPIO 10`** | Left Header (J1, pin 18) | SPI Chip Select | Active LOW Slave Select |
-| | `REST` / `RST` | **`GPIO 9`** | Left Header (J1, pin 17) | GPIO Output | Hardware radio reset (not the board's RST pin!) |
+| | `RST` | **`GPIO 9`** | Left Header (J1, pin 17) | GPIO Output | Hardware radio reset (not the board's RST pin!) |
 | | `DIO0` / `IO0` | **`GPIO 8`** | Left Header (J1, pin 12) | GPIO Input / IRQ | TxDone / RxDone interrupt |
 | | antenna | **433 MHz Antenna** | IPEX / Helical | 50 Ohm RF | **Do not power on without antenna!** |
 | **GPS Neo-6M** | `VCC` | **`5V` (or 3V3)** | Power | 5V DC (Onboard LDO) | GPS module power |
@@ -525,23 +521,23 @@ When combining 4 high-speed hardware peripherals on a single ESP32-S3 microcontr
 
 ### 4. Per-Module Detailed Schematics (EN)
 
-#### 4.1. LoRa 433 MHz on SX1278: XL1278-SMT and Ra-01 v4.0 (EN)
+#### 4.1. LoRa 433 MHz on SX1278: Ra-01 v4.0 and Ra-02 v4.0 (EN)
 Both modules use the Semtech SX1278 and run the same firmware and parameters
 (433.0 MHz, BW 125 kHz, SF9, CR 4/7, sync 0x12, CRC, 2 dBm). Wire them **by signal labels**.
 - **Power**: 3.3V only (absolute max 3.6V). **5V destroys the radio chip!**
 - **SPI Mode**: Mode 0 (CPOL=0, CPHA=0).
 
-| Signal | XL1278-SMT (label) | Ra-01 v4.0 (label) | ESP32-S3 |
-|---|---|---|---|
-| Power | `VCC` | `3V3` | **3V3** |
-| Ground | `GND` (either) | `GND` | **GND** |
-| SPI clock | `SLCK` | `SCK` | **GPIO 12** |
-| SPI MISO | `MISO` | `MISO` | **GPIO 13** |
-| SPI MOSI | `MOSI` | `MOSI` | **GPIO 11** |
-| Chip select | `NSS` | `NSS` | **GPIO 10** |
-| Reset | `REST` | `RST` | **GPIO 9** |
-| Interrupt | `DIO0` | `IO0` | **GPIO 8** |
-| Not needed | `DIO1`, `DIO2`, `DIO3` | — | leave unconnected |
+| Signal | Ra-01 / Ra-02 v4.0 (label) | ESP32-S3 |
+|---|---|---|
+| Power | `3V3` | **3V3** |
+| Ground | `GND` | **GND** |
+| SPI clock | `SCK` | **GPIO 12** |
+| SPI MISO | `MISO` | **GPIO 13** |
+| SPI MOSI | `MOSI` | **GPIO 11** |
+| Chip select | `NSS` | **GPIO 10** |
+| Reset | `RST` | **GPIO 9** |
+| Interrupt | `IO0` | **GPIO 8** |
+| Not needed | `DIO1`, `DIO2`, `DIO3` | leave unconnected |
 
 - The `RST` pin on the ESP32-S3 board edge next to `3V3` resets the ESP32 itself (EN), it is **not a GPIO**. The radio reset goes to GPIO 9 only.
 - Pins 8–13 do not overlap the microphone (14/15/16), GPS (17/18) or the LED (48).
@@ -660,7 +656,7 @@ Header mapping for standard **ESP32-S3-DevKitC-1 (2x22 pins)**:
 ### 6. Power Budget, Decoupling & RF Safety (EN)
 
 - **Peak Power Consumption**: ~370 mA peak (160 mA ESP32-S3 + up to ~120 mA LoRa TX, less at 2 dBm + 65 mA Camera (archive build) + 50 mA GPS). Provide a 5V supply capable of at least **500 mA**.
-- **Decoupling Capacitors**: Place a **100 µF – 220 µF** electrolytic/tantalum capacitor and a parallel **0.1 µF (100 nF)** ceramic capacitor close to the `3V3` and `GND` rails of the SX1278 (XL1278-SMT / Ra-01) and OV7670 modules. This prevents voltage dips when the SX1278 transmitter switches on.
+- **Decoupling Capacitors**: Place a **100 µF – 220 µF** electrolytic/tantalum capacitor and a parallel **0.1 µF (100 nF)** ceramic capacitor close to the `3V3` and `GND` rails of the SX1278 (Ra-01 / Ra-02) and OV7670 modules. This prevents voltage dips when the SX1278 transmitter switches on.
 - **RF Safety**: Ensure the 433 MHz antenna is screwed in securely prior to powering up the board.
 
 ---
@@ -675,10 +671,10 @@ Header mapping for standard **ESP32-S3-DevKitC-1 (2x22 pins)**:
 4. **Step 4 (GPS)**:
    - `VCC` → `5V` only if the module board has its own regulator (GY-NEO6MV2 does); otherwise → `3V3`. `GND` → `GND`.
    - Module `TX` → **GPIO 18**, module `RX` → **GPIO 17**.
-5. **Step 5 (LoRa SX1278: XL1278-SMT or Ra-01 v4.0)** — only for `qorgau_sensor_lora` and `lora_gateway`:
+5. **Step 5 (LoRa SX1278: Ra-01 v4.0 or Ra-02 v4.0)** — only for `qorgau_sensor_lora` and `lora_gateway`:
    - Attach 433 MHz antenna!
    - `VCC`/`3V3` → **`3V3`** (**NEVER 5V!**), `GND` → `GND`, 100 µF capacitor across them at the module.
-   - `SLCK`/`SCK` → **GPIO 12**, `MISO` → **GPIO 13**, `MOSI` → **GPIO 11**, `NSS` → **GPIO 10**, `REST`/`RST` → **GPIO 9**, `DIO0`/`IO0` → **GPIO 8**.
+   - `SCK` → **GPIO 12**, `MISO` → **GPIO 13**, `MOSI` → **GPIO 11**, `NSS` → **GPIO 10**, `RST` → **GPIO 9**, `DIO0`/`IO0` → **GPIO 8**.
 6. **Step 6 (OV7670 Camera)**:
    - Connect `3V3` and `GND`. Tie `RESET` to `3V3`, `PWDN` to `GND`.
    - Add two 4.7kΩ pullups from `SIOC` (GPIO 39) and `SIOD` (GPIO 40) to `3.3V`.

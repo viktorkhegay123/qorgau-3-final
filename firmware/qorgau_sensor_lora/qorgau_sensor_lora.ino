@@ -1666,7 +1666,7 @@ static void loraSetup() {
   SPI.begin(PIN_LORA_SCK, PIN_LORA_MISO, PIN_LORA_MOSI, PIN_LORA_NSS);
   int st = radio.begin(LORA_FREQ, LORA_BW, LORA_SF, LORA_CR, LORA_SYNC, LORA_POWER);
   if (st != RADIOLIB_ERR_NONE) {
-    // -2 — чип не отвечает: проверьте SLCK→12, MISO→13, MOSI→11, NSS→10, REST→9 и питание 3V3.
+    // -2 — чип не отвечает: проверьте SCK→12, MISO→13, MOSI→11, NSS→10, RST→9 и питание 3V3.
     // Без радио плата продолжает работать как прошивка 1.9.
     Serial.printf("{\"error\":\"LoRa: чип не найден, код %d\"}\n", st);
     return;

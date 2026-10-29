@@ -10,15 +10,15 @@
 #define LORA_TEXT_MODE        1
 #define LORA_ENABLED          1       // 0 — вернуть прошивку 1.9 без радио
 
-// ── Пины SX1278 (подписи на модуле Ra-01 / Ra-02 / XL1278-SMT) ─────
+// ── Пины SX1278 (подписи на модуле Ra-01 / Ra-02) ─────
 // VCC → 3V3, GND → GND, DIO1..DIO3 не подключать.
-// REST — только на GPIO 9, не на пин RST платы ESP32 (это её собственный сброс).
+// RST — только на GPIO 9, не на пин RST платы ESP32 (это её собственный сброс).
 // Не пересекаются с I2S-микрофоном (14, 15, 16), GPS (17, 18) и светодиодом (48).
-#define PIN_LORA_SCK          12      // SCK  / SLCK
+#define PIN_LORA_SCK          12      // SCK
 #define PIN_LORA_MISO         13      // MISO
 #define PIN_LORA_MOSI         11      // MOSI
 #define PIN_LORA_NSS          10      // NSS  (CS)
-#define PIN_LORA_RST           9      // RST  / REST
+#define PIN_LORA_RST           9      // RST
 #define PIN_LORA_DIO0          8      // DIO0 / IO0
 
 // ── Радио ──────────────────────────────────────────────────────────
