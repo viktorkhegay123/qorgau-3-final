@@ -9,6 +9,9 @@ import { parseTextPacket } from "@/lib/lora/textPacket";
  */
 export const dynamic = "force-dynamic";
 
+/** Classes that mean trouble; nature, birds and plain noise are not alerts. */
+const ALERT_SOUNDS: ReadonlySet<string> = new Set(["voice", "dog", "vehicle", "chainsaw", "gunshot"]);
+
 const CORS = { "Access-Control-Allow-Origin": "*" } as const;
 
 function json(body: unknown, status = 200) {
@@ -46,6 +49,8 @@ export async function POST(request: Request) {
 
   const packet = typeof raw === "string" ? parseTextPacket(raw) : null;
   if (!packet) return json({ ok: false, error: "raw is not a valid Q,node,seq,class,conf,lat,lon packet" }, 400);
+  // The node only sends confirmed alarms; harmless classes are never an event.
+  if (!ALERT_SOUNDS.has(packet.sound)) return json({ ok: true, ignored: true }, 200);
 
   const rssiValue = integerIn(rssi, -200, 0);
   if (Number.isNaN(rssiValue)) return json({ ok: false, error: "rssi must be an integer from -200 to 0" }, 400);

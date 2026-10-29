@@ -18,7 +18,7 @@ export function LoraAlertsPanel({ alerts, storage, now, onSelect }: LoraAlertsPa
   const { t } = useLang();
 
   return (
-    <section className="mt-6" aria-label={t("Тревоги по LoRa")}>
+    <section className="glass pointer-events-auto scrollbar-none max-h-[40vh] shrink-0 overflow-y-auto rounded-2xl p-4 shadow-lifted" aria-label={t("Тревоги по LoRa")}>
       <h2 className="mb-2 text-[12px] font-medium uppercase tracking-wide text-faint">{t("Тревоги по LoRa")}</h2>
       {storage === "memory" && (
         <p className="mb-2 text-[12px] text-muted">{t("Хранилище во временной памяти: события пропадут при перезапуске.")}</p>

@@ -208,6 +208,9 @@ static bool     lastDanger = false;
 static int      dangerStreak = 0;     // подряд кадров с ОДНИМ И ТЕМ ЖЕ опасным вердиктом
 static int      dangerVote = -1;      // какой это класс (-1 — опасного голоса нет)
 static uint32_t dangerUntilMs = 0;    // пока не прошло — светим красным
+static int      alertCls = 7;         // класс подтверждённой тревоги: его и шлём в эфир
+static int      alertConf = 0;        // уверенность на кадре, подтвердившем тревогу
+static bool     alertLive = false;    // тревога подтверждена именно на этом кадре
 
 // GPS: последнее, что сказал модуль.
 #if PIN_GPS_RX >= 0
@@ -1226,7 +1229,12 @@ static void classifyWindow() {
   dangerVote = vote ? top : -1;
 
   bool confirmed = vote && dangerStreak >= CLS_CONFIRM[top];
-  if (confirmed) dangerUntilMs = millis() + DANGER_HOLD_MS;
+  alertLive = confirmed;
+  if (confirmed) {
+    dangerUntilMs = millis() + DANGER_HOLD_MS;
+    alertCls = top;
+    alertConf = lastConf;
+  }
   lastDanger = confirmed || millis() < dangerUntilMs;
 }
 
@@ -1629,10 +1637,12 @@ static void loraMaybeSend() {
   if (!loraOk) return;
   uint32_t now = millis();
   bool started = lastDanger && !loraPrevDanger;
-  bool repeat  = lastDanger && (now - loraLastDangerTxMs >= LORA_DANGER_REPEAT_MS);
+  // Повтор — только пока звук продолжается. Красный держится ещё 4 с, но слать в эфир
+  // «nature 34%» с текущего кадра нельзя: уходит класс, который подтвердил тревогу.
+  bool repeat  = alertLive && (now - loraLastDangerTxMs >= LORA_DANGER_REPEAT_MS);
   loraPrevDanger = lastDanger;
   if (!(started || repeat)) return;
-  LoraAlert a = { (uint8_t)lastTop, (uint8_t)constrain(lastConf, 0, 100), 0.0, 0.0 };
+  LoraAlert a = { (uint8_t)alertCls, (uint8_t)constrain(alertConf, 0, 100), 0.0, 0.0 };
   if (gpsEverFix) { a.lat = gpsLat; a.lng = gpsLng; }
   xQueueSend(loraQueue, &a, 0);   // очередь полна — пакет пропускаем, loop() не ждёт
   loraLastDangerTxMs = now;

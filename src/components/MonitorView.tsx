@@ -611,19 +611,6 @@ export function MonitorView() {
               now={now}
               loading={!store.hydrated}
             />
-            {lora.available && (
-              <LoraAlertsPanel
-                alerts={lora.alerts}
-                storage={lora.storage}
-                now={now}
-                onSelect={(alert) => {
-                  if (alert.lat !== null && alert.lng !== null) {
-                    flyTo({ lat: alert.lat, lng: alert.lng }, Math.max(14, mapRef.current?.getZoom() ?? 14));
-                    setListOpen(false);
-                  }
-                }}
-              />
-            )}
           </div>
           {!debug && (
             <div className="flex justify-end px-5 pb-4">
@@ -713,6 +700,18 @@ export function MonitorView() {
               onCameraChange={setCameraOn}
               describeDevice={describeDevice}
             />
+            {lora.available && (
+              <LoraAlertsPanel
+                alerts={lora.alerts}
+                storage={lora.storage}
+                now={now}
+                onSelect={(alert) => {
+                  if (alert.lat !== null && alert.lng !== null) {
+                    flyTo({ lat: alert.lat, lng: alert.lng }, Math.max(14, mapRef.current?.getZoom() ?? 14));
+                  }
+                }}
+              />
+            )}
             </div>
           </div>
 
