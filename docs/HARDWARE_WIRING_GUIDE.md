@@ -25,7 +25,6 @@
    - [4.2. GPS модуль Neo-6M (GY-NEO6MV2 / GY-GPS6MV2)](#42-gps-модуль-neo-6m-gy-neo6mv2--gy-gps6mv2)
    - [4.3. Модуль видеокамеры OV7670 (DVP 8-бит + SCCB)](#43-модуль-видеокамеры-ov7670-dvp-8-бит--sccb)
    - [4.4. Цифровой I2S микрофон INMP441 / ICS-43434](#44-цифровой-i2s-микрофон-inmp441--ics-43434)
-   - [4.5. Встроенный RGB-светодиод WS2812](#45-встроенный-rgb-светодиод-ws2812)
 5. [ASCII-диаграмма физического подключения платы ESP32-S3](#5-ascii-диаграмма-физического-подключения-платы-esp32-s3)
 6. [Электропитание, конденсаторы и защита радиочастотного тракта](#6-электропитание-конденсаторы-и-защита-радиочастотного-тракта)
 7. [Пошаговая инструкция по сборке на макетной плате](#7-пошаговая-инструкция-по-сборке-на-макетной-плате)
@@ -113,7 +112,6 @@ ESP32-S3 имеет мощную матрицу GPIO, однако при одн
 | | `D0` (LSB) | **`GPIO 43`** | Правый ряд (J3, пин 2) | DVP Data 0 | Бит данных 0 |
 | | `RESET` | **`3V3`** | Питание | 3.3V постоянный | Сброс не активен (Active LOW) |
 | | `PWDN` | **`GND`** | Земля | 0V постоянный | Модуль всегда включен (Active HIGH) |
-| **RGB LED** | `WS2812` | **`GPIO 48`** | Встроенный | RMT / NeoPixel | Зеленый/Красный/Желтый/Синий |
 | **Батарея (в Trio)**| `ADC1_CH0` | **`GPIO 1`** | Правый ряд (J3, пин 4) | Аналоговый 0..3.3V | В профиле Trio (без камеры). В Quad питание от USB 5V |
 
 ---
@@ -140,7 +138,7 @@ ESP32-S3 имеет мощную матрицу GPIO, однако при одн
 | Не нужны | `DIO1`, `DIO2`, `DIO3` | не подключать |
 
 - Пин `RST` на краю платы ESP32-S3 рядом с `3V3` — это сброс самой ESP32 (EN), **не GPIO**. RESET лоры — только на GPIO 9.
-- Пины 8–13 не пересекаются с микрофоном (14/15/16), GPS (17/18) и светодиодом (48).
+- Пины 8–13 не пересекаются с микрофоном (14/15/16) и GPS (17/18).
 
 > ⚠️ **КРИТИЧЕСКИ ВАЖНО (RF SAFETY):**
 > **НИКОГДА не подавайте питание и не включайте передачу без подключенной антенны 433 МГц!**
@@ -245,19 +243,6 @@ ESP32-S3 имеет мощную матрицу GPIO, однако при одн
 ```
 
 > *Устарело:* в версии с камерой микрофон сидел на SD → GPIO 2, WS → GPIO 41, SCK → GPIO 42.
-
----
-
-### 4.5. Встроенный RGB-светодиод WS2812
-
-На платах **ESP32-S3-DevKitC-1** светодиод подключен к **GPIO 48** (на некоторых версиях — GPIO 38). Управляется через аппаратный контроллер RMT.
-
-| Цвет индикатора | Состояние системы QORGAU |
-|---|---|
-| 🟢 **Постоянный зеленый** | Безопасная акустическая обстановка (ветер, листва, птицы, звери) |
-| 🔴 **Яркий красный** | **ОПАСНОСТЬ**: Зафиксирован выстрел, бензопила, мотор или лай собаки! Сработал сигнал тревоги |
-| 🔵 **Мягкий синий** | Фоновая тишина парка / ночной дежурный режим |
-| 🟡 **Мигающий желтый** | GPS-модуль подключен, но еще ищет спутники (первый старт) |
 
 ---
 
@@ -428,7 +413,6 @@ This section provides complete English engineering documentation for assembling,
    - [4.2. GPS Module Neo-6M (GY-NEO6MV2 / GY-GPS6MV2)](#42-gps-module-neo-6m-gy-neo6mv2--gy-gps6mv2-en)
    - [4.3. OV7670 Video Camera Module (DVP 8-bit + SCCB)](#43-ov7670-video-camera-module-dvp-8-bit--sccb-en)
    - [4.4. Digital I2S Microphone INMP441 / ICS-43434](#44-digital-i2s-microphone-inmp441--ics-43434-en)
-   - [4.5. Onboard RGB LED WS2812](#45-onboard-rgb-led-ws2812-en)
 5. [Physical ESP32-S3 DevKit Pinout Diagram](#5-physical-esp32-s3-devkit-pinout-diagram-en)
 6. [Power Budget, Decoupling & RF Safety](#6-power-budget-decoupling--rf-safety-en)
 7. [Step-by-Step Breadboard Assembly](#7-step-by-step-breadboard-assembly-en)
@@ -514,7 +498,6 @@ When combining 4 high-speed hardware peripherals on a single ESP32-S3 microcontr
 | | `D0` (LSB) | **`GPIO 43`** | Right Header (J3, pin 2) | DVP Data 0 | Bit 0 |
 | | `RESET` | **`3V3`** | Power | 3.3V Constant | Active LOW reset inactive |
 | | `PWDN` | **`GND`** | Ground | 0V Constant | Active HIGH powerdown disabled |
-| **RGB LED** | `WS2812` | **`GPIO 48`** | Onboard | RMT / NeoPixel | Green / Red / Yellow / Blue |
 | **Battery (in Trio)** | `ADC1_CH0` | **`GPIO 1`** | Right Header (J3, pin 4) | Analog 0..3.3V | Available in Trio profile (no camera) |
 
 ---
@@ -540,7 +523,7 @@ Both modules use the Semtech SX1278 and run the same firmware and parameters
 | Not needed | `DIO1`, `DIO2`, `DIO3` | leave unconnected |
 
 - The `RST` pin on the ESP32-S3 board edge next to `3V3` resets the ESP32 itself (EN), it is **not a GPIO**. The radio reset goes to GPIO 9 only.
-- Pins 8–13 do not overlap the microphone (14/15/16), GPS (17/18) or the LED (48).
+- Pins 8–13 do not overlap the microphone (14/15/16) и GPS (17/18).
 
 > ⚠️ **RF SAFETY WARNING:**
 > **Never apply power or trigger transmission without a 433 MHz antenna connected.**
