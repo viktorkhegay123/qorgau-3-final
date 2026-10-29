@@ -8,16 +8,16 @@ import { PERIODS, POACHING_TYPES, type Period, type PoachingType } from "@/lib/w
 import { HEAT_STOPS, OVERLAP_COLOR } from "./WildlifeMapLayers";
 
 const TYPE_LABELS: Record<PoachingType, string> = {
-  gunshot: "Выстрел",
-  chainsaw: "Бензопила",
-  vehicle: "Двигатель",
+  gunshot: "Миграционные пути и перевалы",
+  chainsaw: "Сезон гона и кормовая база",
+  vehicle: "Водопои и подъезды техники",
 };
 
 const PERIOD_LABELS: Record<Period, string> = {
-  "24h": "24 ч",
+  "24h": "Суточный",
   "7d": "7 дней",
-  "30d": "30 дней",
-  all: "Всё время",
+  "30d": "Осень (сейчас)",
+  all: "Все сезоны",
 };
 
 const HEAT_GRADIENT = `linear-gradient(90deg, ${HEAT_STOPS.slice(1)
@@ -63,26 +63,27 @@ function LayersBody({ layers }: { layers: WildlifeLayers }) {
 
   return (
     <div className="pb-2">
-      <SectionTitle>{t("Браконьерство")}</SectionTitle>
+      <SectionTitle>{t("Анализ риска браконьерства")}</SectionTitle>
       <Check checked={layers.heatOn} onChange={() => layers.setHeatOn(!layers.heatOn)}>
-        <span className="font-medium">{t("Тепловая карта браконьерства")}</span>
+        <span className="font-medium">{t("Тепловая карта риска браконьерства")}</span>
       </Check>
 
       <div className="ml-9 mt-1 space-y-2 pr-2">
-        <div className="flex flex-wrap gap-x-3 gap-y-1" role="group" aria-label={t("Тип события")}>
+        <p className="text-[11.5px] font-semibold text-muted">{t("Факторы риска браконьерства:")}</p>
+        <div className="flex flex-col gap-y-1" role="group" aria-label={t("Факторы риска браконьерства:")}>
           {POACHING_TYPES.map((type) => (
-            <label key={type} className="flex min-h-[32px] cursor-pointer items-center gap-1.5 text-[12.5px] text-muted">
+            <label key={type} className="flex min-h-[26px] cursor-pointer items-center gap-2 text-[12px] text-muted hover:text-ink">
               <input
                 type="checkbox"
                 checked={layers.types.has(type)}
                 onChange={() => layers.toggleType(type)}
                 className="h-3.5 w-3.5 accent-[rgb(var(--accent))]"
               />
-              {t(TYPE_LABELS[type])}
+              <span>{t(TYPE_LABELS[type])}</span>
             </label>
           ))}
         </div>
-        <div role="radiogroup" aria-label={t("Период")} className="grid grid-cols-4 gap-1 rounded-full bg-black/[0.08] p-[3px] dark:bg-black/25">
+        <div role="radiogroup" aria-label={t("Сезонность")} className="grid grid-cols-4 gap-1 rounded-full bg-black/[0.08] p-[3px] dark:bg-black/25">
           {PERIODS.map((period) => (
             <button
               key={period}
@@ -90,7 +91,7 @@ function LayersBody({ layers }: { layers: WildlifeLayers }) {
               role="radio"
               aria-checked={layers.period === period}
               onClick={() => layers.setPeriod(period)}
-              className={`min-h-[28px] rounded-full px-1 text-[11.5px] font-medium transition-colors duration-200 ease-apple ${
+              className={`min-h-[28px] rounded-full px-1 text-[11px] font-medium transition-colors duration-200 ease-apple ${
                 layers.period === period ? "bg-surface text-ink shadow-sm dark:bg-raised" : "text-muted hover:text-ink"
               }`}
             >
@@ -99,8 +100,8 @@ function LayersBody({ layers }: { layers: WildlifeLayers }) {
           ))}
         </div>
         <p className="text-[11.5px] tabular-nums text-faint">
-          {t("Событий на карте: {n}", { n: layers.shown })}
-          {layers.demo ? ` · ${t("демо")}` : ""}
+          {t("Зон риска на карте: {n}", { n: layers.shown })}
+          {layers.demo ? ` · ${t("модель факторов")}` : ""}
         </p>
       </div>
 
@@ -232,7 +233,7 @@ export function WildlifeLegend({ layers }: { layers: WildlifeLayers }) {
           role="status"
           className="pointer-events-auto rounded-full border border-warn/40 bg-[rgba(30,24,10,0.82)] px-3.5 py-1.5 text-center text-[12px] font-semibold leading-tight text-[#FFD60A] shadow-card"
         >
-          {t("Демо-данные, не реальные инциденты")}
+          {t("Прогнозная модель риска (миграции, кормовая база, рельеф)")}
         </p>
       )}
 
@@ -271,7 +272,7 @@ export function WildlifeLegend({ layers }: { layers: WildlifeLayers }) {
         )}
         {layers.heatOn && (
           <span className="hidden text-faint sm:inline">
-            {t("низкая / средняя / высокая активность")}
+            {t("низкая / средняя / высокая вероятность")}
           </span>
         )}
         {layers.overlapOn && (

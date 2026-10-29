@@ -26,8 +26,8 @@ import {
   type PoachingType,
 } from "@/lib/wildlife/poaching";
 
-/** Юго-восток Казахстана: в этом масштабе тепловая карта видна целиком. */
-const REGION_VIEW = { center: [78.0, 43.9] as [number, number], zoom: 6.4 };
+/** Казахстан: в этом масштабе национальная тепловая карта видна целиком. */
+const REGION_VIEW = { center: [67.0, 48.0] as [number, number], zoom: 5.0 };
 
 /** Выше этого зума тепловая карта гаснет (слой выключается на 12). */
 export const HEAT_FADE_ZOOM = 11;
