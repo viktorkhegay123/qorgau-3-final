@@ -6,6 +6,7 @@ import { COMMON } from "./en/common";
 import { PAGES } from "./en/pages";
 import { SENSOR } from "./en/sensor";
 import { VISION } from "./en/vision";
+import { WILDLIFE } from "./en/wildlife";
 
 /**
  * English text, keyed by the Russian original used in the code.
@@ -20,5 +21,6 @@ export const EN: Record<string, string> = {
   ...PAGES,
   ...VISION,
   ...CLOUD,
+  ...WILDLIFE,
 };
 

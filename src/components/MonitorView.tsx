@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { MapRef } from "react-map-gl/maplibre";
+import type { MapLayerMouseEvent, MapRef } from "react-map-gl/maplibre";
 
 import { CameraPanel } from "@/components/CameraPanel";
 import { DeviceForm, type DeviceFormValues } from "@/components/DeviceForm";
@@ -21,6 +21,9 @@ import { useDevices } from "@/hooks/useDevices";
 import { useLoraAlerts } from "@/hooks/useLoraAlerts";
 import { useNow } from "@/hooks/useNow";
 import { useReadings } from "@/hooks/useReadings";
+import { useWildlifeLayers } from "@/hooks/useWildlifeLayers";
+import { WildlifeControls, WildlifeLegend } from "@/components/wildlife/WildlifeControls";
+import { OVERLAP_FILL_ID, WildlifeMapLayers, habitatFillId } from "@/components/wildlife/WildlifeMapLayers";
 import {
   PARK_CENTER,
   displayDeviceName,
@@ -79,6 +82,35 @@ export function MonitorView() {
   const now = useNow();
   const lora = useLoraAlerts();
   const mapRef = useRef<MapRef | null>(null);
+  const wildlife = useWildlifeLayers(lora.alerts, mapRef);
+  const wildlifeLayerIds = useMemo(
+    () => [OVERLAP_FILL_ID, ...(wildlife.catalog?.species ?? []).map((species) => habitatFillId(species.id))],
+    [wildlife.catalog],
+  );
+  const { setPopup: setWildlifePopup } = wildlife;
+  const onWildlifeClick = useCallback(
+    (event: MapLayerMouseEvent) => {
+      const features = event.features ?? [];
+      const overlap = features.find((feature) => feature.layer.id === OVERLAP_FILL_ID);
+      const species = [
+        ...new Set(features.flatMap((feature) => (feature.layer.id === OVERLAP_FILL_ID ? [] : [String(feature.properties?.species)]))),
+      ];
+      const at = { lng: event.lngLat.lng, lat: event.lngLat.lat };
+      if (overlap) {
+        setWildlifePopup({
+          ...at,
+          kind: "overlap",
+          species: String(overlap.properties?.species ?? "").split(",").filter(Boolean),
+          weight: Number(overlap.properties?.weight),
+        });
+      } else if (species.length > 0) {
+        setWildlifePopup({ ...at, kind: "habitat", species });
+      } else {
+        setWildlifePopup(null);
+      }
+    },
+    [setWildlifePopup],
+  );
 
   const [filter, setFilter] = useState<DeviceFilter>("all");
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -622,7 +654,18 @@ export function MonitorView() {
             mapRef={mapRef}
             pick={pick}
             loraAlerts={lora.alerts}
-          />
+            interactiveLayerIds={wildlifeLayerIds}
+            onFeatureClick={onWildlifeClick}
+          >
+            <WildlifeMapLayers layers={wildlife} />
+          </DeviceMap>
+
+          {!picking && (
+            <>
+              <WildlifeControls layers={wildlife} />
+              <WildlifeLegend layers={wildlife} />
+            </>
+          )}
 
           {/* Drawer handle, mobile only */}
           <button
@@ -646,7 +689,7 @@ export function MonitorView() {
               the boards, the microphone and the camera, so unmounting them
               would switch recognition off. */}
           <div className={!picking ? "contents" : "hidden"}>
-            {/* Top-left: the basemap pill owns the top-right, and the map
+            {/* Top-left: the layers button owns the top-right, and the map
                 attribution must stay visible bottom-left — it is the tile
                 licensing condition. The column itself lets clicks through. */}
             <div className="pointer-events-none absolute inset-x-4 top-16 z-30 flex max-h-[calc(100%-5rem)] flex-col gap-3 md:inset-x-auto md:left-4 md:top-4 md:z-10 md:max-h-[calc(100%-2rem)] md:w-[360px] lg:w-[380px]">
