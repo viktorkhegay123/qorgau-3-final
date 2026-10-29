@@ -154,3 +154,28 @@ html.light .maplibregl-ctrl-group button .maplibregl-ctrl-icon {
 .maplibregl-canvas:focus {
   outline: none;
 }
+
+/* Попап ареала на карте: стекло, как у остальных панелей */
+.qorgau-popup .maplibregl-popup-content {
+  background-color: var(--glass-bg);
+  backdrop-filter: blur(24px) saturate(150%);
+  -webkit-backdrop-filter: blur(24px) saturate(150%);
+  color: rgb(var(--ink));
+  border-radius: 16px;
+  padding: 14px 16px;
+  box-shadow: var(--shadow-lifted);
+  max-height: min(60vh, 420px);
+  overflow-y: auto;
+}
+
+.qorgau-popup .maplibregl-popup-tip {
+  border-top-color: var(--glass-bg) !important;
+  border-bottom-color: var(--glass-bg) !important;
+}
+
+.qorgau-popup .maplibregl-popup-close-button {
+  color: rgb(var(--muted));
+  font-size: 18px;
+  right: 6px;
+  top: 6px;
+}

@@ -1,0 +1,115 @@
+{
+  "note": "Сводка из открытых источников для показа на карте. Статусы и численность — ориентировочные; перед публикацией сверьте с Красной книгой РК и данными Комитета лесного хозяйства и животного мира.",
+  "species": [
+    {
+      "id": "snow-leopard",
+      "icon": "🐆",
+      "color": "#7DD3FC",
+      "name": { "ru": "Снежный барс (ирбис)", "en": "Snow leopard" },
+      "latin": "Panthera uncia",
+      "statusKz": { "ru": "Красная книга РК: редкий, сокращающийся вид", "en": "Red Data Book of Kazakhstan: rare, declining" },
+      "iucn": "VU",
+      "population": { "ru": "оценка: порядка 100–200 особей", "en": "estimate: about 100–200 animals" },
+      "threat": { "ru": "браконьерство ради шкуры и костей, сокращение кормовой базы", "en": "poaching for pelts and bones, loss of prey" },
+      "sources": [
+        { "label": "IUCN Red List", "url": "https://www.iucnredlist.org/search?query=Panthera%20uncia" },
+        { "label": "GBIF", "url": "https://www.gbif.org/species/search?q=Panthera%20uncia" }
+      ]
+    },
+    {
+      "id": "argali",
+      "icon": "🐏",
+      "color": "#C4B5FD",
+      "name": { "ru": "Архар", "en": "Argali" },
+      "latin": "Ovis ammon",
+      "statusKz": { "ru": "Красная книга РК (ряд подвидов)", "en": "Red Data Book of Kazakhstan (several subspecies)" },
+      "iucn": "NT",
+      "population": { "ru": "оценка: порядка 10–20 тыс. (все подвиды)", "en": "estimate: about 10–20 thousand (all subspecies)" },
+      "threat": { "ru": "незаконная трофейная охота, конкуренция со скотом", "en": "illegal trophy hunting, competition with livestock" },
+      "sources": [
+        { "label": "IUCN Red List", "url": "https://www.iucnredlist.org/search?query=Ovis%20ammon" },
+        { "label": "GBIF", "url": "https://www.gbif.org/species/search?q=Ovis%20ammon" }
+      ]
+    },
+    {
+      "id": "ibex",
+      "icon": "🐐",
+      "color": "#6EE7B7",
+      "name": { "ru": "Сибирский горный козёл (тау-теке)", "en": "Siberian ibex" },
+      "latin": "Capra sibirica",
+      "statusKz": { "ru": "промысловый вид, в Красную книгу РК не внесён", "en": "game species, not in the Red Data Book of Kazakhstan" },
+      "iucn": "LC",
+      "population": { "ru": "надёжной открытой оценки нет — уточнить", "en": "no reliable public estimate — to be checked" },
+      "threat": { "ru": "браконьерство ради трофеев и мяса", "en": "poaching for trophies and meat" },
+      "sources": [
+        { "label": "IUCN Red List", "url": "https://www.iucnredlist.org/search?query=Capra%20sibirica" },
+        { "label": "GBIF", "url": "https://www.gbif.org/species/search?q=Capra%20sibirica" }
+      ]
+    },
+    {
+      "id": "goitered-gazelle",
+      "icon": "🦌",
+      "color": "#F5D0A9",
+      "name": { "ru": "Джейран", "en": "Goitered gazelle" },
+      "latin": "Gazella subgutturosa",
+      "statusKz": { "ru": "Красная книга РК", "en": "Red Data Book of Kazakhstan" },
+      "iucn": "VU",
+      "population": { "ru": "оценка: несколько тысяч, основная группировка — Алтын-Эмель", "en": "estimate: a few thousand, mostly in Altyn-Emel" },
+      "threat": { "ru": "браконьерство, освоение пастбищ, дороги", "en": "poaching, grazing pressure, roads" },
+      "sources": [
+        { "label": "IUCN Red List", "url": "https://www.iucnredlist.org/search?query=Gazella%20subgutturosa" },
+        { "label": "GBIF", "url": "https://www.gbif.org/species/search?q=Gazella%20subgutturosa" }
+      ]
+    },
+    {
+      "id": "saiga",
+      "icon": "🦌",
+      "color": "#A5B4FC",
+      "name": { "ru": "Сайгак", "en": "Saiga" },
+      "latin": "Saiga tatarica",
+      "statusKz": { "ru": "охраняемый вид; статус в РК уточнить", "en": "protected species; national status to be checked" },
+      "iucn": "NT",
+      "population": { "ru": "оценка: около 2–3 млн (авиаучёты 2023–2024)", "en": "estimate: about 2–3 million (aerial counts 2023–2024)" },
+      "threat": { "ru": "браконьерство ради рогов, массовые падежи, заборы и линейные сооружения", "en": "poaching for horns, mass die-offs, fences and linear infrastructure" },
+      "sources": [
+        { "label": "IUCN Red List", "url": "https://www.iucnredlist.org/search?query=Saiga%20tatarica" },
+        { "label": "GBIF", "url": "https://www.gbif.org/species/search?q=Saiga%20tatarica" }
+      ]
+    },
+    {
+      "id": "saker-falcon",
+      "icon": "🦅",
+      "color": "#D9F99D",
+      "name": { "ru": "Сокол-балобан", "en": "Saker falcon" },
+      "latin": "Falco cherrug",
+      "statusKz": { "ru": "Красная книга РК", "en": "Red Data Book of Kazakhstan" },
+      "iucn": "EN",
+      "population": { "ru": "оценка: несколько сотен пар", "en": "estimate: a few hundred pairs" },
+      "threat": { "ru": "незаконный отлов для соколиной охоты, гибель на ЛЭП", "en": "illegal trapping for falconry, power-line deaths" },
+      "sources": [
+        { "label": "IUCN Red List", "url": "https://www.iucnredlist.org/search?query=Falco%20cherrug" },
+        { "label": "GBIF", "url": "https://www.gbif.org/species/search?q=Falco%20cherrug" }
+      ]
+    },
+    {
+      "id": "brown-bear",
+      "icon": "🐻",
+      "color": "#C9A27E",
+      "name": { "ru": "Тянь-шаньский бурый медведь", "en": "Tien Shan brown bear" },
+      "latin": "Ursus arctos isabellinus",
+      "statusKz": { "ru": "Красная книга РК", "en": "Red Data Book of Kazakhstan" },
+      "iucn": "LC",
+      "iucnNote": { "ru": "оценка IUCN — для вида Ursus arctos в целом", "en": "IUCN assesses Ursus arctos as a whole" },
+      "population": { "ru": "надёжной открытой оценки нет — уточнить", "en": "no reliable public estimate — to be checked" },
+      "threat": { "ru": "браконьерство, конфликты с человеком, вырубка", "en": "poaching, human conflict, logging" },
+      "sources": [
+        { "label": "IUCN Red List", "url": "https://www.iucnredlist.org/search?query=Ursus%20arctos" },
+        { "label": "GBIF", "url": "https://www.gbif.org/species/search?q=Ursus%20arctos%20isabellinus" }
+      ]
+    }
+  ],
+  "protectedAreas": {
+    "label": "Protected Planet (WDPA): ООПТ Казахстана",
+    "url": "https://www.protectedplanet.net/country/KAZ"
+  }
+}

@@ -9,6 +9,7 @@ import Map, {
   type MapRef,
 } from "react-map-gl/maplibre";
 import "maplibre-gl/dist/maplibre-gl.css";
+import { loadMapLib } from "@/lib/maplibreWorker";
 import { useLang } from "@/context/LanguageContext";
 import { DeviceMarker } from "@/components/DeviceMarker";
 import { STATUS_LABELS } from "@/components/StatusPill";
@@ -42,9 +43,24 @@ interface DeviceMapProps {
   pick?: { draft: LatLng | null; onPick: (point: LatLng) => void } | null;
   /** Тревоги, принятые по LoRa: метка там, где ловушка стояла в момент сигнала. */
   loraAlerts?: AlertEvent[];
+  /** Дополнительные слои (тепловая карта, ареалы) — рисуются под метками устройств. */
+  children?: React.ReactNode;
+  /** Слои, по клику на которые приходит onFeatureClick. */
+  interactiveLayerIds?: string[];
+  onFeatureClick?: (event: MapLayerMouseEvent) => void;
 }
 
-export function DeviceMap({ devices, selectedId, onSelect, mapRef, pick = null, loraAlerts = [] }: DeviceMapProps) {
+export function DeviceMap({
+  devices,
+  selectedId,
+  onSelect,
+  mapRef,
+  pick = null,
+  loraAlerts = [],
+  children,
+  interactiveLayerIds,
+  onFeatureClick,
+}: DeviceMapProps) {
   const fitted = useRef(false);
   const { t } = useLang();
 
@@ -83,18 +99,25 @@ export function DeviceMap({ devices, selectedId, onSelect, mapRef, pick = null, 
 
   const handleMapClick = useCallback(
     (event: MapLayerMouseEvent) => {
-      if (!pick) return;
-      pick.onPick({ lat: event.lngLat.lat, lng: event.lngLat.lng });
+      if (pick) {
+        pick.onPick({ lat: event.lngLat.lat, lng: event.lngLat.lng });
+        return;
+      }
+      onFeatureClick?.(event);
     },
-    [pick],
+    [pick, onFeatureClick],
   );
 
   const offsets = useMemo(() => stackOffsets(devices), [devices]);
+  // Один промис на всё время жизни карты: новый на каждом рендере пересоздал бы её.
+  // На сервере (пререндер) карты нет, и MapLibre не нужен.
+  const [mapLib] = useState(() => (typeof window === "undefined" ? undefined : loadMapLib()));
 
   return (
     <>
       <Map
         ref={mapRef}
+        mapLib={mapLib}
         initialViewState={INITIAL_VIEW}
         mapStyle={SATELLITE_STYLE}
         style={{ width: "100%", height: "100%" }}
@@ -102,9 +125,12 @@ export function DeviceMap({ devices, selectedId, onSelect, mapRef, pick = null, 
         onLoad={() => setReady(true)}
         onClick={handleMapClick}
         cursor={pick ? "crosshair" : "auto"}
+        interactiveLayerIds={pick ? undefined : interactiveLayerIds}
       >
         <AttributionControl compact position="bottom-left" />
         <NavigationControl position="bottom-right" showCompass={false} />
+
+        {children}
 
         {devices.map((device) => (
           <Marker

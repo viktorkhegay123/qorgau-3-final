@@ -4,11 +4,11 @@
 
 // ── Пины SX1278 (подписи на модуле) ────────────────────────────────
 // VCC → 3V3, GND → GND, DIO1..DIO3 не подключать. RST — на GPIO 9, не на RST платы.
-#define PIN_LORA_SCK          12      // SCK  / SLCK
+#define PIN_LORA_SCK          12      // SCK
 #define PIN_LORA_MISO         13      // MISO
 #define PIN_LORA_MOSI         11      // MOSI
 #define PIN_LORA_NSS          10      // NSS  (CS)
-#define PIN_LORA_RST           9      // RST  / REST
+#define PIN_LORA_RST           9      // RST
 #define PIN_LORA_DIO0          8      // DIO0 / IO0
 
 // ── Радио: один в один с приёмником ────────────────────────────────

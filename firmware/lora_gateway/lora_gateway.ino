@@ -11,8 +11,8 @@
  * Микрофона у шлюза нет ("mic":"none"), карточку на карте сайт для него не заводит.
  *
  * Подключение — как у ноды и тестовых скетчей (подписи на модуле, см. firmware/lora_test):
- *   VCC/3V3 → 3V3   GND → GND   SLCK/SCK → 12   MISO → 13   MOSI → 11
- *   NSS → 10        REST/RST → 9   DIO0/IO0 → 8   DIO1..DIO3 не подключать
+ *   VCC/3V3 → 3V3   GND → GND   SCK → 12   MISO → 13   MOSI → 11
+ *   NSS → 10        RST → 9   DIO0/IO0 → 8   DIO1..DIO3 не подключать
  * Параметры радио — один в один с нодой: 433.0 МГц, BW125, SF9, CR4/7, sync 0x12, CRC.
  *
  * Библиотека: RadioLib (Jan Gromeš). Порт: 921600 — как у датчика, сайт открывает его так же.
@@ -78,7 +78,7 @@ void setup() {
   SPI.begin(PIN_SCK, PIN_MISO, PIN_MOSI, PIN_NSS);
   int st = radio.begin(LORA_FREQ, LORA_BW, LORA_SF, LORA_CR, LORA_SYNC, LORA_POWER);
   if (st != RADIOLIB_ERR_NONE) {
-    // -2 — чип не отвечает: проверьте SPI-провода, REST→9 и питание 3V3.
+    // -2 — чип не отвечает: проверьте SPI-провода, RST→9 и питание 3V3.
     snprintf(loraStatus, sizeof(loraStatus), "нет (код %d)", st);
   } else {
     radio.setCRC(true);
