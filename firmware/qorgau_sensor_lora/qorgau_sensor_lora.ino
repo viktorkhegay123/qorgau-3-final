@@ -41,10 +41,10 @@
  * Микрофон работает только с ESP32-S3.
  *
  * ── Микрофон: INMP441 или ICS-43434 (одинаковая распиновка) ─────────
- *      VDD  → 3V3            SCK (BCLK) → GPIO14
- *      GND  → GND            WS  (LRCL) → GPIO15
- *      L/R  → GND            SD  (DOUT) → GPIO16
- *   Если микрофон подключён к другим пинам — поменяйте три строки PIN_* ниже.
+ *      VDD  → 3V3            SCK (BCLK) → GPIO14   (TRAP_PINOUT 1)  или GPIO4 (TRAP_PINOUT 2)
+ *      GND  → GND            WS  (LRCL) → GPIO15                    или GPIO5
+ *      L/R  → GND            SD  (DOUT) → GPIO16                    или GPIO6
+ *   Вариант выбирается одной строкой TRAP_PINOUT в lora_config.h. Другие пины — поменяйте PIN_* ниже.
  *   Ножка L/R выбирает, в каком из двух слотов I2S микрофон отдаёт данные.
  *   В каком именно — зависит и от микрофона, и от версии драйвера, и в
  *   интернете на этот счёт спорят. Поэтому плата читает ОБА слота и сама
@@ -53,8 +53,8 @@
  *   любой.
  *
  * ── GPS: любой UART-модуль с NMEA (NEO-6M, NEO-M8N, ATGM336H…) ──────
- *      VCC  → 5V (или 3V3)   TX → GPIO18 (RX1 платы: модуль говорит → плата слушает)
- *      GND  → GND            RX → GPIO17 (TX1 платы, опционально)
+ *      VCC  → 5V (или 3V3)   TX → GPIO18 при TRAP_PINOUT 1, GPIO17 при 2 (RX1 платы: модуль говорит → плата слушает)
+ *      GND  → GND            RX → GPIO17 при TRAP_PINOUT 1, GPIO18 при 2 (TX1 платы, опционально)
  *   Координаты автоматически кэшируются в NVS памяти; при потере спутников
  *   под кронами деревьев плата сообщает последнюю достоверную точку.
  *
@@ -121,9 +121,18 @@ static bool loraOk = false;          // радио нашлось при ста�
 
 // ── Пины микрофона INMP441 ─────────────────────────────────────────
 // Плата собрана из ESP32-S3, микрофона и LoRa-модуля SX1278 (без камеры).
+// Какие именно пины — выбирает TRAP_PINOUT в lora_config.h.
+#if TRAP_PINOUT == 1
 #define PIN_BCLK    14          // SCK на модуле микрофона
 #define PIN_LRCL    15          // WS
 #define PIN_DOUT    16          // SD
+#elif TRAP_PINOUT == 2
+#define PIN_BCLK    4           // SCK на модуле микрофона
+#define PIN_LRCL    5           // WS
+#define PIN_DOUT    6           // SD
+#else
+#error "TRAP_PINOUT в lora_config.h: 1 или 2"
+#endif
 
 // ── Калибровка микрофона ───────────────────────────────────────────
 // INMP441 заметно тише тех записей, на которых подбирались пороги: обычная
@@ -142,8 +151,13 @@ static bool loraOk = false;          // радио нашлось при ста�
 #define LED_BRIGHT   28         // 0..255; больше — слепит
 
 // GPS по UART1. PIN_GPS_RX — куда приходит TX модуля. -1 — GPS не подключён.
+#if TRAP_PINOUT == 1
 #define PIN_GPS_RX   18
 #define PIN_GPS_TX   17
+#else
+#define PIN_GPS_RX   17
+#define PIN_GPS_TX   18
+#endif
 #define GPS_BAUD     9600
 #define GPS_REPORT_MS 2000      // как часто сообщать координаты сайту
 #define GPS_SILENT_MS 5000      // сколько молчания считать «модуль не отвечает»
