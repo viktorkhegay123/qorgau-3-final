@@ -1,7 +1,7 @@
 /**
  * Radix-2 FFT, small enough to keep in the repo rather than take a dependency.
  * The firmware runs the same algorithm on the ESP32, so any change here has a
- * twin in firmware/qorgau_sensor/qorgau_sensor.ino.
+ * twin in firmware/qorgau_sensor_lora/qorgau_sensor_lora.ino.
  */
 
 /** Hann window of the given length, cached per size. */

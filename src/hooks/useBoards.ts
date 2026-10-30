@@ -14,7 +14,10 @@ import {
   type BoardGps,
   type BoardHello,
   type BoardVerdict,
+  type ReceiverStatus,
   type SerialAlert,
+  type SerialBeacon,
+  type SerialBlocked,
   type SerialHandle,
   type SerialPortLike,
 } from "@/lib/audio/serialSensor";
@@ -66,10 +69,18 @@ export interface Board {
   /** Включен ли живой аудиопоток с платы в ИИ YAMNet */
   streamAi?: boolean;
   /**
-   * LoRa-шлюз (firmware/lora_gateway, "fw":"gw-…"): своего звука нет, устройства на
-   * карте не заводит, а принятые пакеты нод раздаёт по их собственным id.
+   * LoRa-шлюз старого 12-байтного бинарного формата ("fw":"gw-…"; скетча в репозитории
+   * больше нет, поддержка оставлена для уже прошитых плат): своего звука нет, устройства
+   * на карте не заводит, а принятые пакеты нод раздаёт по их собственным id.
    */
   gateway?: boolean;
+  /**
+   * Приёмник LoRa (firmware/lora_receiver, hello "qorgau-rx"): тоже не датчик.
+   * Принятые им пакеты уходят в сеть LoRa и в список тревог.
+   */
+  receiver?: boolean;
+  /** Демо-фильтр приёмника: какую ловушку он «не слышит» напрямую; 0 — выключен. */
+  farNode?: number | null;
 }
 
 export interface BoardsOptions {
@@ -91,6 +102,12 @@ export interface BoardsOptions {
   onFix: (deviceId: string, point: { lat: number; lng: number }, source: GpsPlacementSource) => void;
   /** A text LoRa alert printed by a receiver board over USB. */
   onAlert?: (alert: SerialAlert) => void;
+  /** Маяк ловушки через приёмник. */
+  onBeacon?: (beacon: SerialBeacon) => void;
+  /** Пакет, отброшенный демо-фильтром приёмника. */
+  onBlocked?: (blocked: SerialBlocked) => void;
+  /** hello и alive приёмника LoRa. */
+  onReceiver?: (status: ReceiverStatus) => void;
 }
 
 export interface BoardsResult {
@@ -104,6 +121,8 @@ export interface BoardsResult {
   bind: (key: string, deviceId: string) => void;
   /** Writes the bound device's id into the board's flash. */
   writeId: (key: string) => Promise<void>;
+  /** Демо-фильтр приёмника LoRa: {"set":{"farNode":n}}; false — приёмника нет. */
+  setFarNode: (farNode: number) => Promise<boolean>;
   /** Requests a snapshot from the board's OV7670 camera. */
   requestSnapshot: (key: string) => Promise<void>;
   /** Переключает непрерывный стриминг звука с платы в ИИ YAMNet */
@@ -172,7 +191,7 @@ interface Slot {
 
 let slotCounter = 0;
 
-/** LoRa-шлюз представляется прошивкой "gw-…" (firmware/lora_gateway). */
+/** Старый LoRa-шлюз бинарного формата представляется прошивкой "gw-…" (скетча больше нет). */
 function isGatewayHello(hello: BoardHello): boolean {
   return typeof hello.firmware === "string" && /^gw-/i.test(hello.firmware);
 }
@@ -420,9 +439,47 @@ function createSlotHandlers(
     audioListener?.current?.(target, floatChunk, features, quietMs);
   };
 
-  const onAlert = (alert: SerialAlert) => opts.current.onAlert?.(alert);
+  // Приёмник LoRa: своего звука нет, устройства на карте не заводит. Каждая
+  // принятая строка — признак жизни порта, как кадр у датчика.
+  const heard = () => {
+    slot.board.frames += 1;
+    slot.board.lastAt = Date.now();
+  };
+  const markReceiver = () => {
+    if (slot.board.receiver) return;
+    slot.board.receiver = true;
+    slot.board.gateway = true;
+    slot.board.mic = null;
+    flush();
+  };
 
-  return { onFrame, onAlert, onHello, onGps, onCam, onPcm, onError, onClose };
+  const onAlert = (alert: SerialAlert) => {
+    heard();
+    opts.current.onAlert?.(alert);
+  };
+  const onBeacon = (beacon: SerialBeacon) => {
+    heard();
+    markReceiver();
+    opts.current.onBeacon?.(beacon);
+  };
+  const onBlocked = (blocked: SerialBlocked) => {
+    heard();
+    markReceiver();
+    opts.current.onBlocked?.(blocked);
+  };
+  const onReceiver = (status: ReceiverStatus) => {
+    heard();
+    markReceiver();
+    if (status.hello) {
+      slot.board.firmware = status.firmware;
+      if (status.lora !== null) slot.board.lora = status.lora;
+    }
+    if (status.farNode !== null) slot.board.farNode = status.farNode;
+    if (status.hello) flush();
+    opts.current.onReceiver?.(status);
+  };
+
+  return { onFrame, onAlert, onBeacon, onBlocked, onReceiver, onHello, onGps, onCam, onPcm, onError, onClose };
 }
 
 export function useBoards(options: BoardsOptions): BoardsResult {
@@ -692,6 +749,19 @@ export function useBoards(options: BoardsOptions): BoardsResult {
     [],
   );
 
+  const setFarNode = useCallback(
+    async (farNode: number) => {
+      const receivers = [...slots.current.values()].filter((slot) => slot.board.receiver && slot.handle);
+      if (receivers.length === 0) return false;
+      await Promise.all(receivers.map((slot) => slot.handle!.send({ set: { farNode } })));
+      // Приёмник ответит hello с новым farNode; до тех пор показываем то, что отправили.
+      for (const slot of receivers) slot.board.farNode = farNode;
+      flush();
+      return true;
+    },
+    [flush],
+  );
+
   const requestSnapshot = useCallback(
     async (key: string) => {
       const slot = slots.current.get(key);
@@ -741,6 +811,7 @@ export function useBoards(options: BoardsOptions): BoardsResult {
       retry,
       bind,
       writeId,
+      setFarNode,
       requestSnapshot,
       toggleStreamAi,
       setAudioListener,
@@ -753,6 +824,7 @@ export function useBoards(options: BoardsOptions): BoardsResult {
       retry,
       bind,
       writeId,
+      setFarNode,
       requestSnapshot,
       toggleStreamAi,
       setAudioListener,

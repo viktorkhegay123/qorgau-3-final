@@ -96,7 +96,7 @@
 
 ## 4. Прошивка платы
 
-Файл: `firmware/qorgau_sensor/qorgau_sensor.ino`
+Файл: `firmware/qorgau_sensor_lora/qorgau_sensor_lora.ino` (без модуля LoRa — `LORA_ENABLED 0` в `lora_config.h`)
 
 ### Схема подключения
 
@@ -332,7 +332,8 @@ ESP32-S3 + микрофон I2S + GPS
 
 | Файл | Зачем |
 |---|---|
-| `firmware/qorgau_sensor/` | прошивка: звук по I2S, GPS по UART, команды с сайта |
+| `firmware/qorgau_sensor_lora/` | прошивка ловушки: звук по I2S, GPS по UART, LoRa с ретрансляцией, команды с сайта |
+| `firmware/lora_receiver/` | приёмник LoRa на базе: пакеты ловушек → USB → сайт |
 | `src/lib/audio/features.ts` | измерение признаков кадра |
 | `src/lib/audio/classify.ts` | **классификатор** — здесь крутить пороги |
 | `src/lib/live/readings.ts` | вердикт по признакам + защёлка тревоги |

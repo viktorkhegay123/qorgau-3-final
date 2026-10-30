@@ -14,8 +14,9 @@ import { type SoundClass } from "@/lib/types";
  * Байт 8..11: Sequence_Num  — uint32 big-endian (порядковый номер переданного пакета)
  *
  * Итого: ровно 12 байт (96 бит) — минимальный оверхед для радиоканала LoRa P2P 433 МГц
- * (SX1278, BW125, SF9, CR4/7, sync 0x12). Отправляет firmware/qorgau_sensor_lora,
- * принимает firmware/lora_gateway.
+ * (SX1278, BW125, SF9, CR4/7, sync 0x12). Формат устаревший: ни один скетч в
+ * репозитории его больше не шлёт (ловушки передают текст, см. ./textPacket.ts);
+ * разбор оставлен для уже прошитых плат.
  */
 
 export const LORA_PACKET_SIZE = 12;

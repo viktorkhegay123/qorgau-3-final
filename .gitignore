@@ -18,7 +18,7 @@ corpus-bird
 corpus-cache
 corpus-ext
 
-# Wi-Fi и токен (образец: firmware/wifi_fake_alert/secrets.example.h)
+# Wi-Fi и токены для скетчей (secrets.h)
 secrets.h
 
 # Копия worker MapLibre (scripts/copy-maplibre-worker.mjs)

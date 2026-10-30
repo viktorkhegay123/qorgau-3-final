@@ -117,7 +117,8 @@ function BoardRow({
   const { t } = useLang();
   const device = devices.find((d) => d.id === board.deviceId) ?? null;
   const top = topSoundClass(device?.classification ?? null);
-  const quiet = board.state === "listening" && board.lastAt > 0 && Date.now() - board.lastAt > 3000;
+  // Приёмник LoRa молчит между пакетами и отзывается alive раз в 5 с.
+  const quiet = board.state === "listening" && board.lastAt > 0 && Date.now() - board.lastAt > (board.receiver ? 12_000 : 3000);
 
   return (
     <li className="rounded-xl bg-subtle p-3">
@@ -146,11 +147,13 @@ function BoardRow({
                 ? t("ошибка")
                 : board.state === "connecting"
                   ? t("открываю порт…")
-                  : board.boardId === null
-                    ? t("жду первый кадр…")
-                    : quiet
-                      ? t("кадры не идут")
-                      : `${board.frames} ${plural(board.frames, "кадр", "кадра", "кадров")}${gpsNote(board)}`}
+                  : board.receiver
+                    ? `${t("приёмник LoRa")} · ${board.frames} ${plural(board.frames, "строка", "строки", "строк")}`
+                    : board.boardId === null
+                      ? t("жду первый кадр…")
+                      : quiet
+                        ? t("кадры не идут")
+                        : `${board.frames} ${plural(board.frames, "кадр", "кадра", "кадров")}${gpsNote(board)}`}
             </span>
             {/*
               Плата проверяет микрофон при старте и говорит прямым текстом,
@@ -213,7 +216,7 @@ function BoardRow({
         </div>
       )}
 
-      {board.state === "listening" && (
+      {board.state === "listening" && !board.receiver && (
         <label className="mt-2 flex items-center gap-2 text-[11px] text-faint">
           <span className="shrink-0">{t("Устройство")}</span>
           <select

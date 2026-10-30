@@ -8,7 +8,7 @@
 
 ## Что нужно один раз
 
-1. **Прошивка 1.8** (`firmware/qorgau_sensor/qorgau_sensor.ino`). В Arduino IDE: плата **ESP32S3 Dev Module**, **USB CDC On Boot → Enabled**, **PSRAM → Disabled**.
+1. **Прошивка 1.8 или новее** (`firmware/qorgau_sensor_lora/qorgau_sensor_lora.ino`; без модуля LoRa — `LORA_ENABLED 0` в `lora_config.h`). В Arduino IDE: плата **ESP32S3 Dev Module**, **USB CDC On Boot → Enabled**, **PSRAM → Disabled**.
 2. **Chrome или Edge** (нужен Web Serial). На Linux, если порт не открывается: `sudo usermod -aG dialout $USER`, выйти и войти снова.
 3. **Закрыть Монитор порта в Arduino IDE** — порт может держать только одна программа.
 
@@ -27,7 +27,7 @@
 
 ## Применить усиление
 
-1. В начале `qorgau_sensor.ino` впишите число, которое посоветовал сайт (если записей несколько — возьмите медиану, её же печатает `npm run check-wav -- recordings`):
+1. В начале `qorgau_sensor_lora.ino` впишите число, которое посоветовал сайт (если записей несколько — возьмите медиану, её же печатает `npm run check-wav -- recordings`):
    ```
    #define MIC_GAIN_DB  24.0f
    ```
