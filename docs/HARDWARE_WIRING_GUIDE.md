@@ -3,13 +3,14 @@
 
 Настоящее руководство содержит исчерпывающую информацию по сборке, подключению, согласованию уровней питания и настройке прошивки для автономного охранно-экологического узла **QORGAU** на базе микроконтроллера **ESP32-S3**.
 
-> **Текущая прошивка — 1.9.** Что во что прошивать:
-> - `firmware/qorgau_sensor` — датчик 1.9: микрофон INMP441 + GPS, **без радио**.
-> - `firmware/qorgau_sensor_lora` — тот же датчик 1.9 **+ передача LoRa** (SX1278, 433 МГц): вердикт уходит в эфир 12-байтным пакетом.
-> - `firmware/lora_gateway` — **приёмник для сайта**: втыкается в ноутбук, ловит пакеты нод и отдаёт их сайту.
-> - Тестовые скетчи `lora_test`, `lora_tx`, `lora_rx`, `lora_tx_text`, `lora_spi_test` — проверка связи и проводов, Монитор порта на **115200** (см. [docs/LORA_LINK.md](LORA_LINK.md)).
+> **Текущая прошивка — 2.0.** Что во что прошивать:
+> - `firmware/qorgau_sensor_lora` — звуколовушка: микрофон INMP441 + GPS **+ LoRa** (SX1278, 433 МГц). Тревога уходит в эфир текстовым пакетом,
+>   раз в ~30 с — маяк «я жив», а чужие пакеты ловушка пересылает дальше (ретрансляция, [docs/LORA_RELAY.md](LORA_RELAY.md)).
+>   Плата без модуля LoRa: в `lora_config.h` поставьте `LORA_ENABLED 0`.
+> - `firmware/lora_receiver` — **приёмник на базе**: втыкается в ноутбук, ловит пакеты ловушек и отдаёт их сайту.
+> - `firmware/lora_spi_test` — проверка проводов между платой и модулем LoRa, Монитор порта на **115200** (см. [docs/LORA_LINK.md](LORA_LINK.md)).
 >
-> Датчик и шлюз работают на **921600** бод. Микрофон — **GPIO 14 (BCLK), 15 (WS), 16 (SD)**, GPS — **UART1: TX модуля → GPIO 18, RX модуля → GPIO 17**,
+> Ловушка и приёмник работают на **921600** бод. Микрофон — **GPIO 14 (BCLK), 15 (WS), 16 (SD)**, GPS — **UART1: TX модуля → GPIO 18, RX модуля → GPIO 17**,
 > LoRa — **GPIO 8–13** (раздел 4.1). Модули LoRa — **Ra-01 v4.0** и **Ra-02 v4.0**, оба на SX1278; подключайте по **подписям сигналов** на модуле, а не по номерам ножек.
 > Радио: 433.0 МГц, BW 125 кГц, SF9, CR 4/7, sync 0x12, CRC, 2 дБм.
 > Описания камеры OV7670 и пинов микрофона GPIO 42/41/2 ниже оставлены как архив и к текущей прошивке не относятся.
@@ -39,7 +40,7 @@
 | Модуль | Чип / Интерфейс | Назначение в системе QORGAU |
 |---|---|---|
 | **Микроконтроллер** | **ESP32-S3-DevKitC-1** (WROOM-1 / N8R2 / N16R8) | Двухъядерный процессор Xtensa LX7 (240 МГц), DSP-векторизация, I2S DMA, LCD_CAM DMA |
-| **LoRa трансивер** | **Ra-01 v4.0** или **Ra-02 v4.0** (Semtech SX1278, SPI) | Передача вердикта и тревоги 12-байтным пакетом (LoRa P2P: 433.0 МГц, BW 125 кГц, SF9, CR 4/7, sync 0x12, 2 дБм) |
+| **LoRa трансивер** | **Ra-01 v4.0** или **Ra-02 v4.0** (Semtech SX1278, SPI) | Передача тревоги и маяка текстовым пакетом, ретрансляция соседей (LoRa P2P: 433.0 МГц, BW 125 кГц, SF9, CR 4/7, sync 0x12, 2 дБм) |
 | **GPS приемник** | **Neo-6M** (GY-NEO6MV2 / GY-GPS6MV2, UART) | Фиксация геокоординат точки (широта, долгота, высота, HDOP, спутники) |
 | **Видеокамера** | **OV7670** (OmniVision, DVP 8-бит + SCCB) | Фиксация фотоснимков нарушителей при звуковых тревогах (выстрел, бензопила, собака, мотор) |
 | **I2S микрофон** | **INMP441** или **ICS-43434** (I2S цифровой) | Акустический мониторинг 16 кГц / 24-бит с расчётом БПФ спектра и признаков |
@@ -295,11 +296,11 @@ ESP32-S3 имеет мощную матрицу GPIO, однако при одн
 | Потребитель | Ток в покое | Пиковый ток | Примечание |
 |---|:---:|:---:|---|
 | **ESP32-S3** (240 МГц) | ~60 мА | ~160 мА | Вычисление 1024-точечного БПФ каждые 64 мс |
-| **LoRa SX1278** (передача) | ~1.5 мкА (сон) | до ~120 мА (на 2 дБм меньше) | Пакет 12 байт на SF9 — ~0,17 с: тревога, повтор раз в 3 с, «я жив» раз в минуту |
+| **LoRa SX1278** (передача) | ~11 мА (приём) | до ~120 мА (на 2 дБм меньше) | Пакет 40–80 байт на SF9 — 0,3–0,6 с: тревога, повтор раз в 3 с, маяк раз в ~30 с, пересылка соседей; между передачами — приём |
 | **Камера OV7670** (активна) | ~15 мА | ~65 мА | Захват кадра при тревоге |
 | **GPS Neo-6M** (поиск/фиксация)| ~15 мА | ~50 мА | Непрерывная работа навигационного ядра |
 | **INMP441** микрофон | ~1.5 мА | ~2.5 мА | Постоянная оцифровка 16 кГц |
-| **ИТОГО** | **~90 мА** | **~370 мА** | **Требуется стабильный источник от 500 мА!** |
+| **ИТОГО** | **~100 мА** | **~370 мА** | **Требуется стабильный источник от 500 мА!** |
 
 ### Рекомендации по обвязке питания:
 1. **Электролитический конденсатор**: Установите электролитический или танталовый конденсатор емкостью **100…220 мкФ (10V–16V)** как можно ближе к выводам `3V3` и `GND` модулей LoRa и Камеры. Это сгладит импульсную просадку напряжения в момент включения передатчика SX1278.
@@ -320,7 +321,7 @@ ESP32-S3 имеет мощную матрицу GPIO, однако при одн
 4. **Шаг 4 (GPS модуль)**:
    - `VCC` → к выводу `5V` платы ESP32 (только если на плате модуля есть стабилизатор, как у GY-NEO6MV2; иначе — к `3V3`), `GND` → к `GND`.
    - `TX` модуля → **GPIO 18**, `RX` модуля → **GPIO 17**.
-5. **Шаг 5 (LoRa SX1278: Ra-01 v4.0 или Ra-02 v4.0)** — только для `qorgau_sensor_lora` и `lora_gateway`:
+5. **Шаг 5 (LoRa SX1278: Ra-01 v4.0 или Ra-02 v4.0)** — для `qorgau_sensor_lora` и `lora_receiver`:
    - Прикрутите или припаяйте антенну 433 МГц!
    - `VCC`/`3V3` → строго к шине **`3V3`**, `GND` → к `GND`, конденсатор 100 мкФ между ними у модуля.
    - `SCK` → **GPIO 12**, `MISO` → **GPIO 13**, `MOSI` → **GPIO 11**, `NSS` → **GPIO 10**, `RST` → **GPIO 9**, `DIO0`/`IO0` → **GPIO 8**.
@@ -338,28 +339,30 @@ ESP32-S3 имеет мощную матрицу GPIO, однако при одн
 1. Выберите плату: **Инструменты → Плата → ESP32 Arduino → «ESP32S3 Dev Module»**.
 2. **USB CDC On Boot**: выберите **«Enabled»** (обязательно для нативного USB порта).
 3. **PSRAM**: выберите **«OPI PSRAM»** (для плат N8R2 / N16R8) или **«Disabled»** (если плата без внешней памяти).
-4. Откройте скетч `firmware/qorgau_sensor/qorgau_sensor.ino` (без радио) или `firmware/qorgau_sensor_lora/qorgau_sensor_lora.ino` (с LoRa).
-   Для шлюза у ноутбука — `firmware/lora_gateway/lora_gateway.ino`. Для LoRa нужна библиотека **RadioLib** (Jan Gromeš), проверено на 7.8.1.
+4. Откройте скетч `firmware/qorgau_sensor_lora/qorgau_sensor_lora.ino` (без модуля LoRa — `LORA_ENABLED 0` в `lora_config.h`).
+   Для приёмника у ноутбука — `firmware/lora_receiver/lora_receiver.ino`. Нужна библиотека **RadioLib** (Jan Gromeš), проверено на 7.8.1.
 
 ### Проверка в Мониторе порта (921600 бод):
 > Скорость USB-порта платы — **921600** бод (так же настроен сайт). Старые прошивки работали на 115200:
 > после обновления сайта **плату нужно перепрошить**, иначе сайт её не услышит.
 
-В прошивке 1.9 плата при старте представляется строкой `{"hello":"qorgau","fw":"1.9","id":"QRG-001","mic":"ok",...}`,
+В прошивке 2.0 плата при старте представляется строкой `{"hello":"qorgau","fw":"2.0","id":"QRG-001","mic":"ok",...}`,
 а раз в 2 секунды пишет строку `{"gps":{...}}` (см. раздел 4.2 и «Проверка GPS»).
 
-Прошивка `qorgau_sensor_lora` добавляет в hello поле `"lora"` и печатает эхо каждого своего пакета:
+Поле `"lora"` в hello — нашёлся ли модуль. Эхо каждого своего пакета и каждой пересылки:
 ```json
-{"hello":"qorgau","fw":"1.9","id":"QRG-001","mic":"ok","gain":0.0,"lora":"ok"}
-{"lora":{"hex":"00000001015E58030000002A","tx":true}}
+{"hello":"qorgau","fw":"2.0","id":"QRG-001","mic":"ok","gain":0.0,"lora":"ok"}
+{"lora":{"text":"B,1,0,0.000000,0.000000,-1,2,","tx":true}}
+{"lora":{"text":"Q,1,1,gunshot,91,0.000000,0.000000,2,","tx":true}}
+{"lora":{"relay":"Q,3,17,chainsaw,84,0.000000,0.000000,1,1:-97","rssi":-97}}
 ```
-Пакет уходит в эфир, когда начинается тревога, повторяется раз в 3 с, пока она горит, и раз в минуту как «я жив».
-Шлюз `lora_gateway` печатает то же самое, но принятое из эфира, с уровнем сигнала:
+Тревога уходит в эфир, когда начинается, и повторяется раз в 3 с, пока звук длится; маяк `B` — раз в ~30 с.
+Приёмник `lora_receiver` печатает принятое из эфира с уровнем сигнала последнего шага:
 ```json
-{"hello":"qorgau","fw":"gw-1","id":"GW-001","mic":"none","lora":"ok"}
-{"lora":{"hex":"00000001015E58030000002A","rssi":-71,"snr":9.5}}
+{"hello":"qorgau-rx","fw":"2.0","lora":"ok","farNode":0}
+{"raw":"Q,1,1,gunshot,91,0.000000,0.000000,2,","rssi":-71,"snr":9.5}
 ```
-Формат 12 байт и коды событий — в [docs/LORA_LINK.md](LORA_LINK.md#сквозная-цепочка-нода--шлюз--сайт).
+Формат пакетов и ретрансляция — в [docs/LORA_RELAY.md](LORA_RELAY.md).
 
 *Архив (версия с камерой)* — строка снимка OV7670:
 ```json
@@ -391,13 +394,14 @@ ESP32-S3 имеет мощную матрицу GPIO, однако при одн
 
 This section provides complete English engineering documentation for assembling, wiring, level-shifting, and configuring the **QORGAU** autonomous wildlife and acoustic IoT sensor station based on **ESP32-S3**.
 
-> **Current firmware is 1.9.** What to flash:
-> - `firmware/qorgau_sensor` — sensor 1.9: INMP441 microphone + GPS, **no radio**.
-> - `firmware/qorgau_sensor_lora` — the same sensor 1.9 **+ LoRa transmit** (SX1278, 433 MHz): the verdict goes on air as a 12-byte packet.
-> - `firmware/lora_gateway` — **receiver for the website**: plugged into the laptop, it receives node packets and hands them to the site.
-> - Test sketches `lora_test`, `lora_tx`, `lora_rx`, `lora_tx_text`, `lora_spi_test` — link and wiring checks, Serial Monitor at **115200** (see [docs/LORA_LINK.md](LORA_LINK.md)).
+> **Current firmware is 2.0.** What to flash:
+> - `firmware/qorgau_sensor_lora` — the sound trap: INMP441 microphone + GPS **+ LoRa** (SX1278, 433 MHz). Alarms go on air as a text packet,
+>   a "still alive" beacon every ~30 s, and the trap forwards other traps' packets (relay, [docs/LORA_RELAY.md](LORA_RELAY.md), in Russian).
+>   For a board without a LoRa module set `LORA_ENABLED 0` in `lora_config.h`.
+> - `firmware/lora_receiver` — **base receiver**: plugged into the laptop, it receives trap packets and hands them to the site.
+> - `firmware/lora_spi_test` — wiring check between the board and the LoRa module, Serial Monitor at **115200** (see [docs/LORA_LINK.md](LORA_LINK.md)).
 >
-> Sensor and gateway run at **921600** baud. Microphone: **GPIO 14 (BCLK), 15 (WS), 16 (SD)**. GPS on **UART1: module TX → GPIO 18, module RX → GPIO 17**, 9600 baud.
+> Trap and receiver run at **921600** baud. Microphone: **GPIO 14 (BCLK), 15 (WS), 16 (SD)**. GPS on **UART1: module TX → GPIO 18, module RX → GPIO 17**, 9600 baud.
 > LoRa: **GPIO 8–13** (section 4.1). LoRa modules are **Ra-01 v4.0** and **Ra-02 v4.0**, both SX1278; wire them by the **signal labels** printed on the module, not by pin numbers.
 > Radio: 433.0 MHz, BW 125 kHz, SF9, CR 4/7, sync 0x12, CRC, 2 dBm.
 > The OV7670 camera sections and the old microphone pins GPIO 42/41/2 below are kept as an archive and do not apply to the current firmware.
@@ -425,7 +429,7 @@ This section provides complete English engineering documentation for assembling,
 | Module | Chipset / Bus | Role in QORGAU Station |
 |---|---|---|
 | **MCU Board** | **ESP32-S3-DevKitC-1** (WROOM-1 / N8R2 / N16R8) | Dual-core Xtensa LX7 (240 MHz), vector DSP instructions, I2S DMA, LCD_CAM DMA |
-| **LoRa Transceiver** | **Ra-01 v4.0** or **Ra-02 v4.0** (Semtech SX1278, SPI) | Verdict and alarm as a 12-byte packet (LoRa P2P: 433.0 MHz, BW 125 kHz, SF9, CR 4/7, sync 0x12, 2 dBm) |
+| **LoRa Transceiver** | **Ra-01 v4.0** or **Ra-02 v4.0** (Semtech SX1278, SPI) | Alarm and beacon as a text packet, relaying neighbours (LoRa P2P: 433.0 MHz, BW 125 kHz, SF9, CR 4/7, sync 0x12, 2 dBm) |
 | **GPS Receiver** | **Neo-6M** (GY-NEO6MV2 / GY-GPS6MV2, UART) | Geolocation telemetry (latitude, longitude, altitude, HDOP, satellites) with NVS cache fallback |
 | **Camera Sensor** | **OV7670** (OmniVision, DVP 8-bit + SCCB) | Visual snapshots upon acoustic threat triggers (gunshot, chainsaw, dog bark, motor) |
 | **I2S Microphone** | **INMP441** or **ICS-43434** (I2S digital) | 16 kHz / 24-bit acoustic stream acquisition with real-time FFT feature extraction |
@@ -654,7 +658,7 @@ Header mapping for standard **ESP32-S3-DevKitC-1 (2x22 pins)**:
 4. **Step 4 (GPS)**:
    - `VCC` → `5V` only if the module board has its own regulator (GY-NEO6MV2 does); otherwise → `3V3`. `GND` → `GND`.
    - Module `TX` → **GPIO 18**, module `RX` → **GPIO 17**.
-5. **Step 5 (LoRa SX1278: Ra-01 v4.0 or Ra-02 v4.0)** — only for `qorgau_sensor_lora` and `lora_gateway`:
+5. **Step 5 (LoRa SX1278: Ra-01 v4.0 or Ra-02 v4.0)** — for `qorgau_sensor_lora` and `lora_receiver`:
    - Attach 433 MHz antenna!
    - `VCC`/`3V3` → **`3V3`** (**NEVER 5V!**), `GND` → `GND`, 100 µF capacitor across them at the module.
    - `SCK` → **GPIO 12**, `MISO` → **GPIO 13**, `MOSI` → **GPIO 11**, `NSS` → **GPIO 10**, `RST` → **GPIO 9**, `DIO0`/`IO0` → **GPIO 8**.
@@ -668,19 +672,20 @@ Header mapping for standard **ESP32-S3-DevKitC-1 (2x22 pins)**:
 
 ### 8. Firmware Setup & Verification (EN)
 
-1. Open `firmware/qorgau_sensor/qorgau_sensor.ino` (no radio) or `firmware/qorgau_sensor_lora/qorgau_sensor_lora.ino` (with LoRa) in Arduino IDE; the laptop-side receiver is `firmware/lora_gateway/lora_gateway.ino`. LoRa sketches need the **RadioLib** library (Jan Gromeš), tested on 7.8.1.
+1. Open `firmware/qorgau_sensor_lora/qorgau_sensor_lora.ino` in Arduino IDE (no LoRa module: `LORA_ENABLED 0` in `lora_config.h`); the laptop-side receiver is `firmware/lora_receiver/lora_receiver.ino`. Both need the **RadioLib** library (Jan Gromeš), tested on 7.8.1.
 2. Select Board: **ESP32-S3 Dev Module**.
 3. Enable **USB CDC On Boot: Enabled**.
 4. Set **PSRAM: OPI PSRAM** (for N8R2 / N16R8) or **Disabled** (if no external RAM).
 5. Upload and open Serial Monitor at **921600 baud** (the website uses the same speed; boards still running an old 115200 firmware must be reflashed).
-6. Verify the boot banner. Firmware 1.9 greets with `{"hello":"qorgau","fw":"1.9","id":"QRG-001","mic":"ok",...}`
+6. Verify the boot banner. Firmware 2.0 greets with `{"hello":"qorgau","fw":"2.0","id":"QRG-001","mic":"ok",...}`
    and then prints a `{"gps":{...}}` line every 2 seconds.
-   `qorgau_sensor_lora` adds a `"lora"` field to hello and echoes every packet it transmits; the gateway prints received packets with signal level:
+   The `"lora"` field in hello tells whether the module was found. The trap echoes every packet it sends or relays; the receiver prints received packets with the last hop's signal level:
    ```json
-   {"hello":"qorgau","fw":"1.9","id":"QRG-001","mic":"ok","gain":0.0,"lora":"ok"}
-   {"lora":{"hex":"00000001015E58030000002A","tx":true}}
-   {"hello":"qorgau","fw":"gw-1","id":"GW-001","mic":"none","lora":"ok"}
-   {"lora":{"hex":"00000001015E58030000002A","rssi":-71,"snr":9.5}}
+   {"hello":"qorgau","fw":"2.0","id":"QRG-001","mic":"ok","gain":0.0,"lora":"ok"}
+   {"lora":{"text":"Q,1,1,gunshot,91,0.000000,0.000000,2,","tx":true}}
+   {"lora":{"relay":"Q,3,17,chainsaw,84,0.000000,0.000000,1,1:-97","rssi":-97}}
+   {"hello":"qorgau-rx","fw":"2.0","lora":"ok","farNode":0}
+   {"raw":"Q,1,1,gunshot,91,0.000000,0.000000,2,","rssi":-71,"snr":9.5}
    ```
 7. Close Serial Monitor and open [https://qorgau-neon.vercel.app](https://qorgau-neon.vercel.app) in Chrome/Edge, then click **«Подключить плату ESP32»**. The station will register with peripheral badges for Microphone, LoRa 433 (with `qorgau_sensor_lora`) and GPS (with NVS coordinate caching); the camera badge belongs to the archived camera build.
 8. To trigger a manual test snapshot from the camera, send via Serial Monitor:

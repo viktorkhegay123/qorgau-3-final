@@ -13,6 +13,8 @@ export interface AlertEvent {
   snr: number | null;
   raw: string;
   receivedAt: string;
+  /** Тревога из «Симуляции» на сайте: не настоящее событие, в хранилище не попадает. */
+  simulated?: boolean;
 }
 
 export type NewAlert = Omit<AlertEvent, "id" | "receivedAt">;

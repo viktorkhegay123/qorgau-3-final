@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import type { AlertEvent, AlertStorage } from "@/lib/alerts/store";
 import type { SerialAlert } from "@/lib/audio/serialSensor";
 import { BASE_PATH } from "@/lib/basePath";
+import { dedupeAlerts, type LoraAlert } from "@/lib/lora/network";
 
 /**
  * Адрес API тревог. По умолчанию — тот же сайт; на GitHub Pages API нет, и
@@ -18,7 +19,8 @@ export interface LoraAlerts {
   /** false — тревог взять неоткуда (нет API и по USB ничего не приходило): панель не показывается. */
   available: boolean;
   storage: AlertStorage | null;
-  alerts: AlertEvent[];
+  /** Без дублей: копия той же тревоги через ретранслятор — лишний маршрут первой. */
+  alerts: LoraAlert[];
   /** Тревога, пришедшая по USB от приёмника: живёт только в этой вкладке. */
   addLocal: (alert: SerialAlert) => void;
 }
@@ -77,6 +79,7 @@ export function useLoraAlerts(): LoraAlerts {
       snr: alert.snr,
       raw: alert.raw,
       receivedAt: new Date().toISOString(),
+      ...(alert.simulated ? { simulated: true } : {}),
     };
     setLocal((current) => [event, ...current].slice(0, LOCAL_LIMIT));
   }, []);
@@ -85,7 +88,7 @@ export function useLoraAlerts(): LoraAlerts {
     () => ({
       available: remote.available || local.length > 0,
       storage: remote.storage,
-      alerts: [...local, ...remote.alerts].sort((a, b) => b.receivedAt.localeCompare(a.receivedAt)),
+      alerts: dedupeAlerts([...local, ...remote.alerts]),
       addLocal,
     }),
     [remote, local, addLocal],

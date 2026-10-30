@@ -9,6 +9,8 @@ import { DeviceList } from "@/components/DeviceList";
 import { DeviceMap, type LatLng } from "@/components/DeviceMap";
 import { DevicePanel } from "@/components/DevicePanel";
 import { LoraAlertsPanel } from "@/components/LoraAlertsPanel";
+import { LoraNetworkPanel } from "@/components/LoraNetworkPanel";
+import { LoraNetworkLayer } from "@/components/lora/LoraNetworkLayer";
 import { Header, type ConnectionState } from "@/components/Header";
 import { SegmentedControl } from "@/components/SegmentedControl";
 import { SensorPanel } from "@/components/SensorPanel";
@@ -19,6 +21,7 @@ import { useBoards, type Board, type BoardsResult } from "@/hooks/useBoards";
 import { useDeviceStore } from "@/hooks/useDeviceStore";
 import { useDevices } from "@/hooks/useDevices";
 import { useLoraAlerts } from "@/hooks/useLoraAlerts";
+import { useLoraNetwork } from "@/hooks/useLoraNetwork";
 import { useNow } from "@/hooks/useNow";
 import { useReadings } from "@/hooks/useReadings";
 import { useWildlifeLayers } from "@/hooks/useWildlifeLayers";
@@ -37,6 +40,7 @@ import {
 import { devicesToPlaceHere, distanceMeters } from "@/lib/geo";
 import { manualGpsPosition, mayAutoPlaceFromCached, type GpsPlacementSource } from "@/lib/gps";
 import { tr } from "@/lib/i18n";
+import { DEMO_NETWORK, demoPosition, type LoraAlert, type NodeView } from "@/lib/lora/network";
 import { plural } from "@/lib/time";
 import type { Device, DeviceFilter } from "@/lib/types";
 
@@ -81,8 +85,12 @@ export function MonitorView() {
   const devices = useDevices(store.records, readings, summaries);
   const now = useNow();
   const lora = useLoraAlerts();
+  // Сеть LoRa получает строки приёмника первой и передаёт тревоги в список.
+  const network = useLoraNetwork({ onAlert: lora.addLocal });
   const mapRef = useRef<MapRef | null>(null);
-  const wildlife = useWildlifeLayers(lora.alerts, mapRef);
+  // Тревоги «Симуляции» видны только в списке: на карте событий и в тепловой карте их нет.
+  const realLoraAlerts = useMemo(() => lora.alerts.filter((alert) => !alert.simulated), [lora.alerts]);
+  const wildlife = useWildlifeLayers(realLoraAlerts, mapRef);
   const wildlifeLayerIds = useMemo(
     () => [OVERLAP_FILL_ID, ...(wildlife.catalog?.species ?? []).map((species) => habitatFillId(species.id))],
     [wildlife.catalog],
@@ -419,9 +427,74 @@ export function MonitorView() {
     hasDevice,
     fallbackDeviceId: sensorDeviceId || null,
     onFix,
-    onAlert: lora.addLocal,
+    ...network.handlers,
   });
   boardsRef.current = boards;
+
+  // ── Сеть LoRa ───────────────────────────────────────────────────────
+
+  const receiverConnected = boards.boards.some((board) => board.receiver && board.state === "listening");
+
+  // Вся сеть в кадре; слева колонка панелей, поэтому отступ слева больше.
+  const fitNetwork = useCallback((points: LatLng[]) => {
+    const map = mapRef.current;
+    if (!map || points.length === 0) return;
+    const lngs = points.map((point) => point.lng);
+    const lats = points.map((point) => point.lat);
+    const wide = window.matchMedia("(min-width: 768px)").matches;
+    map.fitBounds(
+      [
+        [Math.min(...lngs), Math.min(...lats)],
+        [Math.max(...lngs), Math.max(...lats)],
+      ],
+      { padding: wide ? { top: 90, bottom: 90, left: 440, right: 90 } : 50, duration: 1400, maxZoom: 13 },
+    );
+  }, []);
+
+  const simulateNetwork = useCallback(() => {
+    network.simulate();
+    fitNetwork([DEMO_NETWORK.base, ...Object.keys(DEMO_NETWORK.nodes).map((id) => demoPosition(Number(id)))]);
+  }, [network, fitNetwork]);
+
+  // Первые пакеты от настоящего приёмника — один раз показываем сеть целиком.
+  const networkFitted = useRef(false);
+  const { hasData: networkHasData } = network.view;
+  useEffect(() => {
+    if (!networkHasData || networkFitted.current) return;
+    networkFitted.current = true;
+    if (network.simulating) return;
+    fitNetwork([network.view.base.position, ...network.view.nodes.map((node) => node.position)]);
+  }, [networkHasData, network.simulating, network.view, fitNetwork]);
+
+  const setFarNode = useCallback(
+    (on: boolean) => {
+      const farNode = on ? DEMO_NETWORK.farNode : 0;
+      void boards
+        .setFarNode(farNode)
+        .then((sent) => {
+          if (sent) network.noteFarNode(farNode);
+        })
+        .catch((error: unknown) => {
+          setNotice({
+            title: tr("Приёмник не ответил"),
+            text: error instanceof Error ? error.message : String(error),
+          });
+        });
+    },
+    [boards, network],
+  );
+
+  const selectNode = useCallback(
+    (node: NodeView) => flyTo(node.position, Math.max(12.5, mapRef.current?.getZoom() ?? 12.5)),
+    [flyTo],
+  );
+
+  // Тревога ведёт к ловушке: туда, где её рисует сеть, иначе — по GPS пакета.
+  const alertPosition = useCallback(
+    (alert: LoraAlert): LatLng | null =>
+      network.positionOf(alert.nodeId) ?? (alert.lat !== null && alert.lng !== null ? { lat: alert.lat, lng: alert.lng } : null),
+    [network],
+  );
 
   const counts = useMemo(
     () => ({
@@ -611,19 +684,6 @@ export function MonitorView() {
               now={now}
               loading={!store.hydrated}
             />
-            {lora.available && (
-              <LoraAlertsPanel
-                alerts={lora.alerts}
-                storage={lora.storage}
-                now={now}
-                onSelect={(alert) => {
-                  if (alert.lat !== null && alert.lng !== null) {
-                    flyTo({ lat: alert.lat, lng: alert.lng }, Math.max(14, mapRef.current?.getZoom() ?? 14));
-                    setListOpen(false);
-                  }
-                }}
-              />
-            )}
           </div>
           {!debug && (
             <div className="flex justify-end px-5 pb-4">
@@ -653,11 +713,12 @@ export function MonitorView() {
             onSelect={select}
             mapRef={mapRef}
             pick={pick}
-            loraAlerts={lora.alerts}
+            loraAlerts={realLoraAlerts}
             interactiveLayerIds={wildlifeLayerIds}
             onFeatureClick={onWildlifeClick}
           >
             <WildlifeMapLayers layers={wildlife} />
+            <LoraNetworkLayer view={network.view} flights={network.state.flights} />
           </DeviceMap>
 
           {!picking && (
@@ -713,6 +774,28 @@ export function MonitorView() {
               onCameraChange={setCameraOn}
               describeDevice={describeDevice}
             />
+            <LoraNetworkPanel
+              view={network.view}
+              state={network.state}
+              now={network.now}
+              receiverConnected={receiverConnected}
+              onFarNodeChange={setFarNode}
+              simulating={network.simulating}
+              onSimulate={simulateNetwork}
+              onSelectNode={selectNode}
+            />
+            {lora.available && (
+              <LoraAlertsPanel
+                alerts={lora.alerts}
+                storage={lora.storage}
+                now={now}
+                canLocate={(alert) => alertPosition(alert) !== null}
+                onSelect={(alert) => {
+                  const at = alertPosition(alert);
+                  if (at) flyTo(at, Math.max(13, mapRef.current?.getZoom() ?? 13));
+                }}
+              />
+            )}
             </div>
           </div>
 

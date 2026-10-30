@@ -187,7 +187,7 @@ console.log("\nTest 4c: Gateway-received packets are remote and carry the node i
 
 const remoteFrames = [];
 const remoteLines = [
-  // firmware/lora_gateway: нода QRG-007, chainsaw, 81 %, заряд 64 %, флаги 0x03, seq 9
+  // Старый шлюз бинарного формата (скетча больше нет): нода QRG-007, chainsaw, 81 %, заряд 64 %, флаги 0x03, seq 9
   '{"lora":{"hex":"000000070251400300000009","rssi":-71,"snr":9.5}}\n',
   "000000070251400300000009\n",
   '{"lora":"000000070251400300000009"}\n',

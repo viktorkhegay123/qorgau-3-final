@@ -50,9 +50,10 @@
 
 Плата обесточена (USB вынут), пока подключаете провода.
 
-> **Текущая прошивка — 1.9.** `firmware/qorgau_sensor` — микрофон INMP441 + GPS, без радио;
-> `firmware/qorgau_sensor_lora` — та же 1.9 + передача LoRa (SX1278, 433 МГц, модули Ra-01 v4.0 / Ra-02 v4.0);
-> `firmware/lora_gateway` — приёмник LoRa, который подключается к ноутбуку с сайтом. Микрофон — **GPIO 14, 15, 16**,
+> **Текущая прошивка — 2.0.** `firmware/qorgau_sensor_lora` — звуколовушка: микрофон INMP441 + GPS + LoRa
+> (SX1278, 433 МГц, модули Ra-01 v4.0 / Ra-02 v4.0), каждая ловушка ещё и ретранслятор ([docs/LORA_RELAY.md](docs/LORA_RELAY.md));
+> плата без модуля LoRa — та же прошивка с `LORA_ENABLED 0` в `lora_config.h`.
+> `firmware/lora_receiver` — приёмник LoRa, который подключается к ноутбуку с сайтом. Микрофон — **GPIO 14, 15, 16**,
 > LoRa — **GPIO 8–13** (подключать по подписям на модуле, см. [docs/LORA_LINK.md](docs/LORA_LINK.md)).
 > Описания камеры OV7670 ниже оставлены как архив и к текущей прошивке не относятся.
 
@@ -64,7 +65,7 @@
 | | `SCK` (BCLK) | **`GPIO 14`** | I2S Clock |
 | | `WS` (LRCL) | **`GPIO 15`** | I2S Word Select |
 | | `SD` (DOUT) | **`GPIO 16`** | I2S Data In |
-| **LoRa SX1278** (Ra-01 v4.0 / Ra-02 v4.0) | `VCC` / `3V3` (**строго 3.3V!**) | **`3V3`** | **НЕ подключать к 5V!** Только для `qorgau_sensor_lora` и `lora_gateway` |
+| **LoRa SX1278** (Ra-01 v4.0 / Ra-02 v4.0) | `VCC` / `3V3` (**строго 3.3V!**) | **`3V3`** | **НЕ подключать к 5V!** Только для `qorgau_sensor_lora` и `lora_receiver` |
 | (433 МГц) | `GND` | `GND` | Общий провод |
 | | `SCK`, `MISO`, `MOSI` | **`GPIO 12`, `13`, `11`** | Аппаратная шина SPI |
 | | `NSS`, `RST`, `DIO0`/`IO0` | **`GPIO 10`, `9`, `8`** | Выбор чипа, сброс, IRQ |
@@ -111,9 +112,9 @@
 ## 4. Прошить плату
 
 1. Подключить плату в разъём **USB** (не UART) кабелем с данными.
-2. Открыть `firmware/qorgau_sensor/qorgau_sensor.ino` в Arduino IDE (с модулем LoRa —
-   `firmware/qorgau_sensor_lora/qorgau_sensor_lora.ino`, нужна библиотека **RadioLib**; шлюз у ноутбука —
-   `firmware/lora_gateway/lora_gateway.ino`).
+2. Открыть `firmware/qorgau_sensor_lora/qorgau_sensor_lora.ino` в Arduino IDE (нужна библиотека **RadioLib**;
+   без модуля LoRa — `LORA_ENABLED 0` в `lora_config.h`; приёмник у ноутбука —
+   `firmware/lora_receiver/lora_receiver.ino`).
 3. **Инструменты** — выставить:
 
    | Пункт | Значение |

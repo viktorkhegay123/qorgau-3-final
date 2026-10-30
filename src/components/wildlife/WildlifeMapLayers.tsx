@@ -68,8 +68,8 @@ export function WildlifeMapLayers({ layers }: WildlifeMapLayersProps) {
             "heatmap-weight": ["interpolate", ["linear"], ["get", "w"], 0, 0, 1, 1],
             "heatmap-intensity": ["interpolate", ["linear"], ["zoom"], 4, 1.2, 7, 1.6, 9, 2, 11, 2.6],
             "heatmap-color": HEAT_COLOR,
-            // Крупное размытие: пятно шире ячейки, точку по нему не найти.
-            "heatmap-radius": ["interpolate", ["exponential", 1.6], ["zoom"], 4, 16, 6, 24, 8, 38, 10, 58, 11, 70],
+            // Радиус размытия: отчетливые коридоры как на масштабе страны, так и в ущельях
+            "heatmap-radius": ["interpolate", ["exponential", 1.5], ["zoom"], 4, 14, 6, 20, 8, 30, 10, 46, 11, 60],
             "heatmap-opacity": ["interpolate", ["linear"], ["zoom"], 9, 0.85, HEAT_FADE_ZOOM, 0.5, HEAT_FADE_ZOOM + 1, 0],
           }}
         />

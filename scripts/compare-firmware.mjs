@@ -38,7 +38,7 @@ import { fileURLToPath } from "node:url";
 register("./lib/ts-hooks.mjs", import.meta.url);
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
-const FIRMWARE = path.join(ROOT, "firmware", "qorgau_sensor", "qorgau_sensor.ino");
+const FIRMWARE = path.join(ROOT, "firmware", "qorgau_sensor_lora", "qorgau_sensor_lora.ino");
 
 const { summarise } = await import("@/lib/audio/window");
 const { classify } = await import("@/lib/audio/classify");
@@ -215,7 +215,7 @@ for (const [i, frame] of frames.entries()) {
 if (mismatched > 0) {
   console.log(`\n✗ Разошлись на ${mismatched} случаях из ${CASES}.`);
   console.log("  Классификатор на плате и на сайте должен быть одним и тем же:");
-  console.log("  правьте src/lib/audio/{window,classify}.ts и firmware/qorgau_sensor вместе.");
+  console.log("  правьте src/lib/audio/{window,classify}.ts и firmware/qorgau_sensor_lora вместе.");
   process.exit(1);
 }
 

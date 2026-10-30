@@ -1,7 +1,7 @@
 import { parseFeatures, type Features } from "./features";
 import { decodeBase64Pcm } from "./recording";
 import { parseLoraPacket, loraPacketToBoardFrame } from "@/lib/lora/packet";
-import { parseTextPacket, type TextPacket } from "@/lib/lora/textPacket";
+import { parseLoraText, type BeaconPacket, type LoraTextPacket, type TextPacket } from "@/lib/lora/textPacket";
 import { tr } from "@/lib/i18n";
 import { isValidCoord } from "@/lib/gps";
 import { SOUND_CLASSES, type SoundClass } from "@/lib/types";
@@ -171,19 +171,59 @@ export interface SerialHandle {
   send(command: Record<string, unknown>): Promise<void>;
 }
 
-/** A text alert a LoRa receiver printed: {"raw":"Q,1,42,gunshot,91,43.2382,76.9456","rssi":-71,"snr":9.5}. */
+/** A text alert a LoRa receiver printed: {"raw":"Q,1,42,gunshot,91,43.2382,76.9456,2,","rssi":-71,"snr":9.5}. */
 export interface SerialAlert {
   packet: TextPacket;
+  raw: string;
+  /** Последний переход: с каким уровнем приёмник услышал пакет. */
+  rssi: number | null;
+  snr: number | null;
+  /** Строку сыграла «Симуляция», а не настоящий приёмник. */
+  simulated?: boolean;
+}
+
+/** Маяк ловушки, принятый приёмником: {"raw":"B,2,17,0.000000,0.000000,86,2,","rssi":-78}. */
+export interface SerialBeacon {
+  packet: BeaconPacket;
   raw: string;
   rssi: number | null;
   snr: number | null;
 }
 
+/**
+ * Пакет, который демо-фильтр приёмника отбросил ({"rx":"blocked",…}): ловушка
+ * farNode «в 10 км», и её прямой сигнал до базы не доходит.
+ */
+export interface SerialBlocked {
+  packet: LoraTextPacket;
+  raw: string;
+  rssi: number | null;
+  snr: number | null;
+}
+
+/** Приёмник LoRa (firmware/lora_receiver): hello при старте и «жив» раз в 5 с. */
+export interface ReceiverStatus {
+  /** true — строка hello, false — периодическое {"rx":"alive"}. */
+  hello: boolean;
+  firmware: string | null;
+  lora: string | null;
+  /** Номер ловушки, которую демо-фильтр «уносит» за 10 км; 0 — выключен; null — прошивка не сообщает. */
+  farNode: number | null;
+  /** Принято пакетов с включения; только в alive. */
+  packets: number | null;
+}
+
 export interface SerialOptions {
   baudRate?: number;
   onFrame: (frame: BoardFrame) => void;
-  /** Тревога из текстового LoRa-пакета (firmware/lora_receiver, firmware/usb_fake_alert). */
+  /** Тревога из текстового LoRa-пакета (firmware/lora_receiver). */
   onAlert?: (alert: SerialAlert) => void;
+  /** Маяк ловушки «B,…» через приёмник. */
+  onBeacon?: (beacon: SerialBeacon) => void;
+  /** Пакет, отброшенный демо-фильтром приёмника. */
+  onBlocked?: (blocked: SerialBlocked) => void;
+  /** hello и alive приёмника LoRa. */
+  onReceiver?: (status: ReceiverStatus) => void;
   onHello?: (hello: BoardHello) => void;
   onGps?: (gps: BoardGps) => void;
   onCam?: (cam: BoardCam) => void;
@@ -270,7 +310,7 @@ export async function openPort(port: SerialPortLike, options: SerialOptions): Pr
           const line = buffer.slice(0, newline).trim();
           buffer = buffer.slice(newline + 1);
           newline = buffer.indexOf("\n");
-          if (line.length > 0) handleLine(line, options);
+          if (line.length > 0) handleSerialLine(line, options);
         }
 
         // A board stuck mid-line must not grow the buffer without bound.
@@ -318,7 +358,21 @@ function idOf(packet: Record<string, unknown>): string | null {
   return null;
 }
 
-function handleLine(line: string, options: SerialOptions): void {
+function signal(value: unknown, round: boolean): number | null {
+  if (typeof value !== "number" || !Number.isFinite(value)) return null;
+  return round ? Math.round(value) : value;
+}
+
+/** Номер ловушки для демо-фильтра: 0..999, иначе «не знаем». */
+function farNodeOf(value: unknown): number | null {
+  return typeof value === "number" && Number.isInteger(value) && value >= 0 && value <= 999 ? value : null;
+}
+
+/**
+ * Разбирает одну строку от платы. Экспортирована ради симуляции: сценарий без
+ * железа идёт ровно через этот же разбор и те же обработчики.
+ */
+export function handleSerialLine(line: string, options: SerialOptions): void {
   // Check for non-JSON LoRa line (only with explicit prefix or 24-char hex string)
   if (!line.startsWith("{")) {
     const trimmed = line.trim();
@@ -355,16 +409,31 @@ function handleLine(line: string, options: SerialOptions): void {
   }
 
   // Текстовый LoRa-пакет, принятый приёмником: целиком в "raw", с уровнем сигнала.
+  // {"rx":"blocked","raw":…} — тот же пакет, но демо-фильтр его не пропустил.
   if (typeof packet.raw === "string") {
-    const parsed = parseTextPacket(packet.raw);
+    const parsed = parseLoraText(packet.raw);
     if (parsed) {
-      options.onAlert?.({
-        packet: parsed,
+      const received = {
         raw: packet.raw.trim(),
-        rssi: typeof packet.rssi === "number" && Number.isFinite(packet.rssi) ? Math.round(packet.rssi) : null,
-        snr: typeof packet.snr === "number" && Number.isFinite(packet.snr) ? packet.snr : null,
-      });
+        rssi: signal(packet.rssi, true),
+        snr: signal(packet.snr, false),
+      };
+      if (packet.rx === "blocked") options.onBlocked?.({ ...received, packet: parsed });
+      else if (parsed.kind === "Q") options.onAlert?.({ ...received, packet: parsed });
+      else options.onBeacon?.({ ...received, packet: parsed });
     }
+    return;
+  }
+
+  if (packet.rx === "alive" || packet.hello === "qorgau-rx") {
+    const hello = packet.hello === "qorgau-rx";
+    options.onReceiver?.({
+      hello,
+      firmware: typeof packet.fw === "string" ? packet.fw : null,
+      lora: typeof packet.lora === "string" ? packet.lora : null,
+      farNode: farNodeOf(packet.farNode),
+      packets: typeof packet.packets === "number" && Number.isFinite(packet.packets) ? packet.packets : null,
+    });
     return;
   }
 
