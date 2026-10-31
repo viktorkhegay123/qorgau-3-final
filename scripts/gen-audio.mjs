@@ -1,9 +1,10 @@
 /**
  * Synthesises the demo sound files into public/audio/.
  *
- * These are a safety net, not the goal: drop real recordings into the same
- * folder and they appear on the site too. Existing files are never
- * overwritten, so your own gunshot.wav always wins over the generated one.
+ * These are a safety net, not the goal: the committed files are real
+ * recordings picked from ESC-50 and UrbanSound8K by scripts/pick-real-demos.mjs,
+ * and the synths below only fill in a file that is missing. Existing files are
+ * never overwritten, so your own gunshot.wav always wins over the generated one.
  *
  *   node scripts/gen-audio.mjs
  *
@@ -98,7 +99,7 @@ const SOUNDS = [
   },
   {
     file: "bird-demo.wav",
-    title: "Птица",
+    title: "Птицы",
     seconds: 3,
     synth: (t) => {
       // A whistle with vibrato, in phrases with short breaths between them.
@@ -109,7 +110,7 @@ const SOUNDS = [
   },
   {
     file: "nature-leaves.wav",
-    title: "Листва на ветру",
+    title: "Ветер",
     seconds: 3,
     synth: (t) => {
       // Wind in leaves: hiss that swells and fades over a second or two.
@@ -119,7 +120,7 @@ const SOUNDS = [
   },
   {
     file: "nature-waterfall.wav",
-    title: "Водопад",
+    title: "Дождь, вода",
     seconds: 3,
     synth: () => floor() + noise() * 0.5, // loud, broadband, and perfectly steady
   },
@@ -189,6 +190,8 @@ const AUDIO_EXTENSIONS = [".wav", ".mp3", ".ogg", ".m4a", ".flac", ".aac", ".web
 
 const samples = readdirSync(OUT_DIR)
   .filter((file) => AUDIO_EXTENSIONS.includes(path.extname(file).toLowerCase()))
+  // The siren the site plays on an alert (src/lib/alarmSound.ts), not a sample.
+  .filter((file) => file !== "alarm.mp3")
   .sort((a, b) => a.localeCompare(b, "ru"))
   .map((file) => {
     const hit = HINTS.find(([pattern]) => pattern.test(file));

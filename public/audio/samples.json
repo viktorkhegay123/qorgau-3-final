@@ -2,7 +2,7 @@
   {
     "file": "bird-demo.wav",
     "name": "bird-demo",
-    "title": "Птица",
+    "title": "Птицы",
     "expected": "animal",
     "expectedLabel": "Птицы, звери"
   },
@@ -30,14 +30,14 @@
   {
     "file": "nature-leaves.wav",
     "name": "nature-leaves",
-    "title": "Листва на ветру",
+    "title": "Ветер",
     "expected": "nature",
     "expectedLabel": "Природа"
   },
   {
     "file": "nature-waterfall.wav",
     "name": "nature-waterfall",
-    "title": "Водопад",
+    "title": "Дождь, вода",
     "expected": "nature",
     "expectedLabel": "Природа"
   },
