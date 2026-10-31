@@ -1,6 +1,7 @@
 import { clamp01 } from "./features";
 import { tr } from "@/lib/i18n";
 import { SILENCE_DB, type WindowFeatures } from "./window";
+import { learnedProbabilities } from "./learned";
 import { SOUND_CLASSES, SOUND_SAFETY, type Classification, type SoundClass } from "@/lib/types";
 
 /**
@@ -259,6 +260,17 @@ export function inspect(w: WindowFeatures): {
 
 /** Софтмакс по классам, в целых процентах, в сумме ровно 100. */
 export function classify(w: WindowFeatures): Classification {
+  // Обученная модель (learned.ts), если она записана; правила ниже — запасной путь
+  // и объяснение «почему» для интерфейса. Порог тишины у обоих один.
+  const learned = learnedProbabilities(w);
+  if (learned) {
+    const percents = {} as Record<SoundClass, number>;
+    SOUND_CLASSES.forEach((name, k) => {
+      percents[name] = w.rms < SILENCE_DB ? (name === "other" ? 100 : 0) : learned[k] * 100;
+    });
+    return roundTo100(percents);
+  }
+
   const raw = totals(score(w));
 
   // Тише порога — это фон парка, а не событие. Честнее сказать «тишина», чем

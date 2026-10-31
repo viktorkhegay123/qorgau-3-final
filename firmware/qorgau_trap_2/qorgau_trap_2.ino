@@ -1115,8 +1115,41 @@ static float classScore(const float *w, const float *v, int n, const float *gate
   return score;
 }
 
+// Обученная модель (src/lib/audio/learned.ts, веса — learned_model.h от npm run train).
+// Есть файл — вердикт даёт она, баллы правил ниже остаются только для отладки.
+#if __has_include("learned_model.h")
+#include "learned_model.h"
+#define QORGAU_LEARNED 1
+
+/** Вероятности классов, сумма 1. Порядок входов — как modelInput() в learned.ts. */
+static void learnedProbs(float *p) {
+  float x[LM_INPUTS] = {
+    win.levelSpan, win.duty, win.onsets, win.attack, win.steady, win.bandPeak,
+    win.zcr, win.harmonic, win.flatness, win.spread, win.centroid, win.tonal, win.crest,
+  };
+  for (int b = 0; b < 16; b++) x[13 + b] = win.bands[b];
+  for (int i = 0; i < LM_INPUTS; i++) x[i] = (x[i] - LM_MEAN[i]) / LM_STD[i];
+
+  float h[LM_HIDDEN];
+  for (int j = 0; j < LM_HIDDEN; j++) {
+    float s = LM_B1[j];
+    for (int i = 0; i < LM_INPUTS; i++) s += LM_W1[j * LM_INPUTS + i] * x[i];
+    h[j] = s > 0.0f ? s : 0.0f;
+  }
+  float maxZ = -1e30f, total = 0.0f;
+  for (int k = 0; k < LM_CLASSES; k++) {
+    float s = LM_B2[k];
+    for (int j = 0; j < LM_HIDDEN; j++) s += LM_W2[k * LM_HIDDEN + j] * h[j];
+    p[k] = s;
+    if (s > maxZ) maxZ = s;
+  }
+  for (int k = 0; k < LM_CLASSES; k++) { p[k] = expf(p[k] - maxZ); total += p[k]; }
+  for (int k = 0; k < LM_CLASSES; k++) p[k] /= total;
+}
+#endif
+
 static void classifyWindow() {
-  float deepLow   = bandSum(0, 3);    //   60 –  150 Гц
+  float deepLow  = bandSum(0, 3);    //   60 –  150 Гц
   float lowEngine = bandSum(0, 6);    //   60 –  380 Гц  гул двигателя
   float body      = bandSum(3, 11);   //  150 – 1700 Гц  корпус бензопилы
   float mid       = bandSum(6, 13);   //  380 – 3200 Гц  форманты лая
@@ -1283,6 +1316,16 @@ static void classifyWindow() {
 
   float e[CLS_COUNT], sum = 0.0f;
   for (int i = 0; i < CLS_COUNT; i++) { e[i] = expf((score[i] - maxScore) / CLS_TEMPERATURE); sum += e[i]; }
+
+#ifdef QORGAU_LEARNED
+  // Модель вместо правил. Порог тишины тот же: тише — фон, модель не спрашиваем.
+  if (win.rms < CLS_SILENCE_DB) {
+    for (int i = 0; i < CLS_COUNT; i++) e[i] = (i == CLS_OTHER) ? 1.0f : 0.0f;
+  } else {
+    learnedProbs(e);
+  }
+  sum = 1.0f;
+#endif
 
   int top = 0;
   for (int i = 1; i < CLS_COUNT; i++) if (e[i] > e[top]) top = i;

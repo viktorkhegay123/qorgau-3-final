@@ -17,6 +17,7 @@ corpus-dog
 corpus-bird
 corpus-cache
 corpus-ext
+corpus-train
 
 # Wi-Fi и токены для скетчей (secrets.h)
 secrets.h

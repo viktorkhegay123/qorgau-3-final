@@ -19,6 +19,7 @@ make_trap() {
   local dir="$ROOT_DIR/firmware/$name"
   mkdir -p "$dir"
   cp "$SRC_DIR/qorgau_sensor_lora.ino" "$dir/$name.ino"
+  if [ -f "$SRC_DIR/learned_model.h" ]; then cp "$SRC_DIR/learned_model.h" "$dir/learned_model.h"; fi
   sed -E \
     -e "s|^#define LORA_NODE_ID[[:space:]]+[0-9]+|#define LORA_NODE_ID          $n|" \
     -e "s|^#define TRAP_PINOUT[[:space:]]+[0-9]+|#define TRAP_PINOUT           $pinout|" \
