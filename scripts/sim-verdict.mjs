@@ -130,6 +130,7 @@ function run(samples) {
   const held = {};
   let firstRedMs = null, packets = 0, lastTx = -Infinity, prevDanger = false, frameRed = 0, frames = 0;
   const sentClasses = new Set();
+  const oldSent = new Set(); // как было: тревога по кадрам, в эфир — класс кадра
   for (let at = 0; at + FRAME <= samples.length; at += FRAME) {
     const t = (at / RATE) * 1000;
     const features = extractor.extract(samples.subarray(at, at + FRAME));
@@ -138,7 +139,7 @@ function run(samples) {
     previous = reading;
     const conf = Math.round(reading.topValue * (reading.topValue <= 1 ? 100 : 1));
     const live = reading.status === "alert";
-    if (live) frameRed++;
+    if (live) { frameRed++; oldSent.add(reading.top); }
     frames++;
     const v = verdict(reading.top, conf, window.rms ?? features.rms, live && reading.top === "gunshot" && conf >= VERDICT_CONF.gunshot, conf);
     held[v.cls] = (held[v.cls] ?? 0) + 1;
@@ -149,7 +150,54 @@ function run(samples) {
     if (started || repeat) { packets++; lastTx = t; sentClasses.add(v.cls); }
   }
   const main = Object.entries(held).sort((a, b) => b[1] - a[1])[0];
-  return { main: main[0], share: Math.round((main[1] * 100) / frames), firstRedMs, packets, sentClasses: [...sentClasses], frameRedPct: Math.round((frameRed * 100) / frames) };
+  return { main: main[0], share: Math.round((main[1] * 100) / frames), firstRedMs, packets, sentClasses: [...sentClasses], oldSent: [...oldSent], frameRedPct: Math.round((frameRed * 100) / frames) };
+}
+
+/** Правильно ли: опасное — ушло и только своим классом; безопасное — не ушло вовсе. */
+function judge(expected, sent) {
+  return danger(expected) ? sent.length > 0 && sent.every((c) => c === expected) : sent.length === 0;
+}
+
+// ── npm run sim-verdict -- --dir corpus: датасет (ESC-50 из npm run corpus), сводка по папкам ──
+const dirArg = process.argv.slice(2).flatMap((a, i, all) => (a === "--dir" ? [all[i + 1]] : []))[0];
+if (dirArg) {
+  const root = path.resolve(dirArg);
+  const VARIANTS = [["как есть", (s) => s], ["с колонки", phoneSpeaker]];
+  console.log(`\nДатасет ${dirArg}: каждая запись по кругу ${SECONDS} с, окно ${VERDICT_WINDOW_MS / 1000} с\n`);
+  console.log("папка                 класс     записей   было верно   стало верно   красный в среднем с");
+  const totals = { n: 0, before: 0, after: 0, falseBefore: 0, falseAfter: 0, safe: 0 };
+  for (const folder of readdirSync(root).sort()) {
+    const expected = folder.split("-")[0];
+    if (!SOUND_CLASSES.includes(expected)) continue;
+    const files = readdirSync(path.join(root, folder)).filter((f) => f.endsWith(".wav"));
+    let n = 0, before = 0, after = 0, redSum = 0, redN = 0;
+    for (const f of files) {
+      const wav = decodeWav(readFileSync(path.join(root, folder, f)));
+      const mono = resample(wav.samples, wav.rate, RATE);
+      for (const [, apply] of VARIANTS) {
+        const r = run(apply(loop(mono, SECONDS)));
+        n++;
+        if (judge(expected, r.oldSent)) before++;
+        if (judge(expected, r.sentClasses)) after++;
+        if (r.firstRedMs !== null && danger(expected)) { redSum += r.firstRedMs; redN++; }
+        if (!danger(expected)) {
+          totals.safe++;
+          if (r.oldSent.length) totals.falseBefore++;
+          if (r.sentClasses.length) totals.falseAfter++;
+        }
+      }
+    }
+    totals.n += n; totals.before += before; totals.after += after;
+    const pct = (k) => `${String(Math.round((k * 100) / n)).padStart(3)}%`;
+    console.log(
+      `${folder.padEnd(21)} ${expected.padEnd(9)} ${String(n).padStart(5)}      ${pct(before)}         ${pct(after)}` +
+        `          ${redN ? (redSum / redN / 1000).toFixed(1) : "—"}`,
+    );
+  }
+  const p = (k, n) => `${Math.round((k * 100) / n)}%`;
+  console.log(`\nВсего верно: было ${p(totals.before, totals.n)}, стало ${p(totals.after, totals.n)} (${totals.n} прогонов)`);
+  console.log(`Ложные тревоги на безопасных звуках: было ${p(totals.falseBefore, totals.safe)}, стало ${p(totals.falseAfter, totals.safe)}\n`);
+  process.exit(0);
 }
 
 const files = readdirSync(AUDIO_DIR).filter((f) => f.endsWith(".wav")).map((f) => path.join(AUDIO_DIR, f));
