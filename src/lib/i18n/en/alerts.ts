@@ -10,6 +10,8 @@ export const ALERTS: Record<string, string> = {
   // LoRa network: panel, map, exhibit controls
   "Сеть LoRa": "LoRa network",
   "Симуляция": "Simulate",
+  "Режим выставки": "Exhibition mode",
+  "демо-фильтр": "demo filter",
   "Идёт симуляция…": "Simulating…",
   "симуляция": "simulated",
   "База рейнджеров": "Ranger base",
@@ -30,10 +32,10 @@ export const ALERTS: Record<string, string> = {
   "Зона приёма базы · ~{km} км": "Base coverage · ~{km} km",
   "Приёмник на связи, ловушки пока молчат: маяк приходит раз в 30 с.":
     "Receiver is online, traps are quiet so far: a beacon arrives every 30 s.",
-  "Подключите приёмник LoRa по USB или нажмите «Симуляция» — сценарий пройдёт без железа.":
-    "Plug the LoRa receiver in over USB, or press “Simulate” to run the scenario without hardware.",
+  "Подключите приёмник LoRa по USB: здесь появятся ловушки и путь их пакетов.":
+    "Plug the LoRa receiver in over USB: traps and the path of their packets will appear here.",
   "{id} вне зоны базы ({km} км)": "{id} out of base range ({km} km)",
-  "Нужен приёмник LoRa по USB. Без него — «Симуляция».": "Needs the LoRa receiver over USB. Without it, use “Simulate”.",
+  "Нужен приёмник LoRa по USB.": "Needs the LoRa receiver over USB.",
   "Прямой сигнал {id} база не слышит — тревога идёт через ретранслятор.":
     "The base can't hear {id} directly — the alert goes through the relay.",
   "Сейчас база слышит {id} напрямую.": "The base currently hears {id} directly.",
