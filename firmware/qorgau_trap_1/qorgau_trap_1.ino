@@ -1644,8 +1644,7 @@ static uint8_t       loraFails = 0;
 static LoraRelay     loraRelays[LORA_RELAY_QUEUE];
 static LoraSeen      loraSeen[LORA_DEDUP_SIZE];
 static int           loraSeenNext = 0;
-static uint32_t      loraLastDangerTxMs = 0;  // а эти два — для loop()
-static bool          loraPrevDanger = false;
+static uint32_t      loraLastDangerTxMs = 0;  // а это — для loop()
 
 static void IRAM_ATTR loraOnRx() { loraRxFlag = true; }
 
@@ -1929,12 +1928,28 @@ static void loraSetup() {
 static void loraMaybeSend() {
   if (!loraOk) return;
   uint32_t now = millis();
-  bool started = lastDanger && !loraPrevDanger;
-  // Повтор — только пока звук продолжается. Красный держится ещё 4 с, но слать в эфир
-  // «nature 34%» с текущего кадра нельзя: уходит класс, который подтвердил тревогу.
-  bool repeat  = alertLive && (now - loraLastDangerTxMs >= LORA_DANGER_REPEAT_MS);
-  loraPrevDanger = lastDanger;
+
+  // Проверка перед эфиром. Светодиод и сайт реагируют быстро, а в эфир уходит только то,
+  // что прошло три проверки: уверенность не ниже порога, звук заметно громче шума
+  // микрофона и один и тот же класс держится без разрывов положенное время.
+  static int      verCls = -1;
+  static uint32_t verSinceMs = 0, verLastMs = 0;
+  static bool     verSent = false;
+  bool frameOk = alertLive && alertConf >= LORA_VERIFY_CONF[alertCls] && win.rms >= LORA_VERIFY_MIN_DB;
+  if (frameOk) {
+    if (alertCls != verCls || now - verLastMs > LORA_VERIFY_GAP_MS) {
+      verCls = alertCls; verSinceMs = now; verSent = false;   // новая серия
+    }
+    verLastMs = now;
+  } else if (verCls >= 0 && now - verLastMs > LORA_VERIFY_GAP_MS) {
+    verCls = -1; verSent = false;                              // звук кончился
+  }
+  bool verified = verCls >= 0 && now - verSinceMs >= LORA_VERIFY_MS[verCls];
+  bool started = verified && frameOk && !verSent;
+  // Повтор — только пока звук продолжается и проверен: уходит класс, который подтвердил тревогу.
+  bool repeat  = verified && frameOk && verSent && (now - loraLastDangerTxMs >= LORA_DANGER_REPEAT_MS);
   if (!(started || repeat)) return;
+  verSent = true;
   LoraAlert a = { (uint8_t)alertCls, (uint8_t)constrain(alertConf, 0, 100), 0.0, 0.0 };
   portENTER_CRITICAL(&gpsMux);
   if (gpsEverFix) { a.lat = gpsLat; a.lng = gpsLng; }
