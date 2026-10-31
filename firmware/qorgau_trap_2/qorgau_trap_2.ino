@@ -1311,6 +1311,87 @@ static void classifyWindow() {
 
 // <<< ОБЩЕЕ С САЙТОМ: конец >>>
 
+// ─────────────────── Итоговый вердикт (длинное окно) ───────────────────
+// Кадровый вердикт выше — сырьё. Светодиод, поля top/conf/danger в Serial и LoRa
+// смотрят на голосование за VERDICT_WINDOW_MS (правила — в lora_config.h).
+
+static const int VERDICT_FRAMES = (int)(VERDICT_WINDOW_MS * SAMPLE_RATE / FRAME_LEN / 1000UL);
+static const uint32_t FRAME_MS  = 1000UL * FRAME_LEN / SAMPLE_RATE;   // 64
+// Проверено офлайн: npm run sim-verdict (та же логика на JS, на записях из public/audio).
+static uint8_t vCls[VERDICT_FRAMES];    // класс кадра; 255 — не голосует (тихо или фон «other»)
+static uint8_t vConf[VERDICT_FRAMES];
+static uint8_t vShot[VERDICT_FRAMES];   // 1 — на этом кадре начался подтверждённый хлопок
+static uint8_t vShotConf[VERDICT_FRAMES];
+static int     vHead = 0, vFilled = 0, vHeard = 0, vDanger = 0, vShots = 0, vShotConfSum = 0;
+static int     vCount[CLS_COUNT], vConfSum[CLS_COUNT];
+static bool    vPrevShot = false;
+static int     verdictCls = CLS_OTHER;
+static int     verdictConf = 0;
+static bool    verdictDanger = false;
+
+static void verdictUpdate() {
+  if (vFilled == VERDICT_FRAMES) {   // самый старый кадр выходит из окна
+    int o = vHead;
+    if (vCls[o] != 255) {
+      vCount[vCls[o]]--; vConfSum[vCls[o]] -= vConf[o]; vHeard--;
+      if (CLS_DANGER[vCls[o]]) vDanger--;
+    }
+    if (vShot[o]) { vShots--; vShotConfSum -= vShotConf[o]; }
+  } else {
+    vFilled++;
+  }
+
+  // Голосуют только громкие кадры, где что-то звучит: фон между лаями («other») — не голос против.
+  bool votes = win.rms >= VERDICT_MIN_DB && lastTop != CLS_OTHER;
+  uint8_t conf = (uint8_t)constrain(lastConf, 0, 100);
+  bool shot = alertLive && alertCls == CLS_GUNSHOT && alertConf >= VERDICT_CONF[CLS_GUNSHOT];
+  bool shotStart = shot && !vPrevShot;   // один хлопок — несколько кадров; считаем его один раз
+  vPrevShot = shot;
+
+  vCls[vHead] = votes ? (uint8_t)lastTop : 255;
+  vConf[vHead] = conf;
+  vShot[vHead] = shotStart ? 1 : 0;
+  vShotConf[vHead] = shotStart ? (uint8_t)constrain(alertConf, 0, 100) : 0;
+  if (votes) {
+    vCount[lastTop]++; vConfSum[lastTop] += conf; vHeard++;
+    if (CLS_DANGER[lastTop]) vDanger++;
+  }
+  if (shotStart) { vShots++; vShotConfSum += vShotConf[vHead]; }
+  vHead = (vHead + 1) % VERDICT_FRAMES;
+
+  // Лидер среди опасных и среди безопасных классов — отдельно.
+  int bestDanger = -1, bestSafe = -1;
+  for (int c = 0; c < CLS_COUNT; c++) {
+    if (!vCount[c]) continue;
+    if (CLS_DANGER[c]) { if (bestDanger < 0 || vCount[c] > vCount[bestDanger]) bestDanger = c; }
+    else if (bestSafe < 0 || vCount[c] > vCount[bestSafe]) bestSafe = c;
+  }
+  // Класс уже горящей тревоги держится, пока лидер не обогнал его заметно: иначе голос
+  // и лай, похожие друг на друга, меняли бы класс в эфире каждые пару секунд.
+  if (verdictDanger && CLS_DANGER[verdictCls] && bestDanger >= 0 &&
+      vCount[verdictCls] * 100 >= vCount[bestDanger] * VERDICT_KEEP_PCT) {
+    bestDanger = verdictCls;
+  }
+
+  bool enough = (uint32_t)vHeard * FRAME_MS >= VERDICT_MIN_HEARD_MS;
+  if (enough && bestDanger >= 0 && vCount[bestDanger] > 0) {
+    int share = vDanger * 100 / vHeard;            // насколько звук вообще опасный
+    int avg = vConfSum[bestDanger] / vCount[bestDanger];
+    if (share >= VERDICT_SHARE_PCT && avg >= VERDICT_CONF[bestDanger]) {
+      verdictCls = bestDanger; verdictConf = avg; verdictDanger = true;
+      return;
+    }
+  }
+  if (vShots >= VERDICT_GUNSHOT_HITS) {
+    verdictCls = CLS_GUNSHOT; verdictConf = vShotConfSum / vShots; verdictDanger = true;
+    return;
+  }
+  // Опасное не подтвердилось — показываем, что звучит из безопасного (или фон).
+  verdictDanger = false;
+  verdictCls = bestSafe >= 0 ? bestSafe : CLS_OTHER;
+  verdictConf = vCount[verdictCls] > 0 ? vConfSum[verdictCls] / vCount[verdictCls] : lastConf;
+}
+
 // ─────────────────────────── Светодиод ────────────────────────────
 
 static void led(uint8_t r, uint8_t g, uint8_t b) {
@@ -1325,11 +1406,11 @@ static void led(uint8_t r, uint8_t g, uint8_t b) {
 #endif
 }
 
-/** Красный, пока держится тревога; иначе цвет по последнему вердикту. */
+/** Красный, пока итоговый вердикт «опасно»; иначе цвет по итоговому вердикту. */
 static void updateLed() {
 #if PIN_LED >= 0
   uint32_t now = millis();
-  if (now < dangerUntilMs) {
+  if (verdictDanger) {
     led(LED_BRIGHT, 0, 0);
     return;
   }
@@ -1340,7 +1421,7 @@ static void updateLed() {
     return;
   }
   #endif
-  if (lastTop == CLS_OTHER) led(0, 0, LED_BRIGHT / 3);
+  if (verdictCls == CLS_OTHER) led(0, 0, LED_BRIGHT / 3);
   else led(0, LED_BRIGHT, 0);
 #endif
 }
@@ -1929,28 +2010,14 @@ static void loraMaybeSend() {
   if (!loraOk) return;
   uint32_t now = millis();
 
-  // Проверка перед эфиром. Светодиод и сайт реагируют быстро, а в эфир уходит только то,
-  // что прошло три проверки: уверенность не ниже порога, звук заметно громче шума
-  // микрофона и один и тот же класс держится без разрывов положенное время.
-  static int      verCls = -1;
-  static uint32_t verSinceMs = 0, verLastMs = 0;
-  static bool     verSent = false;
-  bool frameOk = alertLive && alertConf >= LORA_VERIFY_CONF[alertCls] && win.rms >= LORA_VERIFY_MIN_DB;
-  if (frameOk) {
-    if (alertCls != verCls || now - verLastMs > LORA_VERIFY_GAP_MS) {
-      verCls = alertCls; verSinceMs = now; verSent = false;   // новая серия
-    }
-    verLastMs = now;
-  } else if (verCls >= 0 && now - verLastMs > LORA_VERIFY_GAP_MS) {
-    verCls = -1; verSent = false;                              // звук кончился
-  }
-  bool verified = verCls >= 0 && now - verSinceMs >= LORA_VERIFY_MS[verCls];
-  bool started = verified && frameOk && !verSent;
-  // Повтор — только пока звук продолжается и проверен: уходит класс, который подтвердил тревогу.
-  bool repeat  = verified && frameOk && verSent && (now - loraLastDangerTxMs >= LORA_DANGER_REPEAT_MS);
+  // В эфир — только итоговый вердикт (голосование за окно, см. verdictUpdate):
+  // один пакет, когда он стал «опасно», и повтор раз в LORA_DANGER_REPEAT_MS, пока держится.
+  static bool prevDanger = false;
+  bool started = verdictDanger && !prevDanger;
+  bool repeat  = verdictDanger && prevDanger && (now - loraLastDangerTxMs >= LORA_DANGER_REPEAT_MS);
+  prevDanger = verdictDanger;
   if (!(started || repeat)) return;
-  verSent = true;
-  LoraAlert a = { (uint8_t)alertCls, (uint8_t)constrain(alertConf, 0, 100), 0.0, 0.0 };
+  LoraAlert a = { (uint8_t)verdictCls, (uint8_t)constrain(verdictConf, 0, 100), 0.0, 0.0 };
   portENTER_CRITICAL(&gpsMux);
   if (gpsEverFix) { a.lat = gpsLat; a.lng = gpsLng; }
   portEXIT_CRITICAL(&gpsMux);
@@ -2076,6 +2143,7 @@ void loop() {
   windowPush(rms, zcr, harmonic, flatness, spread, centroid, tonal, crest, flux);
   windowSummarise();
   classifyWindow();
+  verdictUpdate();
   updateLed();
   loraMaybeSend();
 
@@ -2093,7 +2161,7 @@ void loop() {
     n += snprintf(line + n, sizeof(line) - n, "\"bat\":%d,", batteryPct);
   }
   n += snprintf(line + n, sizeof(line) - n, "\"top\":\"%s\",\"conf\":%d,\"danger\":%s,",
-                CLS_NAME[lastTop], lastConf, lastDanger ? "true" : "false");
+                CLS_NAME[verdictCls], verdictConf, verdictDanger ? "true" : "false");
   n += snprintf(line + n, sizeof(line) - n, "\"bands\":[");
 
   for (int b = 0; b < BAND_COUNT && n < (int)sizeof(line) - 12; b++) {

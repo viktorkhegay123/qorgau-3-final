@@ -13,6 +13,7 @@
     "corpus": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/fetch-corpus.mjs",
     "eval": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/evaluate.mjs",
     "eval-three": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/eval-three.mjs",
+    "sim-verdict": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/sim-verdict.mjs",
     "selftest": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/evaluate.mjs --selftest",
     "deploy": "node scripts/deploy.mjs",
     "i18n-check": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/check-i18n.mjs",
