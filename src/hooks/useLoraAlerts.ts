@@ -11,7 +11,7 @@ import { dedupeAlerts, type LoraAlert } from "@/lib/lora/network";
  * NEXT_PUBLIC_ALERTS_API может указать на Vercel (https://…/api/alert).
  */
 const ALERTS_URL = process.env.NEXT_PUBLIC_ALERTS_API ?? `${BASE_PATH}/api/alert`;
-const POLL_MS = 5000;
+const POLL_MS = 1500;
 const LIMIT = 20;
 const LOCAL_LIMIT = 50;
 
