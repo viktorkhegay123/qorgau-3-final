@@ -40,7 +40,7 @@ import {
 import { devicesToPlaceHere, distanceMeters } from "@/lib/geo";
 import { manualGpsPosition, mayAutoPlaceFromCached, type GpsPlacementSource } from "@/lib/gps";
 import { tr } from "@/lib/i18n";
-import { DEMO_NETWORK, demoPosition, type LoraAlert, type NodeView } from "@/lib/lora/network";
+import { DEMO_NETWORK, type LoraAlert, type NodeView } from "@/lib/lora/network";
 import { plural } from "@/lib/time";
 import type { Device, DeviceFilter } from "@/lib/types";
 
@@ -451,11 +451,6 @@ export function MonitorView() {
     );
   }, []);
 
-  const simulateNetwork = useCallback(() => {
-    network.simulate();
-    fitNetwork([DEMO_NETWORK.base, ...Object.keys(DEMO_NETWORK.nodes).map((id) => demoPosition(Number(id)))]);
-  }, [network, fitNetwork]);
-
   // Первые пакеты от настоящего приёмника — один раз показываем сеть целиком.
   const networkFitted = useRef(false);
   const { hasData: networkHasData } = network.view;
@@ -753,7 +748,7 @@ export function MonitorView() {
             {/* Top-left: the layers button owns the top-right, and the map
                 attribution must stay visible bottom-left — it is the tile
                 licensing condition. The column itself lets clicks through. */}
-            <div className="pointer-events-none absolute inset-x-4 top-16 z-30 flex max-h-[calc(100%-5rem)] flex-col gap-3 md:inset-x-auto md:left-4 md:top-4 md:z-10 md:max-h-[calc(100%-2rem)] md:w-[360px] lg:w-[380px]">
+            <div className="pointer-events-none absolute inset-x-4 top-16 z-30 flex max-h-[calc(100%-5rem)] flex-col gap-3 overflow-y-auto scrollbar-none [&>*]:shrink-0 md:inset-x-auto md:left-4 md:top-4 md:z-10 md:max-h-[calc(100%-2rem)] md:w-[360px] lg:w-[380px]">
             <SensorPanel
               devices={sensorDevices}
               boards={boards}
@@ -780,8 +775,6 @@ export function MonitorView() {
               now={network.now}
               receiverConnected={receiverConnected}
               onFarNodeChange={setFarNode}
-              simulating={network.simulating}
-              onSimulate={simulateNetwork}
               onSelectNode={selectNode}
             />
             {lora.available && (
