@@ -8,8 +8,8 @@
  *
  * Модель — свёрточная сеть по спектрограмме окна (см. src/lib/audio/learned.ts):
  * 24 кадра × 23 канала → две свёртки по времени → среднее и максимум, вместе с
- * 29 признаками окна → полносвязный слой → 8 классов. ~12 тысяч весов: на
- * ESP32-S3 несколько миллисекунд на кадр, во флеше ~50 КБ. Учится в несколько
+ * 29 признаками окна → полносвязный слой → 8 классов. ~16 тысяч весов: на
+ * ESP32-S3 несколько миллисекунд на кадр, во флеше ~65 КБ. Учится в несколько
  * потоков (scripts/lib/cnn-worker.mjs).
  *
  * Учится сеть не только на метке записи («вся запись — петух»), но и у учителя:
@@ -26,7 +26,7 @@
  * Рядом — те же цифры для правил и для прежней модели (corpus-cache/mlp-baseline.json,
  * сеть по одним признакам окна), если она сохранена.
  */
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { closeSync, existsSync, openSync, readFileSync, readSync, statSync, writeFileSync } from "node:fs";
 import { spawn } from "node:child_process";
 import { register } from "node:module";
 import os from "node:os";
@@ -51,7 +51,9 @@ const OTHER = SOUND_CLASSES.indexOf("other");
 const GUNSHOT = SOUND_CLASSES.indexOf("gunshot");
 const DANGER = SOUND_CLASSES.map((c) => SOUND_SAFETY[c] === "danger");
 const args = process.argv.slice(2);
-const cfg = { T: SEQ_FRAMES, C: FRAME_CHANNELS, K: 5, F1: 24, F2: 32, W: MODEL_INPUTS, H: 32, N };
+// Шире прежней (24/32/32): данных вдвое больше, и узкая сеть упиралась в себя. ~16 тысяч
+// весов, на ESP32-S3 ~5 мс на кадр из 64.
+const cfg = { T: SEQ_FRAMES, C: FRAME_CHANNELS, K: 5, F1: 32, F2: 40, W: MODEL_INPUTS, H: 40, N };
 
 // ───────────────────────── признаки (кэш) ─────────────────────────
 if (args.includes("--extract") || !existsSync(path.join(CACHE, `train-${SHARDS - 1}.bin`))) {
@@ -73,13 +75,20 @@ await new Promise((resolve, reject) => {
   child.on("exit", (code) => (code === 0 ? resolve() : reject(new Error(`учитель: код ${code}`))));
 });
 
-// Все куски — в один общий буфер: его читают потоки обучения.
-const buffers = Array.from({ length: SHARDS }, (_, s) => readFileSync(path.join(CACHE, `train-${s}.bin`)));
-const dataSab = new SharedArrayBuffer(buffers.reduce((n, b) => n + b.byteLength, 0));
+// Все куски — в один общий буфер: его читают потоки обучения. Читаем по одному прямо
+// в него: кэш — сотни мегабайт, и держать его в памяти дважды ноутбук не тянет.
+const shardFiles = Array.from({ length: SHARDS }, (_, s) => path.join(CACHE, `train-${s}.bin`));
+const dataSab = new SharedArrayBuffer(shardFiles.reduce((n, f) => n + statSync(f).size, 0));
 const data = new Float32Array(dataSab);
 {
   let at = 0;
-  for (const b of buffers) { data.set(new Float32Array(b.buffer, b.byteOffset, b.byteLength / 4), at); at += b.byteLength / 4; }
+  for (const f of shardFiles) {
+    const fd = openSync(f, "r");
+    const bytes = statSync(f).size;
+    readSync(fd, new Uint8Array(dataSab, at * 4, bytes), 0, bytes, 0);
+    closeSync(fd);
+    at += bytes / 4;
+  }
 }
 const ROWS = data.length / ROW;
 const names = {};
@@ -215,16 +224,20 @@ for (const r of trainRows) sampleWeight[r] = classWeight[sampleClass(r)];
 console.log(`\nОбучающих окон: ${trainRows.length} (с учителем ${taught}); по классам: ${SOUND_CLASSES.map((c, i) => `${c} ${counts[i]}`).join(", ")}`);
 
 // ───────────────────────── обучение ─────────────────────────
+// --model: не учить, а проверить модель, уже записанную в src/lib/audio/learnedModel.ts
+// (резкость в ней вшита, поэтому T = 1). Размеры сети — её собственные, не cfg выше.
+const LOADED = args.includes("--model");
+if (LOADED && args.includes("--write")) throw new Error("--model только проверяет: записывать нечего");
+let saved = null;
+if (LOADED) {
+  const text = readFileSync(path.join(ROOT, "src/lib/audio/learnedModel.ts"), "utf8");
+  saved = JSON.parse(text.slice(text.indexOf("= ") + 2, text.lastIndexOf(";")));
+  Object.assign(cfg, { K: saved.kernel, F1: saved.f1, F2: saved.f2, H: saved.hidden });
+}
 const { at, total: PARAMS } = layout(cfg);
 const params = new Float32Array(new SharedArrayBuffer(PARAMS * 4));
 initParams(cfg, params);
-// --model: не учить, а проверить модель, уже записанную в src/lib/audio/learnedModel.ts
-// (резкость в ней вшита, поэтому T = 1). Нужно, чтобы быстро перебирать пороги платы.
-const LOADED = args.includes("--model");
-if (LOADED && args.includes("--write")) throw new Error("--model только проверяет: записывать нечего");
 if (LOADED) {
-  const text = readFileSync(path.join(ROOT, "src/lib/audio/learnedModel.ts"), "utf8");
-  const saved = JSON.parse(text.slice(text.indexOf("= ") + 2, text.lastIndexOf(";")));
   for (const [name, { from, size }] of Object.entries(at)) {
     if (saved[name].length !== size) throw new Error(`${name}: в файле ${saved[name].length}, сети нужно ${size}`);
     params.set(saved[name], from);
@@ -320,6 +333,8 @@ const cnnTopAt = (T) => (r) => {
   for (let k = 1; k < N; k++) if (p[k] > p[best]) best = k;
   return [best, Math.round((p[best] / total) * 100)];
 };
+// Вердикт classify.ts, посчитанный при извлечении признаков: правила, пока модели нет,
+// и та модель, что сейчас в src/lib/audio/learnedModel.ts, — когда она есть.
 const rulesTop = (r) => [col(r, 6), col(r, 7)];
 
 // Прежняя модель — сеть по одним признакам окна, если сохранена.
@@ -419,6 +434,10 @@ const valSequences = sequencesOf(valRows);
 function clipScores(topOf, seqs = sequences) {
   const right = new Array(N).fill(0), all = new Array(N).fill(0);
   let safe = 0, falseAlarm = 0;
+  // Тревога «да/нет» по записи: опасная ли запись и ушло ли хоть что-то в LoRa.
+  let tp = 0, fp = 0, fn = 0;
+  // По классам: класс k «назван», если он был среди отправленных в LoRa.
+  const ctp = new Array(N).fill(0), cfp = new Array(N).fill(0), cfn = new Array(N).fill(0);
   for (const seq of seqs.values()) {
     const y = col(seq[0], 0);
     const sent = boardVerdict(seq, topOf);
@@ -426,8 +445,21 @@ function clipScores(topOf, seqs = sequences) {
     const ok = DANGER[y] ? sent.length > 0 && sent.every((c) => c === y) : sent.length === 0;
     if (ok) right[y]++;
     if (!DANGER[y]) { safe++; if (sent.length) falseAlarm++; }
+    if (DANGER[y]) { if (sent.length) tp++; else fn++; } else if (sent.length) fp++;
+    for (let k = 0; k < N; k++) {
+      if (!DANGER[k]) continue;
+      const named = sent.includes(k);
+      if (named && y === k) ctp[k]++;
+      else if (named) cfp[k]++;
+      else if (y === k) cfn[k]++;
+    }
   }
-  return { per: all.map((n, k) => (n ? right[k] / n : null)), total: right.reduce((a, b) => a + b, 0) / all.reduce((a, b) => a + b, 0), falseAlarm: falseAlarm / safe, all };
+  const ratio = (a, b) => (b ? a / b : null);
+  return {
+    per: all.map((n, k) => (n ? right[k] / n : null)), total: right.reduce((a, b) => a + b, 0) / all.reduce((a, b) => a + b, 0), falseAlarm: falseAlarm / safe, all,
+    alarm: { precision: ratio(tp, tp + fp), recall: ratio(tp, tp + fn), tp, fp, fn, tn: safe - fp },
+    perClass: SOUND_CLASSES.map((_, k) => (DANGER[k] ? { precision: ratio(ctp[k], ctp[k] + cfp[k]), recall: ratio(ctp[k], ctp[k] + cfn[k]) } : null)),
+  };
 }
 
 const pct = (x) => (x === null ? "  —" : `${String(Math.round(x * 100)).padStart(3)}%`);
@@ -459,7 +491,7 @@ if (args.includes("--gun-sweep")) {
   Object.assign(GUN, chosen);
 }
 
-const models = [["правила", rulesTop], ...(mlp ? [["прежняя", mlpTop]] : []), ["CNN", cnnTop]];
+const models = [["classify.ts", rulesTop], ...(mlp ? [["прежняя", mlpTop]] : []), ["CNN", cnnTop]];
 const scores = models.map(([name, topOf]) => ({ name, w: windowAccuracy(topOf), c: clipScores(topOf) }));
 const arrow = (pick) => scores.map(pick).join(" → ");
 console.log(`\nПроверка на записях, которых модель не видела (${sequences.size} прогонов: записи × как есть / с колонки)`);
@@ -472,6 +504,22 @@ const cnn = scores[scores.length - 1], rules = scores[0];
 console.log(`\nОкна, сбалансированная точность:  ${arrow((s) => pct(s.w.balanced))}`);
 console.log(`Записи, верный итог платы:        ${arrow((s) => pct(s.c.total))}`);
 console.log(`Ложные тревоги на безопасном:     ${arrow((s) => pct(s.c.falseAlarm))}\n`);
+
+// Тревога как «да/нет»: precision — доля тревог, что были по делу; recall — доля опасных
+// записей, по которым тревога ушла (класс мог быть и не тот). F1 — их гармоническое среднее.
+const f1 = (p, r) => (p && r ? (2 * p * r) / (p + r) : null);
+console.log("Тревога «да/нет» по записи:");
+console.log(`  точность (precision):  ${arrow((s) => pct(s.c.alarm.precision))}`);
+console.log(`  полнота (recall):      ${arrow((s) => pct(s.c.alarm.recall))}`);
+console.log(`  F1:                    ${arrow((s) => pct(f1(s.c.alarm.precision, s.c.alarm.recall)))}`);
+const al = cnn.c.alarm;
+console.log(`  ${cnn.name}: верных тревог ${al.tp}, ложных ${al.fp}, пропущено ${al.fn}, верно промолчала ${al.tn}`);
+console.log("\nПо опасным классам (класс назван в LoRa), precision / recall:");
+SOUND_CLASSES.forEach((c, k) => {
+  if (!DANGER[k]) return;
+  console.log(`  ${c.padEnd(10)} ${arrow((s) => `${pct(s.c.perClass[k].precision)} /${pct(s.c.perClass[k].recall)}`)}`);
+});
+console.log("");
 
 // ───────────────────────── запись модели ─────────────────────────
 if (args.includes("--write")) {

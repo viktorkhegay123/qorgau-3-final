@@ -6,7 +6,8 @@
  *
  * Каждая запись из corpus-train проходит features.ts → window.ts в нескольких
  * вариантах — так её слышит микрофон ловушки:
- *   0 — как есть;  1 — с колонки телефона;  2 — тихо и под лесной шум.
+ *   0 — как есть;  1 — с колонки телефона;  2 — издалека поверх настоящего фона
+ *   (fieldMix). Проверочные — только 0 и 1.
  * Строка — каждый кадр подряд: из истории кадров обучение собирает
  * спектрограмму окна. Проверочные записи крутятся трижды по кругу: по ним
  * гоняется голосование платы.
@@ -70,15 +71,31 @@ function phoneSpeaker(x) {
   return out;
 }
 
-/** Тише на 12 дБ и под лесной шум (шелест и порывы ветра). */
-function quietForest(x, seed) {
-  const random = rng(seed);
+/**
+ * Так звук слышит ловушка в лесу: издалека (тише на 0–20 дБ, верха съедены — срез
+ * 2–6 кГц) и поверх настоящего фона — ветра, дождя, ручья из обучающих записей
+ * природы, при отношении сигнал/фон от 0 до 20 дБ. Прежний синтетический «лесной
+ * шум» сеть могла запомнить как примету; настоящий фон каждый раз другой.
+ */
+function fieldMix(x, seed) {
+  const random = rng(seed * 7919 + 13);
+  const bg = BACKGROUNDS.length ? BACKGROUNDS[Math.floor(random() * BACKGROUNDS.length)] : null;
+  const cutoff = 2000 + random() * 4000;
+  const a = 1 - Math.exp((-2 * Math.PI * cutoff) / RATE);
+  const gain = Math.pow(10, -(random() * 20) / 20);
   const out = new Float32Array(x.length);
-  let wind = 0;
+  let low = 0, es = 0, eb = 0;
   for (let i = 0; i < x.length; i++) {
-    const gust = 0.5 + 0.5 * Math.sin(2 * Math.PI * 0.25 * (i / RATE) + seed);
-    wind += 0.002 * ((random() * 2 - 1) - wind);
-    out[i] = x[i] * 0.25 + ((random() * 2 - 1) * 0.55 * gust + wind * 6) * 0.006;
+    low += a * (x[i] - low);
+    out[i] = low * gain;
+    es += out[i] * out[i];
+    if (bg) eb += bg[i % bg.length] ** 2;
+  }
+  if (bg && eb > 0 && es > 0) {
+    const snr = random() * 20;
+    const k = Math.sqrt(es / eb / Math.pow(10, snr / 10));
+    const shift = Math.floor(random() * bg.length);
+    for (let i = 0; i < x.length; i++) out[i] += bg[(i + shift) % bg.length] * k;
   }
   return out;
 }
@@ -95,6 +112,20 @@ for (const cls of readdirSync(CORPUS).sort()) {
     if (name.endsWith(".wav")) files.push({ cls, name });
   }
 }
+
+// Фон для fieldMix: обучающие записи природы (ветер, дождь, вода), одни и те же во всех кусках.
+const BACKGROUNDS = files
+  .filter((f) => f.cls === "nature" && !isTestFold(f.name))
+  .filter((_, i) => i % 6 === 0)
+  .slice(0, 80)
+  .flatMap((f) => {
+    try {
+      const wav = decodeWav(readFileSync(path.join(CORPUS, f.cls, f.name)));
+      return [resample(wav.samples, wav.rate, RATE)];
+    } catch {
+      return [];
+    }
+  });
 
 const rows = [];
 const names = [];
@@ -115,7 +146,7 @@ for (let index = 0; index < files.length; index++) {
   const test = kind > 0;
   const fold = Number(name.split("_")[1].slice(1));
   const label = SOUND_CLASSES.indexOf(cls);
-  const variants = test ? [(x) => x, phoneSpeaker] : [(x) => x, phoneSpeaker, (x) => quietForest(x, index)];
+  const variants = test ? [(x) => x, phoneSpeaker] : [(x) => x, phoneSpeaker, (x) => fieldMix(x, index)];
   names[index] = `${cls}/${name}`;
 
   variants.forEach((apply, variant) => {
