@@ -14,15 +14,28 @@ interface LoraAlertsPanelProps {
   onSelect: (alert: LoraAlert) => void;
   /** Можно ли показать тревогу на карте: GPS в пакете или узел известен сети. */
   canLocate?: (alert: LoraAlert) => boolean;
+  /** Внутри панели «Датчики», без своей карточки: ловушки — те же датчики, только по радио. */
+  embedded?: boolean;
 }
 
 /** Последние тревоги, пришедшие по LoRa: класс, уверенность, время, маршрут и уровень сигнала. */
-export function LoraAlertsPanel({ alerts, storage, now, onSelect, canLocate }: LoraAlertsPanelProps) {
+export function LoraAlertsPanel({ alerts, storage, now, onSelect, canLocate, embedded = false }: LoraAlertsPanelProps) {
   const { t } = useLang();
 
   return (
-    <section className="glass pointer-events-auto scrollbar-none max-h-[40vh] shrink-0 overflow-y-auto rounded-2xl p-4 shadow-lifted" aria-label={t("Тревоги по LoRa")}>
-      <h2 className="mb-2 text-[12px] font-medium uppercase tracking-wide text-faint">{t("Тревоги по LoRa")}</h2>
+    <section
+      className={
+        embedded
+          ? "scrollbar-none mb-4 max-h-[30vh] overflow-y-auto"
+          : "glass pointer-events-auto scrollbar-none max-h-[40vh] shrink-0 overflow-y-auto rounded-2xl p-4 shadow-lifted"
+      }
+      aria-label={t("Тревоги по LoRa")}
+    >
+      {embedded ? (
+        <p className="stat-label mb-1.5">{t("Тревоги с ловушек")}</p>
+      ) : (
+        <h2 className="mb-2 text-[12px] font-medium uppercase tracking-wide text-faint">{t("Тревоги по LoRa")}</h2>
+      )}
       {storage === "memory" && (
         <p className="mb-2 text-[12px] text-muted">{t("Хранилище во временной памяти: события пропадут при перезапуске.")}</p>
       )}

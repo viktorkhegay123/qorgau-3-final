@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 
 import type { Board, BoardsResult } from "@/hooks/useBoards";
 import { AudioVisualizer } from "@/components/AudioVisualizer";
@@ -74,6 +74,8 @@ interface SensorPanelProps {
    * this makes one and returns its id, so the button never sits dead.
    */
   onEnsureDevice?: () => string | null;
+  /** Тревоги ловушек по LoRa — показываются сразу под графиком. */
+  trapAlerts?: ReactNode;
 }
 
 /**
@@ -254,6 +256,7 @@ export function SensorPanel({
   sensitivity = "room",
   onSensitivityChange,
   onEnsureDevice,
+  trapAlerts,
 }: SensorPanelProps) {
   const [micOn, setMicOn] = useState(false);
   // Автоусиление микрофона ноутбука. Включено по умолчанию; выбор помнится.
@@ -696,6 +699,8 @@ export function SensorPanel({
               </p>
             )}
           </div>
+
+          {trapAlerts}
 
           {/* Right under the graph, not at the bottom: on a short screen the
               panel scrolls without a scrollbar, and a button down there was

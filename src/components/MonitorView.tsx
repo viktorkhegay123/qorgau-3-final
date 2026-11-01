@@ -735,6 +735,21 @@ export function MonitorView() {
               sensitivity={sensitivity}
               onSensitivityChange={setSensitivity}
               onEnsureDevice={ensureLaptopDevice}
+              trapAlerts={
+                lora.available && (
+                  <LoraAlertsPanel
+                    embedded
+                    alerts={lora.alerts}
+                    storage={lora.storage}
+                    now={now}
+                    canLocate={(alert) => alertPosition(alert) !== null}
+                    onSelect={(alert) => {
+                      const at = alertPosition(alert);
+                      if (at) flyTo(at, Math.max(13, mapRef.current?.getZoom() ?? 13));
+                    }}
+                  />
+                )
+              }
             />
             <CameraPanel
               deviceId={cameraDeviceId}
@@ -751,18 +766,6 @@ export function MonitorView() {
               onFarNodeChange={setFarNode}
               onSelectNode={selectNode}
             />
-            {lora.available && (
-              <LoraAlertsPanel
-                alerts={lora.alerts}
-                storage={lora.storage}
-                now={now}
-                canLocate={(alert) => alertPosition(alert) !== null}
-                onSelect={(alert) => {
-                  const at = alertPosition(alert);
-                  if (at) flyTo(at, Math.max(13, mapRef.current?.getZoom() ?? 13));
-                }}
-              />
-            )}
             </div>
           </div>
 
