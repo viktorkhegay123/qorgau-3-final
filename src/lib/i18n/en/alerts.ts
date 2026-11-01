@@ -1,7 +1,8 @@
 /** English text for the LoRa alerts panel and the LoRa network view. Keys are the Russian originals. */
 export const ALERTS: Record<string, string> = {
   "Тревоги по LoRa": "LoRa alerts",
-  "Тревоги с ловушек": "Trap alerts",
+  "Ловушки": "Traps",
+  "Ловушки молчат: тревог по LoRa пока не было.": "Traps are quiet: no LoRa alerts yet.",
   "Хранилище во временной памяти: события пропадут при перезапуске.":
     "Events are kept in temporary memory and will be lost on restart.",
   "Пока тревог не было.": "No alerts yet.",

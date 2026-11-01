@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useId, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { useLang } from "@/context/LanguageContext";
 import { subscribeAnalyser } from "@/lib/audio/sensor";
 import {
@@ -31,7 +31,8 @@ import {
  * Спектрограмма — что звучало за последние 10 секунд (частота по вертикали, громкость цветом),
  * Спектр — что звучит сейчас, Уровень — громкость во времени, окрашенная в цвет того, что услышал сайт.
  */
-export type VisualizerMode = "spectrogram" | "spectrum" | "level";
+/** «traps» — не звук, а лента тревог ловушек по LoRa: по радио приходит только вердикт. */
+export type VisualizerMode = "spectrogram" | "spectrum" | "level" | "traps";
 
 export interface AudioVisualizerProps {
   /** Live sound information from current device */
@@ -52,6 +53,10 @@ export interface AudioVisualizerProps {
   className?: string;
   /** Compact rendering: fewer labels */
   compact?: boolean;
+  /** Лента тревог ловушек для вкладки «Ловушки»; нет — нет и вкладки. */
+  traps?: ReactNode;
+  /** Меняется с каждой новой тревогой: пока звука нет, график сам переключается на «Ловушки». */
+  trapsKey?: string | null;
 }
 
 const WINDOW_S = 10;
@@ -91,8 +96,16 @@ export function AudioVisualizer({
   onExpand,
   className = "",
   compact = false,
+  traps,
+  trapsKey = null,
 }: AudioVisualizerProps) {
   const [mode, setMode] = useState<VisualizerMode>(defaultMode);
+  const onlineRef = useRef(false);
+  // Новая тревога с ловушки, а своего звука нет — показываем её. Звук идёт — вкладку не трогаем.
+  useEffect(() => {
+    if (traps && trapsKey && !onlineRef.current) setMode("traps");
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- только на новую тревогу
+  }, [trapsKey]);
   const [gain, setGain] = useState<number>(1);
   const [frozen, setFrozen] = useState<boolean>(false);
   const [analyserActive, setAnalyserActive] = useState<boolean>(false);
@@ -598,10 +611,12 @@ export function AudioVisualizer({
           ? t("Датчик")
           : t("Ожидание звука");
   const online = analyserActive || Boolean(live && Date.now() - live.at < 3000);
+  onlineRef.current = online;
   const MODES: { id: VisualizerMode; label: string }[] = [
     { id: "spectrogram", label: t("Спектрограмма") },
     { id: "spectrum", label: t("Спектр") },
     { id: "level", label: t("Уровень") },
+    ...(traps ? [{ id: "traps" as const, label: t("Ловушки") }] : []),
   ];
 
   return (
@@ -633,7 +648,7 @@ export function AudioVisualizer({
             </div>
             <div className="flex shrink-0 items-center gap-1.5">
               {/* The level view plots dB directly; the gain does not touch it. */}
-              {mode !== "level" && (
+              {mode !== "level" && mode !== "traps" && (
                 <button
                   type="button"
                   onClick={cycleGain}
@@ -670,7 +685,7 @@ export function AudioVisualizer({
               )}
             </div>
           </div>
-          <div role="tablist" aria-label={t("Вид графика")} className="mt-2 grid grid-cols-[1.45fr_1fr_1fr] rounded-lg bg-raised p-0.5 text-[11px]">
+          <div role="tablist" aria-label={t("Вид графика")} className={`mt-2 grid ${traps ? "grid-cols-[1.45fr_1fr_1fr_1fr]" : "grid-cols-[1.45fr_1fr_1fr]"} rounded-lg bg-raised p-0.5 text-[11px]`}>
             {MODES.map((tab) => (
               <button
                 key={tab.id}
@@ -694,11 +709,13 @@ export function AudioVisualizer({
           ref={canvasRef}
           onPointerMove={onPointerMove}
           onPointerLeave={onPointerLeave}
-          className="absolute inset-0 block h-full w-full cursor-crosshair"
+          className={`absolute inset-0 block h-full w-full cursor-crosshair ${mode === "traps" ? "invisible" : ""}`}
           aria-label={t("Аудио осциллограмма и частотная диаграмма")}
         />
 
-        {topClass && (
+        {mode === "traps" && <div className="absolute inset-0">{traps}</div>}
+
+        {topClass && mode !== "traps" && (
           <div
             className="pointer-events-none absolute left-[42px] top-2 flex items-center gap-1.5 rounded-full bg-black/55 px-2.5 py-1 text-[11px] font-medium text-white backdrop-blur-md"
             style={{ boxShadow: `inset 0 0 0 1px ${CLASS_COLORS[topClass]}55` }}

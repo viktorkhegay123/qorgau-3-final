@@ -8,7 +8,7 @@ import { DeviceForm, type DeviceFormValues } from "@/components/DeviceForm";
 import { DeviceList } from "@/components/DeviceList";
 import { DeviceMap, type LatLng } from "@/components/DeviceMap";
 import { DevicePanel } from "@/components/DevicePanel";
-import { LoraAlertsPanel } from "@/components/LoraAlertsPanel";
+import { TrapAlertsFeed } from "@/components/LoraAlertsPanel";
 import { LoraNetworkPanel } from "@/components/LoraNetworkPanel";
 import { LoraNetworkLayer } from "@/components/lora/LoraNetworkLayer";
 import { Header, type ConnectionState } from "@/components/Header";
@@ -735,12 +735,11 @@ export function MonitorView() {
               sensitivity={sensitivity}
               onSensitivityChange={setSensitivity}
               onEnsureDevice={ensureLaptopDevice}
+              trapAlertsKey={lora.alerts[0]?.id ?? null}
               trapAlerts={
                 lora.available && (
-                  <LoraAlertsPanel
-                    embedded
+                  <TrapAlertsFeed
                     alerts={lora.alerts}
-                    storage={lora.storage}
                     now={now}
                     canLocate={(alert) => alertPosition(alert) !== null}
                     onSelect={(alert) => {

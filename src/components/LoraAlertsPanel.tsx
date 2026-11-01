@@ -5,6 +5,7 @@ import type { AlertStorage } from "@/lib/alerts/store";
 import { formatRoute, type LoraAlert } from "@/lib/lora/network";
 import { formatNodeId } from "@/lib/lora/textPacket";
 import { formatRelativeTime } from "@/lib/time";
+import { CLASS_COLORS } from "@/lib/audio/spectrogram";
 import { SOUND_CLASS_LABELS } from "@/lib/types";
 
 interface LoraAlertsPanelProps {
@@ -14,28 +15,15 @@ interface LoraAlertsPanelProps {
   onSelect: (alert: LoraAlert) => void;
   /** Можно ли показать тревогу на карте: GPS в пакете или узел известен сети. */
   canLocate?: (alert: LoraAlert) => boolean;
-  /** Внутри панели «Датчики», без своей карточки: ловушки — те же датчики, только по радио. */
-  embedded?: boolean;
 }
 
 /** Последние тревоги, пришедшие по LoRa: класс, уверенность, время, маршрут и уровень сигнала. */
-export function LoraAlertsPanel({ alerts, storage, now, onSelect, canLocate, embedded = false }: LoraAlertsPanelProps) {
+export function LoraAlertsPanel({ alerts, storage, now, onSelect, canLocate }: LoraAlertsPanelProps) {
   const { t } = useLang();
 
   return (
-    <section
-      className={
-        embedded
-          ? "scrollbar-none mb-4 max-h-[30vh] overflow-y-auto"
-          : "glass pointer-events-auto scrollbar-none max-h-[40vh] shrink-0 overflow-y-auto rounded-2xl p-4 shadow-lifted"
-      }
-      aria-label={t("Тревоги по LoRa")}
-    >
-      {embedded ? (
-        <p className="stat-label mb-1.5">{t("Тревоги с ловушек")}</p>
-      ) : (
-        <h2 className="mb-2 text-[12px] font-medium uppercase tracking-wide text-faint">{t("Тревоги по LoRa")}</h2>
-      )}
+    <section className="glass pointer-events-auto scrollbar-none max-h-[40vh] shrink-0 overflow-y-auto rounded-2xl p-4 shadow-lifted" aria-label={t("Тревоги по LoRa")}>
+      <h2 className="mb-2 text-[12px] font-medium uppercase tracking-wide text-faint">{t("Тревоги по LoRa")}</h2>
       {storage === "memory" && (
         <p className="mb-2 text-[12px] text-muted">{t("Хранилище во временной памяти: события пропадут при перезапуске.")}</p>
       )}
@@ -84,5 +72,52 @@ export function LoraAlertsPanel({ alerts, storage, now, onSelect, canLocate, emb
         </ul>
       )}
     </section>
+  );
+}
+
+interface TrapAlertsFeedProps {
+  alerts: LoraAlert[];
+  now: number;
+  onSelect: (alert: LoraAlert) => void;
+  canLocate?: (alert: LoraAlert) => boolean;
+}
+
+/**
+ * Те же тревоги, но в поле графика панели «Датчики» (вкладка «Ловушки»): тёмный
+ * фон, цвет класса — как на спектрограмме. По радио звук не приходит, только
+ * вердикт ловушки, поэтому вместо спектра здесь лента её тревог.
+ */
+export function TrapAlertsFeed({ alerts, now, onSelect, canLocate }: TrapAlertsFeedProps) {
+  const { t } = useLang();
+  if (alerts.length === 0) {
+    return (
+      <p className="flex h-full items-center justify-center px-6 text-center text-[12px] text-white/50">
+        {t("Ловушки молчат: тревог по LoRa пока не было.")}
+      </p>
+    );
+  }
+  return (
+    <ul className="scrollbar-none h-full space-y-1 overflow-y-auto p-2">
+      {alerts.map((alert) => (
+        <li key={alert.id}>
+          <button
+            type="button"
+            onClick={() => onSelect(alert)}
+            disabled={canLocate ? !canLocate(alert) : alert.lat === null}
+            className="flex w-full items-center gap-2 rounded-lg bg-white/[0.06] px-2.5 py-1.5 text-left transition-colors enabled:hover:bg-white/[0.12] disabled:cursor-default"
+          >
+            <span className="h-2 w-2 shrink-0 rounded-full" style={{ background: CLASS_COLORS[alert.sound] }} />
+            <span className="min-w-0 flex-1 truncate text-[12px] font-medium text-white">
+              {SOUND_CLASS_LABELS[alert.sound]} · {alert.confidence}%
+              <span className="font-normal text-white/50"> · {formatNodeId(alert.nodeId)}</span>
+            </span>
+            <span className="shrink-0 font-mono text-[10.5px] tabular-nums text-white/50">
+              {alert.rssi !== null ? `${alert.rssi} dBm · ` : ""}
+              {formatRelativeTime(new Date(alert.receivedAt), now)}
+            </span>
+          </button>
+        </li>
+      ))}
+    </ul>
   );
 }

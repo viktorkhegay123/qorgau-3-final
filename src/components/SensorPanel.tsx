@@ -74,8 +74,10 @@ interface SensorPanelProps {
    * this makes one and returns its id, so the button never sits dead.
    */
   onEnsureDevice?: () => string | null;
-  /** Тревоги ловушек по LoRa — показываются сразу под графиком. */
+  /** Лента тревог ловушек по LoRa — вкладка «Ловушки» прямо в поле графика. */
   trapAlerts?: ReactNode;
+  /** id последней тревоги: новая, а звука нет — график сам открывает «Ловушки». */
+  trapAlertsKey?: string | null;
 }
 
 /**
@@ -257,6 +259,7 @@ export function SensorPanel({
   onSensitivityChange,
   onEnsureDevice,
   trapAlerts,
+  trapAlertsKey = null,
 }: SensorPanelProps) {
   const [micOn, setMicOn] = useState(false);
   // Автоусиление микрофона ноутбука. Включено по умолчанию; выбор помнится.
@@ -683,6 +686,8 @@ export function SensorPanel({
                 showControls={true}
                 defaultMode="spectrogram"
                 onExpand={() => setModalOpen(true)}
+                traps={trapAlerts}
+                trapsKey={trapAlertsKey}
               />
             </div>
 
@@ -699,8 +704,6 @@ export function SensorPanel({
               </p>
             )}
           </div>
-
-          {trapAlerts}
 
           {/* Right under the graph, not at the bottom: on a short screen the
               panel scrolls without a scrollbar, and a button down there was
