@@ -7,8 +7,9 @@
  * Каждая запись из corpus-train проходит features.ts → window.ts в нескольких
  * вариантах — так её слышит микрофон ловушки:
  *   0 — как есть;  1 — с колонки телефона;  2 — тихо и под лесной шум.
- * Обучающие записи — каждое третье окно (соседние почти одинаковы), проверочные —
- * все окна подряд и запись трижды по кругу: по ним гоняется голосование платы.
+ * Строка — каждый кадр подряд: из истории кадров обучение собирает
+ * спектрограмму окна. Проверочные записи крутятся трижды по кругу: по ним
+ * гоняется голосование платы.
  *
  * Пишет corpus-cache/train-<shard>.bin (Float32, строки по ROW) и .json с именами.
  */
@@ -22,7 +23,7 @@ register("./lib/ts-hooks.mjs", import.meta.url);
 const { FeatureExtractor } = await import("@/lib/audio/features");
 const { ListeningWindow } = await import("@/lib/audio/window");
 const { SOUND_CLASSES } = await import("@/lib/types");
-const { modelInput, MODEL_INPUTS } = await import("@/lib/audio/learned");
+const { modelInput, frameRaw, MODEL_INPUTS, FRAME_RAW } = await import("@/lib/audio/learned");
 const { classify } = await import("@/lib/audio/classify");
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -32,9 +33,10 @@ const RATE = 16000;
 const FRAME = 1024;
 
 /** Строка: класс, fold, номер записи, вариант, проверочная ли, rms окна,
- *  вердикт правил (classify.ts) и его процент — для сравнения, затем входы модели. */
-export const HEAD = 8;
-const ROW = HEAD + MODEL_INPUTS;
+ *  вердикт правил (classify.ts) и его процент — для сравнения, номер кадра, rms кадра;
+ *  затем признаки окна и каналы кадра (frameRaw). */
+export const HEAD = 10;
+const ROW = HEAD + MODEL_INPUTS + FRAME_RAW;
 
 const shard = Number(process.argv[2] ?? 0);
 const shards = Number(process.argv[3] ?? 1);
@@ -107,7 +109,10 @@ for (let index = 0; index < files.length; index++) {
     continue; // битый или не-PCM файл
   }
   if (mono.length < FRAME * 8) continue;
-  const test = isTestFold(name);
+  // Каждая седьмая обучающая запись отложена (2): по ней обучение подбирает резкость ответа,
+  // поэтому она звучит так же, как проверочная (1), — по кругу и в двух вариантах.
+  const kind = isTestFold(name) ? 1 : index % 7 === 0 ? 2 : 0;
+  const test = kind > 0;
   const fold = Number(name.split("_")[1].slice(1));
   const label = SOUND_CLASSES.indexOf(cls);
   const variants = test ? [(x) => x, phoneSpeaker] : [(x) => x, phoneSpeaker, (x) => quietForest(x, index)];
@@ -119,15 +124,17 @@ for (let index = 0; index < files.length; index++) {
     const listening = new ListeningWindow();
     let frame = 0;
     for (let at = 0; at + FRAME <= audio.length; at += FRAME, frame++) {
-      const w = listening.push(extractor.extract(audio.subarray(at, at + FRAME)));
-      if (!test && (frame < 8 || frame % 3 !== 0)) continue;
+      const f = extractor.extract(audio.subarray(at, at + FRAME));
+      const w = listening.push(f);
       const row = new Float32Array(ROW);
-      row[0] = label; row[1] = fold; row[2] = index; row[3] = variant; row[4] = test ? 1 : 0; row[5] = w.rms;
+      row[0] = label; row[1] = fold; row[2] = index; row[3] = variant; row[4] = kind; row[5] = w.rms;
+      row[8] = frame; row[9] = f.rms;
       const rules = classify(w);
       let best = SOUND_CLASSES[0];
       for (const c of SOUND_CLASSES) if (rules[c] > rules[best]) best = c;
       row[6] = SOUND_CLASSES.indexOf(best); row[7] = rules[best];
       row.set(modelInput(w), HEAD);
+      row.set(frameRaw(f), HEAD + MODEL_INPUTS);
       rows.push(row);
     }
   });

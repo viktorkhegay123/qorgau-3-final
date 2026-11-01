@@ -1121,25 +1121,86 @@ static float classScore(const float *w, const float *v, int n, const float *gate
 #include "learned_model.h"
 #define QORGAU_LEARNED 1
 
-/** Вероятности классов, сумма 1. Порядок входов — как modelInput() в learned.ts. */
+// Буферы сети — статические: на стеке задачи loop() им тесно.
+static float lmSeq[LM_FRAMES * LM_CHANNELS];
+static float lmA1[LM_FRAMES * LM_F1];
+static float lmA2[LM_FRAMES * LM_F2];
+
+/** Свёртка по времени с нулями по краям и ReLU, как conv() в learned.ts. */
+static void lmConv(const float *x, int cin, const float *w, const float *b, int cout, float *out) {
+  const int half = LM_KERNEL / 2;
+  for (int t = 0; t < LM_FRAMES; t++) {
+    for (int f = 0; f < cout; f++) {
+      float s = b[f];
+      for (int j = 0; j < LM_KERNEL; j++) {
+        int src = t + j - half;
+        if (src < 0 || src >= LM_FRAMES) continue;
+        for (int c = 0; c < cin; c++) s += w[(f * cin + c) * LM_KERNEL + j] * x[src * cin + c];
+      }
+      out[t * cout + f] = s > 0.0f ? s : 0.0f;
+    }
+  }
+}
+
+/**
+ * Вероятности классов, сумма 1. Порядок входов — как learnedProbabilities() в
+ * learned.ts: спектрограмма окна (frameRaw + громкость к пику) и modelInput().
+ */
 static void learnedProbs(float *p) {
-  float x[LM_INPUTS] = {
+  // Спектрограмма: последние LM_FRAMES кадров, недостающие в начале — нули.
+  const int raw = LM_CHANNELS - 1;
+  int n = winCount < LM_FRAMES ? winCount : LM_FRAMES;
+  int pad = LM_FRAMES - n;
+  for (int i = 0; i < LM_FRAMES * LM_CHANNELS; i++) lmSeq[i] = 0.0f;
+  for (int i = 0; i < n; i++) {
+    int k = winAt(winCount - n + i);
+    float v[LM_CHANNELS];
+    for (int b = 0; b < 16; b++) v[b] = logf(winBands[k][b] + 1e-4f);
+    v[16] = winZcr[k];
+    v[17] = winHarm[k];
+    v[18] = winFlat[k];
+    v[19] = winTonal[k];
+    v[20] = winCrest[k];
+    v[21] = winFlux[k];
+    float level = (winRms[k] - win.peak) / 40.0f;
+    v[raw] = level < -1.5f ? -1.5f : (level > 0.0f ? 0.0f : level);
+    float *row = &lmSeq[(pad + i) * LM_CHANNELS];
+    for (int c = 0; c < LM_CHANNELS; c++) row[c] = (v[c] - LM_SEQ_MEAN[c]) / LM_SEQ_STD[c];
+  }
+
+  lmConv(lmSeq, LM_CHANNELS, LM_C1W, LM_C1B, LM_F1, lmA1);
+  lmConv(lmA1, LM_F1, LM_C2W, LM_C2B, LM_F2, lmA2);
+
+  // Вход полносвязного слоя: среднее и максимум каждого фильтра по времени, затем окно.
+  const int inputs = 2 * LM_F2 + LM_WIN;
+  float x[2 * LM_F2 + LM_WIN];
+  for (int f = 0; f < LM_F2; f++) {
+    float s = 0.0f, m = 0.0f;
+    for (int t = 0; t < LM_FRAMES; t++) {
+      float a = lmA2[t * LM_F2 + f];
+      s += a;
+      if (a > m) m = a;
+    }
+    x[f] = s / (float)LM_FRAMES;
+    x[LM_F2 + f] = m;
+  }
+  float w[LM_WIN] = {
     win.levelSpan, win.duty, win.onsets, win.attack, win.steady, win.bandPeak,
     win.zcr, win.harmonic, win.flatness, win.spread, win.centroid, win.tonal, win.crest,
   };
-  for (int b = 0; b < 16; b++) x[13 + b] = win.bands[b];
-  for (int i = 0; i < LM_INPUTS; i++) x[i] = (x[i] - LM_MEAN[i]) / LM_STD[i];
+  for (int b = 0; b < 16; b++) w[13 + b] = win.bands[b];
+  for (int i = 0; i < LM_WIN; i++) x[2 * LM_F2 + i] = (w[i] - LM_WIN_MEAN[i]) / LM_WIN_STD[i];
 
   float h[LM_HIDDEN];
   for (int j = 0; j < LM_HIDDEN; j++) {
-    float s = LM_B1[j];
-    for (int i = 0; i < LM_INPUTS; i++) s += LM_W1[j * LM_INPUTS + i] * x[i];
+    float s = LM_D1B[j];
+    for (int i = 0; i < inputs; i++) s += LM_D1W[j * inputs + i] * x[i];
     h[j] = s > 0.0f ? s : 0.0f;
   }
   float maxZ = -1e30f, total = 0.0f;
   for (int k = 0; k < LM_CLASSES; k++) {
-    float s = LM_B2[k];
-    for (int j = 0; j < LM_HIDDEN; j++) s += LM_W2[k * LM_HIDDEN + j] * h[j];
+    float s = LM_D2B[k];
+    for (int j = 0; j < LM_HIDDEN; j++) s += LM_D2W[k * LM_HIDDEN + j] * h[j];
     p[k] = s;
     if (s > maxZ) maxZ = s;
   }

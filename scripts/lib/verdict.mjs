@@ -24,7 +24,7 @@ const VERDICT_MIN_HEARD_MS = 3000;
 const VERDICT_SHARE_PCT = 60;
 const VERDICT_KEEP_PCT = 60;
 const VERDICT_MIN_DB = -50;
-const VERDICT_GUNSHOT_HITS = 2;
+const VERDICT_GUNSHOT_HITS = 1;
 const VERDICT_CONF = { nature: 0, animal: 0, voice: 65, dog: 65, vehicle: 65, chainsaw: 70, gunshot: 90, other: 0 };
 const LORA_DANGER_REPEAT_MS = 5000;
 

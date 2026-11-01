@@ -53,13 +53,15 @@
 // Класс горящей тревоги держится, пока у него не меньше VERDICT_KEEP_PCT голосов лидера.
 // Выстрел короткий (≈200 мс), большинства ему не набрать: он засчитывается, когда в окне
 // VERDICT_GUNSHOT_HITS отдельных хлопков с уверенностью от VERDICT_CONF[gunshot].
+// Один: браконьер часто стреляет один раз. На невиданных записях выстрелов ловится
+// 67 % вместо 58 % при двух, ложных тревог на 2 % больше (npm run train -- --model --gun-sweep).
 // Окно больше — надёжнее и медленнее; до 20000 памяти хватает (3 байта на кадр).
 #define VERDICT_WINDOW_MS   10000UL
 #define VERDICT_MIN_HEARD_MS 3000UL
 #define VERDICT_SHARE_PCT      60
 #define VERDICT_KEEP_PCT       60
 #define VERDICT_MIN_DB     (-50.0f)   // дБFS; тише — шум микрофона, он и давал «chainsaw» из тишины
-#define VERDICT_GUNSHOT_HITS    2
+#define VERDICT_GUNSHOT_HITS    1
 // Порядок: nature, animal, voice, dog, vehicle, chainsaw, gunshot, other.
 static const int VERDICT_CONF[8] = {0, 0, 65, 65, 65, 70, 90, 0};
 #define LORA_QUEUE_LEN        4     // тревоги ждут отправки здесь; нет места — пакет пропускается

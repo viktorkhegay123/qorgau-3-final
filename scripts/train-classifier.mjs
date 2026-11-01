@@ -6,8 +6,16 @@
  *   npm run train -- --write    — то же и записать модель в сайт и прошивку
  *   npm run train -- --extract  — пересчитать кэш признаков (после правок features/window)
  *
- * Модель — 29 признаков окна → 24 нейрона ReLU → 8 классов (софтмакс). Это
- * ~1000 весов: на ESP32-S3 доли миллисекунды, во флеше 4 КБ.
+ * Модель — свёрточная сеть по спектрограмме окна (см. src/lib/audio/learned.ts):
+ * 24 кадра × 23 канала → две свёртки по времени → среднее и максимум, вместе с
+ * 29 признаками окна → полносвязный слой → 8 классов. ~12 тысяч весов: на
+ * ESP32-S3 несколько миллисекунд на кадр, во флеше ~50 КБ. Учится в несколько
+ * потоков (scripts/lib/cnn-worker.mjs).
+ *
+ * Учится сеть не только на метке записи («вся запись — петух»), но и у учителя:
+ * YAMNet слышит каждые 0.48 с, что там на самом деле (scripts/yamnet-teacher.mjs,
+ * corpus-cache/teacher.json). Цель окна — 70 % метка, 30 % учитель (TEACHER);
+ * окна, где метка неясна (между пиком и фоном), учатся только у учителя.
  *
  * Проверка — на подборках, которых модель не видела (ESC-50 fold 5,
  * UrbanSound8K fold 9–10, каждая пятая речь), в двух вариантах звучания: как
@@ -15,33 +23,39 @@
  *   окна    — верный ли класс у отдельного окна в 1,5 с;
  *   записи  — что сделала бы плата целиком: голосование за 10 с (как
  *             verdictUpdate в прошивке), ушла ли тревога в LoRa и с каким классом.
- * Рядом — те же цифры для прежнего классификатора на правилах.
+ * Рядом — те же цифры для правил и для прежней модели (corpus-cache/mlp-baseline.json,
+ * сеть по одним признакам окна), если она сохранена.
  */
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { spawn } from "node:child_process";
 import { register } from "node:module";
+import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { Worker } from "node:worker_threads";
+import { initParams, layout } from "./lib/cnn.mjs";
+import { GROUPS } from "./lib/audioset-groups.mjs";
 
 register("./lib/ts-hooks.mjs", import.meta.url);
 const { SOUND_CLASSES, SOUND_SAFETY } = await import("@/lib/types");
-const { MODEL_INPUTS } = await import("@/lib/audio/learned");
+const { MODEL_INPUTS, FRAME_RAW, FRAME_CHANNELS, SEQ_FRAMES } = await import("@/lib/audio/learned");
 const { SILENCE_DB } = await import("@/lib/audio/window");
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
 const CACHE = path.join(ROOT, "corpus-cache");
 const SHARDS = 8;
-const HEAD = 8;
-const ROW = HEAD + MODEL_INPUTS;
-const C = SOUND_CLASSES.length;
+const HEAD = 10;
+const ROW = HEAD + MODEL_INPUTS + FRAME_RAW;
+const N = SOUND_CLASSES.length;
 const OTHER = SOUND_CLASSES.indexOf("other");
 const GUNSHOT = SOUND_CLASSES.indexOf("gunshot");
 const DANGER = SOUND_CLASSES.map((c) => SOUND_SAFETY[c] === "danger");
 const args = process.argv.slice(2);
+const cfg = { T: SEQ_FRAMES, C: FRAME_CHANNELS, K: 5, F1: 24, F2: 32, W: MODEL_INPUTS, H: 32, N };
 
 // ───────────────────────── признаки (кэш) ─────────────────────────
 if (args.includes("--extract") || !existsSync(path.join(CACHE, `train-${SHARDS - 1}.bin`))) {
-  console.log(`Считаю признаки окна в ${SHARDS} потоков…`);
+  console.log(`Считаю признаки кадров в ${SHARDS} потоков…`);
   await Promise.all(
     Array.from({ length: SHARDS }, (_, shard) => new Promise((resolve, reject) => {
       const child = spawn(process.execPath, [
@@ -53,161 +67,292 @@ if (args.includes("--extract") || !existsSync(path.join(CACHE, `train-${SHARDS -
   );
 }
 
-const chunks = [];
+// Учитель: размечает записи, которых ещё нет в corpus-cache/teacher.json (остальные пропускает).
+await new Promise((resolve, reject) => {
+  const child = spawn(process.execPath, [path.join(ROOT, "scripts", "yamnet-teacher.mjs")], { stdio: "inherit" });
+  child.on("exit", (code) => (code === 0 ? resolve() : reject(new Error(`учитель: код ${code}`))));
+});
+
+// Все куски — в один общий буфер: его читают потоки обучения.
+const buffers = Array.from({ length: SHARDS }, (_, s) => readFileSync(path.join(CACHE, `train-${s}.bin`)));
+const dataSab = new SharedArrayBuffer(buffers.reduce((n, b) => n + b.byteLength, 0));
+const data = new Float32Array(dataSab);
+{
+  let at = 0;
+  for (const b of buffers) { data.set(new Float32Array(b.buffer, b.byteOffset, b.byteLength / 4), at); at += b.byteLength / 4; }
+}
+const ROWS = data.length / ROW;
 const names = {};
 for (let s = 0; s < SHARDS; s++) {
-  const buf = readFileSync(path.join(CACHE, `train-${s}.bin`));
-  chunks.push(new Float32Array(buf.buffer, buf.byteOffset, buf.byteLength / 4));
-  Object.assign(names, Object.fromEntries(Object.entries(JSON.parse(readFileSync(path.join(CACHE, `train-${s}.json`), "utf8")).names).filter(([, v]) => v)));
+  const list = JSON.parse(readFileSync(path.join(CACHE, `train-${s}.json`), "utf8")).names;
+  list.forEach((name, i) => { if (name) names[i] = name; });
 }
-const rows = [];
-for (const chunk of chunks) for (let i = 0; i < chunk.length; i += ROW) rows.push(chunk.subarray(i, i + ROW));
+const teacherFile = path.join(CACHE, "teacher.json");
+const teacher = existsSync(teacherFile) ? JSON.parse(readFileSync(teacherFile, "utf8")) : {};
+const GROUP_CLASS = Object.keys(GROUPS).map((g) => SOUND_CLASSES.indexOf(g));
+const col = (r, c) => data[r * ROW + c];
+const winInputs = (r) => data.subarray(r * ROW + HEAD, r * ROW + HEAD + MODEL_INPUTS);
 
 // ───────────────────────── разметка окон ─────────────────────────
 // Класс записи — у окон, где звук у своего максимума (не тише пика на 10 дБ).
 // Тихие окна той же записи (на 25 дБ ниже пика) — фон, «other». Середину пропускаем:
 // там непонятно, слышно событие или уже нет.
 const peak = new Map();
-for (const r of rows) {
-  const key = `${r[2]}:${r[3]}`;
-  peak.set(key, Math.max(peak.get(key) ?? -200, r[5]));
+for (let r = 0; r < ROWS; r++) {
+  const key = `${col(r, 2)}:${col(r, 3)}`;
+  peak.set(key, Math.max(peak.get(key) ?? -200, col(r, 5)));
 }
 function windowLabel(r) {
-  if (r[5] < SILENCE_DB) return -1;
-  const p = peak.get(`${r[2]}:${r[3]}`);
-  if (r[5] >= p - 10) return r[0];
-  if (r[5] < p - 25) return OTHER;
+  if (col(r, 5) < SILENCE_DB) return -1;
+  const p = peak.get(`${col(r, 2)}:${col(r, 3)}`);
+  if (col(r, 5) >= p - 10) return col(r, 0);
+  if (col(r, 5) < p - 25) return OTHER;
   return -1;
 }
 
-const train = [];
-const test = [];
-for (const r of rows) {
-  const label = windowLabel(r);
-  if (r[4]) test.push(r);
-  else if (label >= 0) train.push({ x: r.subarray(HEAD), y: label });
+/**
+ * Что слышит учитель в окне, кончающемся кадром строки `r`: по каждой группе —
+ * максимум по кускам YAMNet (0.96 с через 0.48 с), чья середина в окне; «other» —
+ * насколько не слышно ни одной группы. Квадрат делает ответ решительнее: сигмоиды
+ * AudioSet на ясном звуке редко выше 0.7. null — учителя для записи нет.
+ */
+const HOP = 0.48;
+/** Доля учителя в цели окна с ясной меткой. */
+const TEACHER = 0.3;
+function teacherTarget(r) {
+  const patches = teacher[names[col(r, 2)]];
+  if (!patches) return null;
+  const frame = col(r, 8);
+  const end = (frame + 1) * 0.064;
+  const start = end - Math.min(frame + 1, SEQ_FRAMES) * 0.064;
+  const best = new Array(GROUP_CLASS.length).fill(0);
+  let any = false;
+  for (let i = 0; i < patches.length; i++) {
+    const mid = i * HOP + HOP;
+    if (mid < start || mid > end) continue;
+    any = true;
+    patches[i].forEach((v, g) => { best[g] = Math.max(best[g], v); });
+  }
+  if (!any) {
+    const i = Math.max(0, Math.min(patches.length - 1, Math.floor((end - 0.96) / HOP)));
+    patches[i].forEach((v, g) => { best[g] = v; });
+  }
+  const t = new Array(N).fill(0);
+  best.forEach((v, g) => { t[GROUP_CLASS[g]] = v * v; });
+  // Куб, а не квадрат: на выстреле YAMNet уверена на 0.3–0.5, и квадрат отдавал «other» столько же,
+  // сколько выстрелу, — сеть училась сомневаться и не доходила до порогов платы.
+  t[OTHER] = Math.max(0, 1 - Math.max(...best)) ** 3;
+  const sum = t.reduce((a, b) => a + b, 0) || 1;
+  return t.map((v) => v / sum);
 }
 
-// Нормировка входов по обучающим данным.
-const mean = new Float64Array(MODEL_INPUTS);
-const std = new Float64Array(MODEL_INPUTS);
-for (const s of train) for (let i = 0; i < MODEL_INPUTS; i++) mean[i] += s.x[i];
-for (let i = 0; i < MODEL_INPUTS; i++) mean[i] /= train.length;
-for (const s of train) for (let i = 0; i < MODEL_INPUTS; i++) std[i] += (s.x[i] - mean[i]) ** 2;
-for (let i = 0; i < MODEL_INPUTS; i++) std[i] = Math.sqrt(std[i] / train.length) || 1;
-const norm = (x) => {
-  const out = new Float32Array(MODEL_INPUTS);
-  for (let i = 0; i < MODEL_INPUTS; i++) out[i] = (x[i] - mean[i]) / std[i];
-  return out;
-};
-for (const s of train) s.xn = norm(s.x);
+// labels: класс окна 0..7; −1 — не пример; −2−k — неясное окно, учится только у учителя (k — вершина цели).
+const labelSab = new SharedArrayBuffer(ROWS);
+const labels = new Int8Array(labelSab);
+const targetSab = new SharedArrayBuffer(ROWS * N * 4);
+const targets = new Float32Array(targetSab);
+const trainRows = [];
+const testRows = [];
+// Каждая седьмая обучающая запись — не учит, а настраивает резкость ответа (TEMPERATURE ниже):
+// подбирать её на проверочных записях значило бы подглядывать в ответы.
+const valRows = [];
+let taught = 0;
+for (let r = 0; r < ROWS; r++) {
+  labels[r] = windowLabel(r);
+  if (col(r, 4) === 1) { testRows.push(r); continue; }
+  if (col(r, 4) === 2) { valRows.push(r); continue; }
+  // Соседние окна почти одинаковы — учимся на каждом третьем; тишина — не пример.
+  if (col(r, 8) % 3 !== 0 || col(r, 5) < SILENCE_DB) continue;
+  const t = teacherTarget(r);
+  if (labels[r] < 0 && !t) continue;
+  const target = targets.subarray(r * N, r * N + N);
+  if (labels[r] >= 0) target[labels[r]] = t ? 1 - TEACHER : 1;
+  if (t) {
+    for (let k = 0; k < N; k++) target[k] += (labels[r] >= 0 ? TEACHER : 1) * t[k];
+    taught++;
+  }
+  if (labels[r] < 0) {
+    let top = 0;
+    for (let k = 1; k < N; k++) if (target[k] > target[top]) top = k;
+    labels[r] = -2 - top;
+  }
+  trainRows.push(r);
+}
+const sampleClass = (r) => (labels[r] >= 0 ? labels[r] : -2 - labels[r]);
+
+// Нормировка входов по обучающим данным: признаки окна и каналы кадра.
+function stats(count, value) {
+  const mean = new Float64Array(count), std = new Float64Array(count);
+  let n = 0;
+  value((i, v) => { mean[i] += v; }, () => n++);
+  for (let i = 0; i < count; i++) mean[i] /= n;
+  value((i, v) => { std[i] += (v - mean[i]) ** 2; }, () => {});
+  for (let i = 0; i < count; i++) std[i] = Math.sqrt(std[i] / n) || 1;
+  return [Array.from(mean), Array.from(std)];
+}
+const [winMean, winStd] = stats(MODEL_INPUTS, (add, next) => {
+  for (const r of trainRows) { next(); for (let i = 0; i < MODEL_INPUTS; i++) add(i, col(r, HEAD + i)); }
+});
+const [seqMean, seqStd] = stats(FRAME_CHANNELS, (add, next) => {
+  for (const r of trainRows) {
+    next();
+    for (let i = 0; i < FRAME_RAW; i++) add(i, col(r, HEAD + MODEL_INPUTS + i));
+    const n = Math.min(col(r, 8), SEQ_FRAMES - 1) + 1;
+    let p = -Infinity;
+    for (let k = 0; k < n; k++) p = Math.max(p, col(r - k, 9));
+    add(FRAME_RAW, Math.max(-1.5, Math.min(0, (col(r, 9) - p) / 40)));
+  }
+});
+const norm = { winMean, winStd, seqMean, seqStd };
 
 // Классы несбалансированы (выстрелов много, лягушек мало): вес — обратный частоте.
-const counts = new Array(C).fill(0);
-for (const s of train) counts[s.y]++;
-const classWeight = counts.map((n) => (n ? train.length / (C * n) : 0));
-console.log(`\nОбучающих окон: ${train.length}; по классам: ${SOUND_CLASSES.map((c, i) => `${c} ${counts[i]}`).join(", ")}`);
+const counts = new Array(N).fill(0);
+for (const r of trainRows) counts[sampleClass(r)]++;
+const classWeight = counts.map((n) => (n ? trainRows.length / (N * n) : 0));
+const weightSab = new SharedArrayBuffer(ROWS * 4);
+const sampleWeight = new Float32Array(weightSab);
+for (const r of trainRows) sampleWeight[r] = classWeight[sampleClass(r)];
+console.log(`\nОбучающих окон: ${trainRows.length} (с учителем ${taught}); по классам: ${SOUND_CLASSES.map((c, i) => `${c} ${counts[i]}`).join(", ")}`);
 
-// ───────────────────────── модель ─────────────────────────
-const H = 24;
-const rand = (() => { let s = 12345; return () => ((s = (s * 1664525 + 1013904223) >>> 0) / 4294967296); })();
-const gauss = () => Math.sqrt(-2 * Math.log(rand() + 1e-12)) * Math.cos(2 * Math.PI * rand());
-const P = {
-  w1: Float64Array.from({ length: H * MODEL_INPUTS }, () => gauss() * Math.sqrt(2 / MODEL_INPUTS)),
-  b1: new Float64Array(H),
-  w2: Float64Array.from({ length: C * H }, () => gauss() * Math.sqrt(1 / H)),
-  b2: new Float64Array(C),
-};
+// ───────────────────────── обучение ─────────────────────────
+const { at, total: PARAMS } = layout(cfg);
+const params = new Float32Array(new SharedArrayBuffer(PARAMS * 4));
+initParams(cfg, params);
+// --model: не учить, а проверить модель, уже записанную в src/lib/audio/learnedModel.ts
+// (резкость в ней вшита, поэтому T = 1). Нужно, чтобы быстро перебирать пороги платы.
+const LOADED = args.includes("--model");
+if (LOADED && args.includes("--write")) throw new Error("--model только проверяет: записывать нечего");
+if (LOADED) {
+  const text = readFileSync(path.join(ROOT, "src/lib/audio/learnedModel.ts"), "utf8");
+  const saved = JSON.parse(text.slice(text.indexOf("= ") + 2, text.lastIndexOf(";")));
+  for (const [name, { from, size }] of Object.entries(at)) {
+    if (saved[name].length !== size) throw new Error(`${name}: в файле ${saved[name].length}, сети нужно ${size}`);
+    params.set(saved[name], from);
+  }
+  console.log("Модель загружена из src/lib/audio/learnedModel.ts, обучение пропускаем");
+}
+const orderSab = new SharedArrayBuffer(trainRows.length * 4);
+const order = new Int32Array(orderSab);
+order.set(trainRows);
+const evalRows = testRows.concat(valRows);
+const evalSab = new SharedArrayBuffer(evalRows.length * 4);
+new Int32Array(evalSab).set(evalRows);
+const evalOutSab = new SharedArrayBuffer(evalRows.length * N * 4);
+const evalOut = new Float32Array(evalOutSab);
 
-function forward(x) {
-  const h = new Float64Array(H);
-  for (let j = 0; j < H; j++) {
-    let s = P.b1[j];
-    for (let i = 0; i < MODEL_INPUTS; i++) s += P.w1[j * MODEL_INPUTS + i] * x[i];
-    h[j] = s > 0 ? s : 0;
-  }
-  const z = new Float64Array(C);
-  let max = -Infinity;
-  for (let k = 0; k < C; k++) {
-    let s = P.b2[k];
-    for (let j = 0; j < H; j++) s += P.w2[k * H + j] * h[j];
-    z[k] = s;
-    if (s > max) max = s;
-  }
-  let total = 0;
-  for (let k = 0; k < C; k++) { z[k] = Math.exp(z[k] - max); total += z[k]; }
-  for (let k = 0; k < C; k++) z[k] /= total;
-  return { h, p: z };
+const THREADS = Math.max(1, Math.min(8, os.cpus().length));
+/** Доля выключаемых входов и нейронов полносвязного слоя при обучении. */
+const DROPOUT = 0.2;
+const workers = Array.from({ length: THREADS }, (_, i) => {
+  const grad = new SharedArrayBuffer(PARAMS * 8);
+  const worker = new Worker(new URL("./lib/cnn-worker.mjs", import.meta.url), {
+    workerData: {
+      cfg, ROW, HEAD, norm, data: dataSab, params: params.buffer, grad, order: orderSab,
+      targets: targetSab, weights: weightSab, evalRows: evalSab, evalOut: evalOutSab, dropout: DROPOUT, seed: i + 1,
+    },
+  });
+  return { worker, grad: new Float64Array(grad) };
+});
+const ask = (w, msg) => new Promise((resolve) => { w.worker.once("message", resolve); w.worker.postMessage(msg); });
+/** Раздаёт [from, to) поровну по потокам. */
+function split(from, to, mode) {
+  const size = Math.ceil((to - from) / THREADS);
+  return Promise.all(workers.map((w, i) => {
+    const a = from + i * size, b = Math.min(to, a + size);
+    return a < b ? ask(w, { mode, from: a, to: b }) : (w.grad.fill(0), Promise.resolve(0));
+  }));
 }
 
-// Adam с L2.
-const EPOCHS = Number(args.find((a) => a.startsWith("--epochs="))?.slice(9) ?? 40);
+console.log(`Сеть: ${PARAMS} весов, ${THREADS} потоков`);
+const EPOCHS = LOADED ? 0 : Number(args.find((a) => a.startsWith("--epochs="))?.slice(9) ?? 20);
 const BATCH = 256;
-const LR = 0.003;
 const L2 = 1e-4;
-const m = Object.fromEntries(Object.entries(P).map(([k, v]) => [k, new Float64Array(v.length)]));
-const v = Object.fromEntries(Object.entries(P).map(([k, v2]) => [k, new Float64Array(v2.length)]));
+const isWeight = new Uint8Array(PARAMS);
+for (const [name, { from, size }] of Object.entries(at)) if (name.endsWith("w")) isWeight.fill(1, from, from + size);
+const m = new Float64Array(PARAMS), v = new Float64Array(PARAMS), g = new Float64Array(PARAMS);
+const rand = (() => { let s = 777; return () => ((s = (s * 1664525 + 1013904223) >>> 0) / 4294967296); })();
 let step = 0;
+const started = Date.now();
 for (let epoch = 1; epoch <= EPOCHS; epoch++) {
-  for (let i = train.length - 1; i > 0; i--) {
+  // Скорость: 0.003, к концу — в восемь раз меньше (косинус).
+  const lr = 0.003 * (0.125 + 0.875 * 0.5 * (1 + Math.cos((Math.PI * (epoch - 1)) / EPOCHS)));
+  for (let i = order.length - 1; i > 0; i--) {
     const j = Math.floor(rand() * (i + 1));
-    [train[i], train[j]] = [train[j], train[i]];
+    const t = order[i]; order[i] = order[j]; order[j] = t;
   }
   let loss = 0;
-  for (let start = 0; start < train.length; start += BATCH) {
-    const g = Object.fromEntries(Object.entries(P).map(([k, val]) => [k, new Float64Array(val.length)]));
-    const end = Math.min(train.length, start + BATCH);
-    for (let n = start; n < end; n++) {
-      const { xn: x, y } = train[n];
-      const { h, p } = forward(x);
-      const cw = classWeight[y];
-      loss -= cw * Math.log(p[y] + 1e-12);
-      const dz = new Float64Array(C);
-      for (let k = 0; k < C; k++) dz[k] = cw * (p[k] - (k === y ? 1 : 0));
-      const dh = new Float64Array(H);
-      for (let k = 0; k < C; k++) {
-        g.b2[k] += dz[k];
-        for (let jj = 0; jj < H; jj++) { g.w2[k * H + jj] += dz[k] * h[jj]; dh[jj] += dz[k] * P.w2[k * H + jj]; }
-      }
-      for (let jj = 0; jj < H; jj++) {
-        if (h[jj] <= 0) continue;
-        g.b1[jj] += dh[jj];
-        for (let i = 0; i < MODEL_INPUTS; i++) g.w1[jj * MODEL_INPUTS + i] += dh[jj] * x[i];
-      }
-    }
+  for (let start = 0; start < order.length; start += BATCH) {
+    const end = Math.min(order.length, start + BATCH);
+    const losses = await split(start, end, "grad");
+    loss += losses.reduce((a, b) => a + b, 0);
+    g.fill(0);
+    for (const w of workers) for (let i = 0; i < PARAMS; i++) g[i] += w.grad[i];
     step++;
     const size = end - start;
-    for (const k of Object.keys(P)) {
-      const param = P[k], gk = g[k], mk = m[k], vk = v[k];
-      for (let i = 0; i < param.length; i++) {
-        const grad = gk[i] / size + (k.startsWith("w") ? L2 * param[i] : 0);
-        mk[i] = 0.9 * mk[i] + 0.1 * grad;
-        vk[i] = 0.999 * vk[i] + 0.001 * grad * grad;
-        const mh = mk[i] / (1 - 0.9 ** step);
-        const vh = vk[i] / (1 - 0.999 ** step);
-        param[i] -= LR * mh / (Math.sqrt(vh) + 1e-8);
-      }
+    const c1 = 1 - 0.9 ** step, c2 = 1 - 0.999 ** step;
+    for (let i = 0; i < PARAMS; i++) {
+      const grad = g[i] / size + (isWeight[i] ? L2 * params[i] : 0);
+      m[i] = 0.9 * m[i] + 0.1 * grad;
+      v[i] = 0.999 * v[i] + 0.001 * grad * grad;
+      params[i] -= (lr * (m[i] / c1)) / (Math.sqrt(v[i] / c2) + 1e-8);
     }
   }
-  if (epoch % 5 === 0 || epoch === 1) console.log(`  эпоха ${epoch}: потери ${(loss / train.length).toFixed(3)}`);
+  const minutes = ((Date.now() - started) / 60000).toFixed(1);
+  console.log(`  эпоха ${epoch}: потери ${(loss / order.length).toFixed(3)} (${minutes} мин)`);
 }
 
+await split(0, evalRows.length, "eval");
+for (const w of workers) await w.worker.terminate();
+
 // ───────────────────────── проверка ─────────────────────────
-/** Кадровый вердикт модели: класс и процент; ниже порога тишины — фон. */
-function learnedTop(r) {
-  if (r[5] < SILENCE_DB) return [OTHER, 100];
-  const { p } = forward(norm(r.subarray(HEAD)));
+const evalIndex = new Map(evalRows.map((r, i) => [r, i]));
+/**
+ * Кадровый вердикт сети при резкости `T`: софтмакс логитов / T, то есть p^(1/T)
+ * заново нормированные. Учитель делает ответы мягче, а пороги платы (выстрел — 90 %)
+ * рассчитаны на решительную сеть; T < 1 возвращает решительность. Ниже порога тишины — фон.
+ */
+const cnnTopAt = (T) => (r) => {
+  if (col(r, 5) < SILENCE_DB) return [OTHER, 100];
+  const base = evalIndex.get(r) * N;
+  let total = 0, best = 0;
+  const p = new Array(N);
+  for (let k = 0; k < N; k++) { p[k] = Math.pow(evalOut[base + k], 1 / T); total += p[k]; }
+  for (let k = 1; k < N; k++) if (p[k] > p[best]) best = k;
+  return [best, Math.round((p[best] / total) * 100)];
+};
+const rulesTop = (r) => [col(r, 6), col(r, 7)];
+
+// Прежняя модель — сеть по одним признакам окна, если сохранена.
+const mlpFile = path.join(CACHE, "mlp-baseline.json");
+const mlp = existsSync(mlpFile) ? JSON.parse(readFileSync(mlpFile, "utf8")) : null;
+function mlpTop(r) {
+  if (col(r, 5) < SILENCE_DB) return [OTHER, 100];
+  const x = winInputs(r);
+  const h = new Float64Array(mlp.hidden);
+  for (let j = 0; j < mlp.hidden; j++) {
+    let s = mlp.b1[j];
+    for (let i = 0; i < mlp.inputs; i++) s += mlp.w1[j * mlp.inputs + i] * ((x[i] - mlp.mean[i]) / mlp.std[i]);
+    h[j] = s > 0 ? s : 0;
+  }
+  const z = new Float64Array(N);
+  for (let k = 0; k < N; k++) {
+    let s = mlp.b2[k];
+    for (let j = 0; j < mlp.hidden; j++) s += mlp.w2[k * mlp.hidden + j] * h[j];
+    z[k] = s;
+  }
+  const max = Math.max(...z);
+  let total = 0;
+  for (let k = 0; k < N; k++) { z[k] = Math.exp(z[k] - max); total += z[k]; }
   let best = 0;
-  for (let k = 1; k < C; k++) if (p[k] > p[best]) best = k;
-  return [best, Math.round(p[best] * 100)];
+  for (let k = 1; k < N; k++) if (z[k] > z[best]) best = k;
+  return [best, Math.round((z[best] / total) * 100)];
 }
-const rulesTop = (r) => [r[6], r[7]];
 
 // 1. Окна: сбалансированная точность (среднее по классам), чтобы частые классы не тянули цифру.
 function windowAccuracy(topOf) {
-  const right = new Array(C).fill(0), all = new Array(C).fill(0);
-  for (const r of test) {
-    const y = windowLabel(r);
+  const right = new Array(N).fill(0), all = new Array(N).fill(0);
+  for (const r of testRows) {
+    const y = labels[r];
     if (y < 0) continue;
     all[y]++;
     if (topOf(r)[0] === y) right[y]++;
@@ -218,59 +363,64 @@ function windowAccuracy(topOf) {
 }
 
 // 2. Записи: голосование платы (копия verdictUpdate из прошивки).
-const FRAME_MS = 64, WINDOW = 156, MIN_HEARD_MS = 3000, SHARE = 60, KEEP = 60, MIN_DB = -50, HITS = 2;
+const FRAME_MS = 64, WINDOW = 156, MIN_HEARD_MS = 3000, SHARE = 60, KEEP = 60, MIN_DB = -50;
 const CONF = { nature: 0, animal: 0, voice: 65, dog: 65, vehicle: 65, chainsaw: 70, gunshot: 90, other: 0 };
 const CONF_K = SOUND_CLASSES.map((c) => CONF[c]);
+/**
+ * Выстрел (VERDICT_CONF[gunshot] и VERDICT_GUNSHOT_HITS в lora_config.h): conf — порог
+ * кадра «это выстрел», hits — столько выстрелов за окно дают тревогу. Перебирает их --gun-sweep.
+ */
+const GUN = { conf: CONF.gunshot, hits: 1 };
 function boardVerdict(seq, topOf) {
   const ring = [];
-  let prevShot = false, verdictCls = OTHER, verdictDanger = false, lastTx = -1e9, packets = 0;
+  let prevShot = false, verdictCls = OTHER, verdictDanger = false, lastTx = -1e9;
   const sent = new Set();
-  let streak = 0, streakCls = -1;
   seq.forEach((r, i) => {
     const [top, conf] = topOf(r);
-    // Подтверждение кадром, как CLS_CONFIRM: выстрел — один кадр, остальное — несколько подряд.
-    const vote = DANGER[top] && conf >= 50;
-    streak = vote && top === streakCls ? streak + 1 : vote ? 1 : 0;
-    streakCls = vote ? top : -1;
-    const shot = vote && top === GUNSHOT && conf >= CONF.gunshot;
+    const shot = top === GUNSHOT && conf >= GUN.conf;
     const shotStart = shot && !prevShot;
     prevShot = shot;
-    ring.push({ cls: r[5] >= MIN_DB && top !== OTHER ? top : -1, conf, shot: shotStart });
+    ring.push({ cls: col(r, 5) >= MIN_DB && top !== OTHER ? top : -1, conf, shot: shotStart });
     if (ring.length > WINDOW) ring.shift();
-    const count = new Array(C).fill(0), sum = new Array(C).fill(0);
+    const count = new Array(N).fill(0), sum = new Array(N).fill(0);
     let heard = 0, danger = 0, shots = 0;
     for (const f of ring) {
       if (f.cls >= 0) { count[f.cls]++; sum[f.cls] += f.conf; heard++; if (DANGER[f.cls]) danger++; }
       if (f.shot) shots++;
     }
     let bestDanger = -1;
-    for (let k = 0; k < C; k++) if (DANGER[k] && count[k] && (bestDanger < 0 || count[k] > count[bestDanger])) bestDanger = k;
+    for (let k = 0; k < N; k++) if (DANGER[k] && count[k] && (bestDanger < 0 || count[k] > count[bestDanger])) bestDanger = k;
     if (verdictDanger && DANGER[verdictCls] && bestDanger >= 0 && count[verdictCls] * 100 >= count[bestDanger] * KEEP) bestDanger = verdictCls;
     let now = false;
     if (heard * FRAME_MS >= MIN_HEARD_MS && bestDanger >= 0 &&
         (danger * 100) / heard >= SHARE && sum[bestDanger] / count[bestDanger] >= CONF_K[bestDanger]) {
       verdictCls = bestDanger; now = true;
-    } else if (shots >= HITS) {
+    } else if (shots >= GUN.hits) {
       verdictCls = GUNSHOT; now = true;
     }
     const t = i * FRAME_MS;
-    if (now && (!verdictDanger || t - lastTx >= 5000)) { packets++; lastTx = t; sent.add(verdictCls); }
+    if (now && (!verdictDanger || t - lastTx >= 5000)) { lastTx = t; sent.add(verdictCls); }
     verdictDanger = now;
   });
   return [...sent];
 }
 
-const sequences = new Map();
-for (const r of test) {
-  const key = `${r[2]}:${r[3]}`;
-  if (!sequences.has(key)) sequences.set(key, []);
-  sequences.get(key).push(r);
+function sequencesOf(rows) {
+  const out = new Map();
+  for (const r of rows) {
+    const key = `${col(r, 2)}:${col(r, 3)}`;
+    if (!out.has(key)) out.set(key, []);
+    out.get(key).push(r);
+  }
+  return out;
 }
-function clipScores(topOf) {
-  const right = new Array(C).fill(0), all = new Array(C).fill(0);
+const sequences = sequencesOf(testRows);
+const valSequences = sequencesOf(valRows);
+function clipScores(topOf, seqs = sequences) {
+  const right = new Array(N).fill(0), all = new Array(N).fill(0);
   let safe = 0, falseAlarm = 0;
-  for (const seq of sequences.values()) {
-    const y = seq[0][0];
+  for (const seq of seqs.values()) {
+    const y = col(seq[0], 0);
     const sent = boardVerdict(seq, topOf);
     all[y]++;
     const ok = DANGER[y] ? sent.length > 0 && sent.every((c) => c === y) : sent.length === 0;
@@ -281,30 +431,72 @@ function clipScores(topOf) {
 }
 
 const pct = (x) => (x === null ? "  —" : `${String(Math.round(x * 100)).padStart(3)}%`);
-const wl = windowAccuracy(learnedTop), wr = windowAccuracy(rulesTop);
-const cl = clipScores(learnedTop), cr = clipScores(rulesTop);
-console.log(`\nПроверка на записях, которых модель не видела (${sequences.size} прогонов: записи × как есть / с колонки)\n`);
-console.log("класс       окна: правила → модель     записи: правила → модель   (записей)");
+
+// Резкость — по отложенным обучающим записям (valRows), не по проверочным.
+let TEMPERATURE = 1;
+let bestVal = -1;
+if (!LOADED) {
+  console.log(`\nРезкость ответа на ${valSequences.size} отложенных обучающих записях:`);
+  for (const T of [1, 0.8, 0.6, 0.5, 0.4, 0.3, 0.25, 0.2]) {
+    const s = clipScores(cnnTopAt(T), valSequences);
+    console.log(`  T ${T}: верный итог ${pct(s.total)}, ложные ${pct(s.falseAlarm)}`);
+    if (s.total > bestVal) { bestVal = s.total; TEMPERATURE = T; }
+  }
+  console.log(`  берём T = ${TEMPERATURE}`);
+}
+const cnnTop = cnnTopAt(TEMPERATURE);
+
+// --gun-sweep: какие пороги выстрела дают больше выстрелов без лишних ложных тревог.
+if (args.includes("--gun-sweep")) {
+  console.log(`\nПороги выстрела (отложенные обучающие записи | проверочные):`);
+  console.log("conf hits   выстрел  итог  ложные  |  выстрел  итог  ложные");
+  const chosen = { ...GUN };
+  for (const conf of [90, 80, 70, 60]) for (const hits of [2, 1]) {
+    Object.assign(GUN, { conf, hits });
+    const v = clipScores(cnnTop, valSequences), t = clipScores(cnnTop);
+    console.log(`${String(conf).padStart(4)} ${String(hits).padStart(4)}   ${pct(v.per[GUNSHOT])}  ${pct(v.total)}  ${pct(v.falseAlarm)}  |  ${pct(t.per[GUNSHOT])}  ${pct(t.total)}  ${pct(t.falseAlarm)}`);
+  }
+  Object.assign(GUN, chosen);
+}
+
+const models = [["правила", rulesTop], ...(mlp ? [["прежняя", mlpTop]] : []), ["CNN", cnnTop]];
+const scores = models.map(([name, topOf]) => ({ name, w: windowAccuracy(topOf), c: clipScores(topOf) }));
+const arrow = (pick) => scores.map(pick).join(" → ");
+console.log(`\nПроверка на записях, которых модель не видела (${sequences.size} прогонов: записи × как есть / с колонки)`);
+console.log(`Порядок в каждой колонке: ${scores.map((s) => s.name).join(" → ")}\n`);
+console.log("класс       окна                     записи (итог платы)        записей");
 SOUND_CLASSES.forEach((c, k) => {
-  console.log(`${c.padEnd(10)}  ${pct(wr.per[k])}  →  ${pct(wl.per[k])}              ${pct(cr.per[k])}  →  ${pct(cl.per[k])}        ${cl.all[k]}`);
+  console.log(`${c.padEnd(10)}  ${arrow((s) => pct(s.w.per[k])).padEnd(24)} ${arrow((s) => pct(s.c.per[k])).padEnd(26)} ${scores[0].c.all[k]}`);
 });
-console.log(`\nОкна, сбалансированная точность:  правила ${pct(wr.balanced)} → модель ${pct(wl.balanced)}`);
-console.log(`Записи, верный итог платы:        правила ${pct(cr.total)} → модель ${pct(cl.total)}`);
-console.log(`Ложные тревоги на безопасном:     правила ${pct(cr.falseAlarm)} → модель ${pct(cl.falseAlarm)}\n`);
+const cnn = scores[scores.length - 1], rules = scores[0];
+console.log(`\nОкна, сбалансированная точность:  ${arrow((s) => pct(s.w.balanced))}`);
+console.log(`Записи, верный итог платы:        ${arrow((s) => pct(s.c.total))}`);
+console.log(`Ложные тревоги на безопасном:     ${arrow((s) => pct(s.c.falseAlarm))}\n`);
 
 // ───────────────────────── запись модели ─────────────────────────
 if (args.includes("--write")) {
   const r6 = (a) => Array.from(a, (x) => Number(x.toFixed(6)));
-  const model = { inputs: MODEL_INPUTS, hidden: H, classes: C, mean: r6(mean), std: r6(std), w1: r6(P.w1), b1: r6(P.b1), w2: r6(P.w2), b2: r6(P.b2) };
-  const stamp = `окна ${pct(wl.balanced).trim()}, записи ${pct(cl.total).trim()}, ложные ${pct(cl.falseAlarm).trim()} (было ${pct(cr.total).trim()} / ${pct(cr.falseAlarm).trim()})`;
+  // Резкость вшивается в последний слой: логиты / T — те же веса, делённые на T.
+  const scale = (name) => (name.startsWith("d2") ? 1 / TEMPERATURE : 1);
+  const part = (name) => r6(params.subarray(at[name].from, at[name].from + at[name].size).map((v) => v * scale(name)));
+  const model = {
+    frames: cfg.T, channels: cfg.C, kernel: cfg.K, f1: cfg.F1, f2: cfg.F2, windowInputs: cfg.W, hidden: cfg.H, classes: N,
+    seqMean: r6(seqMean), seqStd: r6(seqStd), winMean: r6(winMean), winStd: r6(winStd),
+    c1w: part("c1w"), c1b: part("c1b"), c2w: part("c2w"), c2b: part("c2b"),
+    d1w: part("d1w"), d1b: part("d1b"), d2w: part("d2w"), d2b: part("d2b"),
+  };
+  const stamp = `окна ${pct(cnn.w.balanced).trim()}, записи ${pct(cnn.c.total).trim()}, ложные ${pct(cnn.c.falseAlarm).trim()} (правила ${pct(rules.c.total).trim()} / ${pct(rules.c.falseAlarm).trim()})`;
   writeFileSync(path.join(ROOT, "src/lib/audio/learnedModel.ts"),
     `// Пишет npm run train -- --write. Не править руками.\n// Проверка на невиданных записях: ${stamp}.\nimport type { LearnedModel } from "./learned";\n\n` +
     `export const LEARNED_MODEL: LearnedModel | null = ${JSON.stringify(model)};\n`);
-  const arr = (name, a) => `static const float ${name}[${a.length}] = {${r6(a).join(",")}};\n`;
+  const arr = (name, a) => `static const float ${name}[${a.length}] = {${a.join(",")}};\n`;
   writeFileSync(path.join(ROOT, "firmware/qorgau_sensor_lora/learned_model.h"),
     `// Пишет npm run train -- --write. Не править руками: те же веса, что в src/lib/audio/learnedModel.ts.\n` +
     `// Проверка на невиданных записях: ${stamp}.\n#pragma once\n\n` +
-    `#define LM_INPUTS ${MODEL_INPUTS}\n#define LM_HIDDEN ${H}\n#define LM_CLASSES ${C}\n\n` +
-    arr("LM_MEAN", mean) + arr("LM_STD", std) + arr("LM_W1", P.w1) + arr("LM_B1", P.b1) + arr("LM_W2", P.w2) + arr("LM_B2", P.b2));
+    `#define LM_FRAMES ${cfg.T}\n#define LM_CHANNELS ${cfg.C}\n#define LM_KERNEL ${cfg.K}\n#define LM_F1 ${cfg.F1}\n#define LM_F2 ${cfg.F2}\n` +
+    `#define LM_WIN ${cfg.W}\n#define LM_HIDDEN ${cfg.H}\n#define LM_CLASSES ${N}\n\n` +
+    arr("LM_SEQ_MEAN", model.seqMean) + arr("LM_SEQ_STD", model.seqStd) + arr("LM_WIN_MEAN", model.winMean) + arr("LM_WIN_STD", model.winStd) +
+    arr("LM_C1W", model.c1w) + arr("LM_C1B", model.c1b) + arr("LM_C2W", model.c2w) + arr("LM_C2B", model.c2b) +
+    arr("LM_D1W", model.d1w) + arr("LM_D1B", model.d1b) + arr("LM_D2W", model.d2w) + arr("LM_D2B", model.d2b));
   console.log("Модель записана: src/lib/audio/learnedModel.ts и firmware/qorgau_sensor_lora/learned_model.h\n");
 }

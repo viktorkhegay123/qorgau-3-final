@@ -78,6 +78,9 @@ export interface WindowFeatures {
    * нарезки на кадры, а не звука.
    */
   crest: number;
+
+  /** Сами кадры окна, старый первым — из них обученная модель строит спектрограмму. */
+  frames: readonly Features[];
 }
 
 /**
@@ -164,6 +167,7 @@ export function summarise(frames: readonly Features[]): WindowFeatures {
     centroid: mean((f) => f.centroid),
     tonal: mean((f) => f.tonal),
     crest: frames.reduce((best, f) => (f.rms > best.rms ? f : best), frames[0]).crest,
+    frames: frames.slice(),
   };
 }
 
