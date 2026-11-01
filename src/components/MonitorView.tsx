@@ -9,6 +9,7 @@ import { DeviceList } from "@/components/DeviceList";
 import { DeviceMap, type LatLng } from "@/components/DeviceMap";
 import { DevicePanel } from "@/components/DevicePanel";
 import { TrapAlertsFeed } from "@/components/LoraAlertsPanel";
+import { formatNodeId } from "@/lib/lora/textPacket";
 import { LoraNetworkPanel } from "@/components/LoraNetworkPanel";
 import { LoraNetworkLayer } from "@/components/lora/LoraNetworkLayer";
 import { Header, type ConnectionState } from "@/components/Header";
@@ -90,6 +91,18 @@ export function MonitorView() {
   const mapRef = useRef<MapRef | null>(null);
   // Тревоги «Симуляции» видны только в списке: на карте событий и в тепловой карте их нет.
   const realLoraAlerts = useMemo(() => lora.alerts.filter((alert) => !alert.simulated), [lora.alerts]);
+  // Тревоги ловушек для меток на спектрограмме панели «Датчики».
+  const trapEvents = useMemo(
+    () =>
+      lora.alerts.map((alert) => ({
+        id: alert.id,
+        at: Math.min(Date.now(), Date.parse(alert.receivedAt)),
+        sound: alert.sound,
+        confidence: alert.confidence,
+        node: formatNodeId(alert.nodeId),
+      })),
+    [lora.alerts],
+  );
   const wildlife = useWildlifeLayers(realLoraAlerts, mapRef);
   const wildlifeLayerIds = useMemo(
     () => [OVERLAP_FILL_ID, ...(wildlife.catalog?.species ?? []).map((species) => habitatFillId(species.id))],
@@ -736,6 +749,7 @@ export function MonitorView() {
               onSensitivityChange={setSensitivity}
               onEnsureDevice={ensureLaptopDevice}
               trapAlertsKey={lora.alerts[0]?.id ?? null}
+              trapEvents={trapEvents}
               trapAlerts={
                 lora.available && (
                   <TrapAlertsFeed

@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 
 import type { Board, BoardsResult } from "@/hooks/useBoards";
-import { AudioVisualizer } from "@/components/AudioVisualizer";
+import { AudioVisualizer, type TrapEvent } from "@/components/AudioVisualizer";
 import { useDebugMode } from "@/context/DebugModeContext";
 import { useLang } from "@/context/LanguageContext";
 import { tr } from "@/lib/i18n";
@@ -76,8 +76,10 @@ interface SensorPanelProps {
   onEnsureDevice?: () => string | null;
   /** Лента тревог ловушек по LoRa — вкладка «Ловушки» прямо в поле графика. */
   trapAlerts?: ReactNode;
-  /** id последней тревоги: новая, а звука нет — график сам открывает «Ловушки». */
+  /** id последней тревоги: новая, а звука нет — график сам открывает спектрограмму. */
   trapAlertsKey?: string | null;
+  /** Те же тревоги меткой на шкале времени спектрограммы. */
+  trapEvents?: TrapEvent[];
 }
 
 /**
@@ -260,6 +262,7 @@ export function SensorPanel({
   onEnsureDevice,
   trapAlerts,
   trapAlertsKey = null,
+  trapEvents,
 }: SensorPanelProps) {
   const [micOn, setMicOn] = useState(false);
   // Автоусиление микрофона ноутбука. Включено по умолчанию; выбор помнится.
@@ -688,6 +691,7 @@ export function SensorPanel({
                 onExpand={() => setModalOpen(true)}
                 traps={trapAlerts}
                 trapsKey={trapAlertsKey}
+                trapEvents={trapEvents}
               />
             </div>
 

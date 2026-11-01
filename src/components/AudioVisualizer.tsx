@@ -34,6 +34,17 @@ import {
 /** «traps» — не звук, а лента тревог ловушек по LoRa: по радио приходит только вердикт. */
 export type VisualizerMode = "spectrogram" | "spectrum" | "level" | "traps";
 
+/** Тревога ловушки на шкале спектрограммы: когда пришла, что и откуда. */
+export interface TrapEvent {
+  id: string;
+  /** Время прихода, мс (Date.now()). */
+  at: number;
+  sound: SoundClass;
+  confidence: number;
+  /** Подпись ловушки, «QRG-001». */
+  node: string;
+}
+
 export interface AudioVisualizerProps {
   /** Live sound information from current device */
   live?: LiveInfo | null;
@@ -55,8 +66,10 @@ export interface AudioVisualizerProps {
   compact?: boolean;
   /** Лента тревог ловушек для вкладки «Ловушки»; нет — нет и вкладки. */
   traps?: ReactNode;
-  /** Меняется с каждой новой тревогой: пока звука нет, график сам переключается на «Ловушки». */
+  /** Меняется с каждой новой тревогой: пока звука нет, график сам открывает спектрограмму. */
   trapsKey?: string | null;
+  /** Тревоги ловушек — рисуются метками на шкале времени спектрограммы. */
+  trapEvents?: TrapEvent[];
 }
 
 const WINDOW_S = 10;
@@ -98,12 +111,13 @@ export function AudioVisualizer({
   compact = false,
   traps,
   trapsKey = null,
+  trapEvents,
 }: AudioVisualizerProps) {
   const [mode, setMode] = useState<VisualizerMode>(defaultMode);
   const onlineRef = useRef(false);
   // Новая тревога с ловушки, а своего звука нет — показываем её. Звук идёт — вкладку не трогаем.
   useEffect(() => {
-    if (traps && trapsKey && !onlineRef.current) setMode("traps");
+    if (trapsKey && !onlineRef.current) setMode("spectrogram");
     // eslint-disable-next-line react-hooks/exhaustive-deps -- только на новую тревогу
   }, [trapsKey]);
   const [gain, setGain] = useState<number>(1);
@@ -123,6 +137,8 @@ export function AudioVisualizer({
   const frozenRef = useRef(frozen);
   frozenRef.current = frozen;
   const compactRef = useRef(compact);
+  const trapEventsRef = useRef<TrapEvent[]>(trapEvents ?? []);
+  trapEventsRef.current = trapEvents ?? [];
   compactRef.current = compact;
   const gainRef = useRef(gain);
   gainRef.current = gain;
@@ -400,6 +416,38 @@ export function AudioVisualizer({
           runConf = Math.max(runConf, confHist[i]);
         }
         flush(COLS);
+
+        // Тревоги ловушек по LoRa: звука по радио нет, только вердикт — метка в момент
+        // прихода, цвет класса во всю высоту и на ленте, подпись «класс % · ловушка».
+        const nowMs = Date.now();
+        for (const ev of trapEventsRef.current) {
+          const age = Math.max(0, nowMs - ev.at) / 1000;
+          if (age > WINDOW_S) continue;
+          const x = x0 + pw * (1 - age / WINDOW_S);
+          const c = CLASS_COLORS[ev.sound];
+          const band = Math.min(18, x - x0);
+          ctx.fillStyle = hexToRgba(c, 0.22);
+          ctx.fillRect(x - band, y0, band, ph);
+          ctx.fillStyle = hexToRgba(c, 0.95);
+          ctx.fillRect(Math.min(x0 + pw - 2, x - 1), y0, 2, ph);
+          ctx.fillRect(x - band, y0 + ph + 4, band, STRIP_H);
+          const text = `${SOUND_CLASS_LABELS[ev.sound]} ${ev.confidence}% · ${ev.node}`;
+          ctx.font = "600 10.5px -apple-system, BlinkMacSystemFont, 'SF Pro Text', Inter, sans-serif";
+          const tw = ctx.measureText(text).width + 12;
+          const lx = Math.max(x0 + 2, Math.min(x - tw - 3, x0 + pw - tw - 2));
+          ctx.fillStyle = "rgba(0, 0, 0, 0.6)";
+          ctx.beginPath();
+          if (typeof ctx.roundRect === "function") ctx.roundRect(lx, y0 + 4, tw, 16, 8);
+          else ctx.rect(lx, y0 + 4, tw, 16);
+          ctx.fill();
+          ctx.fillStyle = c;
+          ctx.fillRect(lx + 5, y0 + 10, 4, 4);
+          ctx.fillStyle = "#fff";
+          ctx.textAlign = "left";
+          ctx.textBaseline = "middle";
+          ctx.fillText(text, lx + 12, y0 + 12.5);
+          ctx.font = FONT;
+        }
         drawTimeAxis();
       } else if (curMode === "level") {
         const yOfDb = (db: number) => y0 + ph * (1 - dbToFraction(db));
@@ -497,7 +545,8 @@ export function AudioVisualizer({
         ctx.stroke(curve);
       }
 
-      if (!hasAudio) {
+      const trapShown = curMode === "spectrogram" && trapEventsRef.current.some((ev) => Date.now() - ev.at <= WINDOW_S * 1000);
+      if (!hasAudio && !trapShown) {
         ctx.fillStyle = "rgba(255, 255, 255, 0.4)";
         ctx.textAlign = "center";
         ctx.textBaseline = "middle";
