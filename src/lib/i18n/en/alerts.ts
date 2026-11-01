@@ -2,6 +2,7 @@
 export const ALERTS: Record<string, string> = {
   "Тревоги по LoRa": "LoRa alerts",
   "Ловушки": "Traps",
+  "Ловушка · по радио": "Trap · over radio",
   "Ловушки молчат: тревог по LoRa пока не было.": "Traps are quiet: no LoRa alerts yet.",
   "Хранилище во временной памяти: события пропадут при перезапуске.":
     "Events are kept in temporary memory and will be lost on restart.",

@@ -3,6 +3,7 @@ import { SOUND_CLASSES, type SoundClass } from "@/lib/types";
 /**
  * Текстовые пакеты звуколовушки (firmware/qorgau_sensor_lora), их принимает firmware/lora_receiver.
  *
+ *   Тревога v3:  Q,<origin>,<seq>,<class>,<conf%>,<lat>,<lon>,<fp>,<ttl>,<path>
  *   Тревога v2:  Q,<origin>,<seq>,<class>,<conf%>,<lat>,<lon>,<ttl>,<path>
  *   Маяк:        B,<origin>,<seq>,<lat>,<lon>,<batt>,<ttl>,<path>
  *   Тревога v1:  Q,<origin>,<seq>,<class>,<conf%>,<lat>,<lon>   (ttl 0, путь пустой)
@@ -13,8 +14,41 @@ import { SOUND_CLASSES, type SoundClass } from "@/lib/types";
  * path — ретрансляторы по порядку, «<id>:<rssi>», через «/»; rssi — с каким
  * уровнем этот ретранслятор услышал предыдущий узел. Не больше трёх.
  * Нет GPS-фикса — прошивка шлёт 0,0: координат тогда нет (null).
+ * fp — отпечаток услышанного (loraFingerprint в прошивке): 28 символов из
+ * FP_ALPHA, по числу 0..63 на символ — 16 полос спектра окна (дБ от −40 до 0) и
+ * 12 точек громкости по 128 мс (дБFS от −90 до 0). Пустой fp — его нет.
  * Двенадцатибайтный бинарный формат — в ./packet.ts, это другой канал.
  */
+
+const FP_ALPHA = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz-_";
+const FP_BANDS = 16;
+const FP_ENV = 12;
+
+/** Что ловушка слышала перед тревогой: по нему сайт рисует звук на спектрограмме. */
+export interface Fingerprint {
+  /** 16 полос спектра окна, доли (сумма 1) — как bands у кадра платы. */
+  bands: number[];
+  /** Громкость, дБFS, 12 точек по 128 мс, старая первой. */
+  env: number[];
+}
+
+/** Декодирует отпечаток; пустой — undefined, испорченный — null (пакет тогда отвергается). */
+function fingerprint(text: string): Fingerprint | null | undefined {
+  if (text === "") return undefined;
+  if (text.length !== FP_BANDS + FP_ENV) return null;
+  const q: number[] = [];
+  for (const ch of text) {
+    const v = FP_ALPHA.indexOf(ch);
+    if (v < 0) return null;
+    q.push(v / 63);
+  }
+  const power = q.slice(0, FP_BANDS).map((f) => Math.pow(10, (-40 + 40 * f) / 10));
+  const total = power.reduce((a, b) => a + b, 0);
+  return {
+    bands: power.map((v) => v / total),
+    env: q.slice(FP_BANDS).map((f) => -90 + 90 * f),
+  };
+}
 
 /** Один ретранслятор на пути пакета. */
 export interface PathHop {
@@ -35,6 +69,8 @@ export interface TextPacket {
   /** Сколько ещё ретрансляций разрешено; у пакета v1 — 0. */
   ttl: number;
   path: PathHop[];
+  /** Отпечаток звука (v3); у прежних пакетов его нет. */
+  fingerprint?: Fingerprint;
 }
 
 export interface BeaconPacket {
@@ -100,10 +136,14 @@ function split(raw: unknown): string[] | null {
   return raw.trim().split(",");
 }
 
-/** Разбирает и проверяет тревогу (v2 или v1). Любое отклонение от формата — null, а не «почти верные» данные. */
+/** Разбирает и проверяет тревогу (v3, v2 или v1). Любое отклонение от формата — null, а не «почти верные» данные. */
 export function parseTextPacket(raw: string): TextPacket | null {
-  const parts = split(raw);
-  if (!parts || parts[0] !== "Q" || (parts.length !== 7 && parts.length !== 9)) return null;
+  const all = split(raw);
+  if (!all || all[0] !== "Q" || (all.length !== 7 && all.length !== 9 && all.length !== 10)) return null;
+  // v3: отпечаток стоит перед ttl — вынимаем его, остальное разбирается как v2.
+  const fp = all.length === 10 ? fingerprint(all[7]) : undefined;
+  if (fp === null) return null;
+  const parts = all.length === 10 ? [...all.slice(0, 7), ...all.slice(8)] : all;
   const [, node, seq, cls, conf, latText, lngText, ttlText, pathText] = parts;
 
   const nodeId = uint(node, 0xffffffff);
@@ -119,7 +159,7 @@ export function parseTextPacket(raw: string): TextPacket | null {
   const hops = parts.length === 9 ? route(ttlText, pathText, nodeId) : { ttl: 0, path: [] };
   if (!hops) return null;
 
-  return { kind: "Q", nodeId, seq: sequence, sound: cls as SoundClass, confidence, ...at, ...hops };
+  return { kind: "Q", nodeId, seq: sequence, sound: cls as SoundClass, confidence, ...at, ...hops, ...(fp ? { fingerprint: fp } : {}) };
 }
 
 /** Разбирает маяк ловушки «B,…». Строго, как и тревогу. */

@@ -76,8 +76,6 @@ interface SensorPanelProps {
   onEnsureDevice?: () => string | null;
   /** Лента тревог ловушек по LoRa — вкладка «Ловушки» прямо в поле графика. */
   trapAlerts?: ReactNode;
-  /** id последней тревоги: новая, а звука нет — график сам открывает спектрограмму. */
-  trapAlertsKey?: string | null;
   /** Те же тревоги меткой на шкале времени спектрограммы. */
   trapEvents?: TrapEvent[];
 }
@@ -261,7 +259,6 @@ export function SensorPanel({
   onSensitivityChange,
   onEnsureDevice,
   trapAlerts,
-  trapAlertsKey = null,
   trapEvents,
 }: SensorPanelProps) {
   const [micOn, setMicOn] = useState(false);
@@ -690,7 +687,6 @@ export function SensorPanel({
                 defaultMode="spectrogram"
                 onExpand={() => setModalOpen(true)}
                 traps={trapAlerts}
-                trapsKey={trapAlertsKey}
                 trapEvents={trapEvents}
               />
             </div>

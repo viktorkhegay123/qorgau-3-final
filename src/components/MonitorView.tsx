@@ -9,7 +9,7 @@ import { DeviceList } from "@/components/DeviceList";
 import { DeviceMap, type LatLng } from "@/components/DeviceMap";
 import { DevicePanel } from "@/components/DevicePanel";
 import { TrapAlertsFeed } from "@/components/LoraAlertsPanel";
-import { formatNodeId } from "@/lib/lora/textPacket";
+import { formatNodeId, parseTextPacket } from "@/lib/lora/textPacket";
 import { LoraNetworkPanel } from "@/components/LoraNetworkPanel";
 import { LoraNetworkLayer } from "@/components/lora/LoraNetworkLayer";
 import { Header, type ConnectionState } from "@/components/Header";
@@ -100,6 +100,7 @@ export function MonitorView() {
         sound: alert.sound,
         confidence: alert.confidence,
         node: formatNodeId(alert.nodeId),
+        fingerprint: parseTextPacket(alert.raw)?.fingerprint,
       })),
     [lora.alerts],
   );
@@ -748,7 +749,6 @@ export function MonitorView() {
               sensitivity={sensitivity}
               onSensitivityChange={setSensitivity}
               onEnsureDevice={ensureLaptopDevice}
-              trapAlertsKey={lora.alerts[0]?.id ?? null}
               trapEvents={trapEvents}
               trapAlerts={
                 lora.available && (

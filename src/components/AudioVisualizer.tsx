@@ -26,6 +26,7 @@ import {
   type LiveInfo,
   type SoundClass,
 } from "@/lib/types";
+import type { Fingerprint } from "@/lib/lora/textPacket";
 
 /**
  * Спектрограмма — что звучало за последние 10 секунд (частота по вертикали, громкость цветом),
@@ -43,7 +44,14 @@ export interface TrapEvent {
   confidence: number;
   /** Подпись ловушки, «QRG-001». */
   node: string;
+  /** Отпечаток услышанного (полосы и громкость): из него график проигрывает звук. */
+  fingerprint?: Fingerprint;
 }
+
+/** Отпечаток — 12 точек громкости по 128 мс: столько длится проигрывание тревоги на графике. */
+const REPLAY_SLOT_MS = 128;
+/** Сколько после последней тревоги шкала идёт сама, без звука: ловушки «в эфире». */
+const TRAPS_LIVE_MS = 60_000;
 
 export interface AudioVisualizerProps {
   /** Live sound information from current device */
@@ -66,8 +74,6 @@ export interface AudioVisualizerProps {
   compact?: boolean;
   /** Лента тревог ловушек для вкладки «Ловушки»; нет — нет и вкладки. */
   traps?: ReactNode;
-  /** Меняется с каждой новой тревогой: пока звука нет, график сам открывает спектрограмму. */
-  trapsKey?: string | null;
   /** Тревоги ловушек — рисуются метками на шкале времени спектрограммы. */
   trapEvents?: TrapEvent[];
 }
@@ -110,16 +116,9 @@ export function AudioVisualizer({
   className = "",
   compact = false,
   traps,
-  trapsKey = null,
   trapEvents,
 }: AudioVisualizerProps) {
   const [mode, setMode] = useState<VisualizerMode>(defaultMode);
-  const onlineRef = useRef(false);
-  // Новая тревога с ловушки, а своего звука нет — показываем её. Звук идёт — вкладку не трогаем.
-  useEffect(() => {
-    if (trapsKey && !onlineRef.current) setMode("spectrogram");
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- только на новую тревогу
-  }, [trapsKey]);
   const [gain, setGain] = useState<number>(1);
   const [frozen, setFrozen] = useState<boolean>(false);
   const [analyserActive, setAnalyserActive] = useState<boolean>(false);
@@ -255,6 +254,68 @@ export function AudioVisualizer({
         column.set(rowsFromBands(info.bands, info.rms, rowMap));
         return { rms: info.rms, peak: Math.min(0, info.rms + 8) };
       }
+      return acquireTrap();
+    };
+
+    // Ловушка по радио: звука нет, есть отпечаток — 16 полос и громкость за 1,5 с.
+    // Свежая тревога проигрывается через тот же путь, что кадры платы по USB, —
+    // и спектрограмма, и спектр, и уровень видят её как звук. Между тревогами шкала
+    // идёт дальше тишиной, пока ловушки «в эфире» (TRAPS_LIVE_MS).
+    // col — сколько колонок кусок уже занял: считаем колонками, не часами, иначе на медленном
+    // ноутбуке (мало кадров в секунду) полторы секунды звука сжимались бы в полоску.
+    let replay: { ev: TrapEvent; fp: Fingerprint; col: number } | null = null;
+    const replayed = new Set<string>();
+    let override: { index: number; conf: number } | null = null;
+    const acquireTrap = (): { rms: number; peak: number } | null => {
+      override = null;
+      const events = trapEventsRef.current;
+      if (events.length === 0) return null;
+      const wall = Date.now();
+      if (replay && (replay.col / COL_HZ) * 1000 >= replay.fp.env.length * REPLAY_SLOT_MS) replay = null;
+      if (!replay) {
+        // Свежие тревоги — по очереди, старая первой; давние (открыли страницу позже) — нет.
+        // 12 с, а не меньше: фоновая вкладка опрашивает сервер реже, чем раз в 1,5 с.
+        for (let k = events.length - 1; k >= 0; k -= 1) {
+          const ev = events[k];
+          if (replayed.has(ev.id)) continue;
+          if (!ev.fingerprint || wall - ev.at > 12_000) {
+            replayed.add(ev.id);
+            continue;
+          }
+          replayed.add(ev.id);
+          replay = { ev, fp: ev.fingerprint, col: 0 };
+          break;
+        }
+      }
+      if (replay) {
+        const env = replay.fp.env;
+        const t = ((replay.col++ / COL_HZ) * 1000) / REPLAY_SLOT_MS;
+        const i = Math.min(env.length - 1, Math.floor(t));
+        const j = Math.min(env.length - 1, i + 1);
+        const rms = env[i] + (env[j] - env[i]) * (t - i);
+        if (!rowMap || mapKey !== "esp") {
+          rowMap = buildRowMap(ROWS, 16000, 1024);
+          mapKey = "esp";
+        }
+        // Цвет — с автоусилением: самая громкая точка отпечатка выходит на −6 дБ. Ловушка
+        // слышит лес издалека, и честные −30 дБ на спектрограмме почти чёрные. Уровень — честный.
+        const boost = Math.max(0, -6 - Math.max(...env));
+        // Строки — в дБ, а не в долях: у отпечатка 16 полос, и линейная шкала оставляла
+        // видимыми одну-две, остальное тонуло в чёрном. −60…0 дБ на всю палитру.
+        // rowsFromBands режет сверху на 255 — берём его на −60 дБ, где до потолка далеко, и возвращаем 60 дБ.
+        const lin = rowsFromBands(replay.fp.bands, -60, rowMap);
+        for (let r = 0; r < ROWS; r += 1) {
+          const db = 20 * Math.log10(Math.max(1e-9, lin[r] / 255)) + 60 + rms + boost;
+          column[r] = Math.max(0, Math.min(255, 40 + ((db + 60) / 60) * 215));
+        }
+        override = { index: SOUND_CLASSES.indexOf(replay.ev.sound), conf: replay.ev.confidence };
+        return { rms, peak: Math.min(0, Math.max(...env) + 6) };
+      }
+      if (wall - events[0].at < TRAPS_LIVE_MS) {
+        column.fill(0);
+        override = { index: NO_CLASS, conf: 0 };
+        return { rms: -100, peak: -100 };
+      }
       return null;
     };
 
@@ -275,8 +336,8 @@ export function AudioVisualizer({
       const prev = rmsHist[(head + COLS - 1) % COLS];
       rmsHist[head] = prev <= -99 || got.rms > prev ? got.rms : prev + (got.rms - prev) * 0.4;
       peakHist[head] = got.peak;
-      classHist[head] = classRef.current.index;
-      confHist[head] = classRef.current.conf;
+      classHist[head] = (override ?? classRef.current).index;
+      confHist[head] = (override ?? classRef.current).conf;
       rmsNow = got.rms;
       head = (head + 1) % COLS;
       return true;
@@ -420,32 +481,41 @@ export function AudioVisualizer({
         // Тревоги ловушек по LoRa: звука по радио нет, только вердикт — метка в момент
         // прихода, цвет класса во всю высоту и на ленте, подпись «класс % · ловушка».
         const nowMs = Date.now();
-        for (const ev of trapEventsRef.current) {
+        let labelRow = 0;
+        for (const ev of [...trapEventsRef.current].reverse()) {
           const age = Math.max(0, nowMs - ev.at) / 1000;
           if (age > WINDOW_S) continue;
+          const ly = y0 + 4 + (labelRow++ % 3) * 19;
           const x = x0 + pw * (1 - age / WINDOW_S);
           const c = CLASS_COLORS[ev.sound];
-          const band = Math.min(18, x - x0);
-          ctx.fillStyle = hexToRgba(c, 0.22);
-          ctx.fillRect(x - band, y0, band, ph);
+          if (!ev.fingerprint) {
+            // Звука нет (прежняя прошивка) — хотя бы полоса цвета класса.
+            const band = Math.min(18, x - x0);
+            ctx.fillStyle = hexToRgba(c, 0.22);
+            ctx.fillRect(x - band, y0, band, ph);
+            ctx.fillRect(x - band, y0 + ph + 4, band, STRIP_H);
+          }
+          ctx.save();
+          ctx.shadowColor = c;
+          ctx.shadowBlur = 10;
           ctx.fillStyle = hexToRgba(c, 0.95);
           ctx.fillRect(Math.min(x0 + pw - 2, x - 1), y0, 2, ph);
-          ctx.fillRect(x - band, y0 + ph + 4, band, STRIP_H);
+          ctx.restore();
           const text = `${SOUND_CLASS_LABELS[ev.sound]} ${ev.confidence}% · ${ev.node}`;
           ctx.font = "600 10.5px -apple-system, BlinkMacSystemFont, 'SF Pro Text', Inter, sans-serif";
           const tw = ctx.measureText(text).width + 12;
-          const lx = Math.max(x0 + 2, Math.min(x - tw - 3, x0 + pw - tw - 2));
+          const lx = Math.max(x0 + 2, Math.min(ev.fingerprint ? x + 4 : x - tw - 3, x0 + pw - tw - 2));
           ctx.fillStyle = "rgba(0, 0, 0, 0.6)";
           ctx.beginPath();
-          if (typeof ctx.roundRect === "function") ctx.roundRect(lx, y0 + 4, tw, 16, 8);
-          else ctx.rect(lx, y0 + 4, tw, 16);
+          if (typeof ctx.roundRect === "function") ctx.roundRect(lx, ly, tw, 16, 8);
+          else ctx.rect(lx, ly, tw, 16);
           ctx.fill();
           ctx.fillStyle = c;
-          ctx.fillRect(lx + 5, y0 + 10, 4, 4);
+          ctx.fillRect(lx + 5, ly + 6, 4, 4);
           ctx.fillStyle = "#fff";
           ctx.textAlign = "left";
           ctx.textBaseline = "middle";
-          ctx.fillText(text, lx + 12, y0 + 12.5);
+          ctx.fillText(text, lx + 12, ly + 8.5);
           ctx.font = FONT;
         }
         drawTimeAxis();
@@ -650,9 +720,12 @@ export function AudioVisualizer({
   const isEsp = live?.source === "esp32";
   const db = live?.rms !== undefined && live.rms > -95 ? Math.round(live.rms) : null;
   const level = db !== null ? `${String(db).replace("-", "−")} ${t("дБ")}` : "";
+  const trapsLive = (trapEvents ?? []).some((ev) => Date.now() - ev.at < TRAPS_LIVE_MS);
   const sourceLabel = frozen
     ? t("ЗАМОРОЖЕНО")
-    : isEsp
+    : !isEsp && !analyserActive && trapsLive
+      ? t("Ловушка · по радио")
+      : isEsp
       ? `ESP32${level ? ` · ${level}` : ""}`
       : analyserActive
         ? level || t("В эфире")
@@ -660,7 +733,6 @@ export function AudioVisualizer({
           ? t("Датчик")
           : t("Ожидание звука");
   const online = analyserActive || Boolean(live && Date.now() - live.at < 3000);
-  onlineRef.current = online;
   const MODES: { id: VisualizerMode; label: string }[] = [
     { id: "spectrogram", label: t("Спектрограмма") },
     { id: "spectrum", label: t("Спектр") },

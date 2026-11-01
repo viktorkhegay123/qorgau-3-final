@@ -299,4 +299,20 @@ const bigDup = ingestPacket(
 );
 assert.equal(bigDup.duplicate, true);
 
+// v3: отпечаток звука перед ttl — 16 полос и 12 точек громкости по символу.
+{
+  const fp = "_".repeat(16) + "0".repeat(6) + "_".repeat(6);
+  const v3 = parseTextPacket(`Q,1,44,chainsaw,88,43.238200,76.945600,${fp},1,2:-97`);
+  assert.equal(v3.sound, "chainsaw");
+  assert.equal(v3.ttl, 1);
+  assert.deepEqual(v3.path, [{ nodeId: 2, rssi: -97 }]);
+  assert.equal(v3.fingerprint.bands.length, 16);
+  assert.ok(Math.abs(v3.fingerprint.bands.reduce((a, b) => a + b, 0) - 1) < 1e-9, "полосы — доли, сумма 1");
+  assert.deepEqual(v3.fingerprint.env, [...Array(6).fill(-90), ...Array(6).fill(0)]);
+  // пустой отпечаток — пакет принят без него; испорченный — отвергнут
+  assert.equal(parseTextPacket("Q,1,45,dog,70,0,0,,2,").fingerprint, undefined);
+  assert.equal(parseTextPacket("Q,1,46,dog,70,0,0,abc,2,"), null);
+  assert.equal(parseTextPacket(`Q,1,47,dog,70,0,0,${"!".repeat(28)},2,`), null);
+}
+
 console.log("OK: LoRa text packet, receiver lines, relay network");

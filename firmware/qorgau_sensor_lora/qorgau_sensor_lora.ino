@@ -1797,13 +1797,16 @@ static void pollBattery() {
 
 // ═══════════════════════════ LoRa ═════════════════════════════════
 // Два пакета, обычный ASCII до LORA_PKT_MAX байт (их же разбирает сайт, src/lib/lora):
-//   тревога: Q,<ловушка>,<seq>,<класс>,<conf%>,<lat>,<lon>,<ttl>,<путь>
-//            Q,1,42,gunshot,91,43.238200,76.945600,2,
+//   тревога: Q,<ловушка>,<seq>,<класс>,<conf%>,<lat>,<lon>,<отпечаток>,<ttl>,<путь>
+//            Q,1,42,gunshot,91,43.238200,76.945600,LMNOPQRSTUVWXYZabcdefghi4567,2,
 //   маяк:    B,<ловушка>,<seq>,<lat>,<lon>,<заряд%>,<ttl>,<путь>
 //            B,1,43,43.238200,76.945600,-1,2,
 // <ловушка> — число из «QRG-007» → 7; seq — общий счётчик Q и B, +1 на каждый свой пакет;
 // lat/lon — последняя достоверная точка GPS с этого включения, нет фикса — 0.000000;
 // заряд -1 — не измеряется; ttl — сколько пересылок ещё разрешено;
+// отпечаток — что ловушка слышала (loraFingerprint): 16 полос спектра окна и 12 точек
+// громкости за последние ~1,5 с, по символу на число. Сайт рисует из него звук на
+// спектрограмме: самого звука по радио не передать. Стоит до ttl — пересылка его не трогает.
 // путь — кто уже переслал: «2:-97/3:-88» (номер ретранслятора : RSSI, с которым он
 // услышал предыдущий шаг). Свой пакет уходит с пустым путём — строка кончается запятой.
 //
@@ -1812,7 +1815,39 @@ static void pollBattery() {
 // (0,3–0,8 с на SF9) — он держит эту задачу, а не loop(): аудио-цикл лишь кладёт
 // тревогу в очередь и сразу возвращается. Между передачами радио в приёме, не во сне.
 #if LORA_ENABLED
-struct LoraAlert { uint8_t cls; uint8_t conf; double lat; double lng; };
+#define LORA_FP_BANDS 16
+#define LORA_FP_ENV   12
+#define LORA_FP_LEN   (LORA_FP_BANDS + LORA_FP_ENV)
+struct LoraAlert { uint8_t cls; uint8_t conf; double lat; double lng; char fp[LORA_FP_LEN + 1]; };
+
+// 64 печатных символа без «,», «"» и «\»: число 0..63 — один символ.
+static const char LORA_FP_ALPHA[] = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz-_";
+
+static char loraFpChar(float v, float lo, float hi) {
+  int q = (int)lroundf((v - lo) / (hi - lo) * 63.0f);
+  return LORA_FP_ALPHA[q < 0 ? 0 : (q > 63 ? 63 : q)];
+}
+
+/**
+ * Отпечаток звука для тревоги (зовётся из loop(), ядро 1 — там же живёт окно).
+ * Полосы — профиль спектра окна (win.bands, сумма 1) в дБ от −40 до 0; громкость —
+ * 12 точек по два кадра (128 мс) за последние 24 кадра, дБFS от −90 до 0.
+ */
+static void loraFingerprint(char *out) {
+  for (int b = 0; b < LORA_FP_BANDS; b++) {
+    float p = win.bands[b] > 1e-4f ? win.bands[b] : 1e-4f;
+    out[b] = loraFpChar(10.0f * log10f(p), -40.0f, 0.0f);
+  }
+  for (int i = 0; i < LORA_FP_ENV; i++) {
+    float db = -100.0f;
+    for (int j = 0; j < 2; j++) {
+      int k = winCount - 2 * LORA_FP_ENV + 2 * i + j;   // 0 — самый старый кадр окна
+      if (k >= 0 && k < winCount && winRms[winAt(k)] > db) db = winRms[winAt(k)];
+    }
+    out[LORA_FP_BANDS + i] = loraFpChar(db, -90.0f, 0.0f);
+  }
+  out[LORA_FP_LEN] = '\0';
+}
 
 // Чужой пакет, ждущий пересылки: случайная пауза, чтобы два ретранслятора,
 // услышавшие его одновременно, не заглушили друг друга.
@@ -1906,12 +1941,12 @@ static void loraSendOwn(const char *pkt, int n) {
 
 // Поля по отдельности, а не LoraAlert: Arduino IDE ставит свои прототипы функций выше
 // объявления структуры, и параметр типа LoraAlert не компилируется.
-static void loraSendAlert(uint8_t cls, uint8_t conf, double lat, double lng) {
+static void loraSendAlert(uint8_t cls, uint8_t conf, double lat, double lng, const char *fp) {
   char pkt[LORA_PKT_MAX + 1];
-  int n = snprintf(pkt, sizeof(pkt), "Q,%lu,%lu,%s,%d,%.6f,%.6f,%d,",
+  int n = snprintf(pkt, sizeof(pkt), "Q,%lu,%lu,%s,%d,%.6f,%.6f,%s,%d,",
                    (unsigned long)loraSelf, (unsigned long)loraSeq,
                    CLS_NAME[cls < CLS_COUNT ? cls : CLS_OTHER], (int)conf,
-                   lat, lng, (int)LORA_RELAY_TTL);
+                   lat, lng, fp, (int)LORA_RELAY_TTL);
   loraSendOwn(pkt, n);
 }
 
@@ -2000,7 +2035,8 @@ static void loraHandleRx() {
     *p = '\0';
     f[nf++] = p + 1;
   }
-  const int ttlField = buf[0] == 'Q' ? 7 : 6;
+  // Q с отпечатком — 10 полей (ttl восьмое), без него — 9; маяк — 8.
+  const int ttlField = buf[0] == 'Q' ? (nf == 10 ? 8 : 7) : 6;
   if (nf != ttlField + 2) return;   // прежний Q из 7 полей (ttl 0) и всё непонятное — не пересылаем
 
   uint32_t origin = (uint32_t)strtoul(f[1], NULL, 10);
@@ -2060,7 +2096,7 @@ static void loraTask(void *) {
 
     // 1. Своя тревога — первой, но не чаще раза в LORA_MIN_GAP_MS (антиспам только для своих).
     if (havePending && (!sentAlert || now - lastAlertMs >= LORA_MIN_GAP_MS)) {
-      loraSendAlert(pending.cls, pending.conf, pending.lat, pending.lng);
+      loraSendAlert(pending.cls, pending.conf, pending.lat, pending.lng, pending.fp);
       havePending = false;
       sentAlert = true;
       lastAlertMs = millis();
@@ -2122,6 +2158,7 @@ static void loraMaybeSend() {
   prevDanger = verdictDanger;
   if (!(started || repeat)) return;
   LoraAlert a = { (uint8_t)verdictCls, (uint8_t)constrain(verdictConf, 0, 100), 0.0, 0.0 };
+  loraFingerprint(a.fp);
   portENTER_CRITICAL(&gpsMux);
   if (gpsEverFix) { a.lat = gpsLat; a.lng = gpsLng; }
   portEXIT_CRITICAL(&gpsMux);
