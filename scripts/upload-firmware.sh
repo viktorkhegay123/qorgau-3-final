@@ -2,16 +2,16 @@
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-SKETCH_DIR="$ROOT_DIR/firmware/qorgau_sensor_lora"
-SKETCH_FILE="$SKETCH_DIR/qorgau_sensor_lora.ino"
+SKETCH_DIR="$ROOT_DIR/firmware/qorgau_sensor_wifi"
+SKETCH_FILE="$SKETCH_DIR/qorgau_sensor_wifi.ino"
 
 # Sync desktop copies if present
 if [ -d "/home/adilzhan/Рабочий стол/qorgau_sensor123" ]; then
   cp "$SKETCH_FILE" "/home/adilzhan/Рабочий стол/qorgau_sensor123/qorgau_sensor123.ino"
   cp "$SKETCH_DIR/lora_config.h" "/home/adilzhan/Рабочий стол/qorgau_sensor123/"
 fi
-mkdir -p "/home/adilzhan/Рабочий стол/qorgau_sensor_lora"
-cp "$SKETCH_DIR"/*.ino "$SKETCH_DIR"/*.h "/home/adilzhan/Рабочий стол/qorgau_sensor_lora/"
+mkdir -p "/home/adilzhan/Рабочий стол/qorgau_sensor_wifi"
+cp "$SKETCH_DIR"/*.ino "$SKETCH_DIR"/*.h "/home/adilzhan/Рабочий стол/qorgau_sensor_wifi/"
 
 ARDUINO_CLI=$(find /var/lib/flatpak/app/cc.arduino.IDE2 -name "arduino-cli" 2>/dev/null | head -n 1)
 if [ -z "$ARDUINO_CLI" ]; then
@@ -31,11 +31,11 @@ echo "Compiling $SKETCH_FILE..."
 # Also update the secondary Arduino IDE cache if it exists
 ALT_BUILD_DIR="/home/adilzhan/.var/app/cc.arduino.IDE2/cache/arduino/sketches/B2CB8A6F83C22C117CFE8E7720368004"
 if [ -d "$ALT_BUILD_DIR" ]; then
-  cp "$BUILD_DIR/qorgau_sensor_lora.ino.bin" "$ALT_BUILD_DIR/qorgau_sensor123.ino.bin" 2>/dev/null || true
-  cp "$BUILD_DIR/qorgau_sensor_lora.ino.bootloader.bin" "$ALT_BUILD_DIR/qorgau_sensor123.ino.bootloader.bin" 2>/dev/null || true
-  cp "$BUILD_DIR/qorgau_sensor_lora.ino.partitions.bin" "$ALT_BUILD_DIR/qorgau_sensor123.ino.partitions.bin" 2>/dev/null || true
-  cp "$BUILD_DIR/qorgau_sensor_lora.ino.elf" "$ALT_BUILD_DIR/qorgau_sensor123.ino.elf" 2>/dev/null || true
-  cp "$BUILD_DIR/qorgau_sensor_lora.ino.merged.bin" "$ALT_BUILD_DIR/qorgau_sensor123.ino.merged.bin" 2>/dev/null || true
+  cp "$BUILD_DIR/qorgau_sensor_wifi.ino.bin" "$ALT_BUILD_DIR/qorgau_sensor123.ino.bin" 2>/dev/null || true
+  cp "$BUILD_DIR/qorgau_sensor_wifi.ino.bootloader.bin" "$ALT_BUILD_DIR/qorgau_sensor123.ino.bootloader.bin" 2>/dev/null || true
+  cp "$BUILD_DIR/qorgau_sensor_wifi.ino.partitions.bin" "$ALT_BUILD_DIR/qorgau_sensor123.ino.partitions.bin" 2>/dev/null || true
+  cp "$BUILD_DIR/qorgau_sensor_wifi.ino.elf" "$ALT_BUILD_DIR/qorgau_sensor123.ino.elf" 2>/dev/null || true
+  cp "$BUILD_DIR/qorgau_sensor_wifi.ino.merged.bin" "$ALT_BUILD_DIR/qorgau_sensor123.ino.merged.bin" 2>/dev/null || true
 fi
 
 PORT="${1:-}"
@@ -62,7 +62,7 @@ echo "Flashing to $PORT..."
 "$ESPTOOL" --chip esp32s3 --port "$PORT" --baud 921600 \
   --before default-reset --after hard-reset write-flash -z \
   --flash-mode dio --flash-freq 80m --flash-size 4MB \
-  0x0 "$BUILD_DIR/qorgau_sensor_lora.ino.bootloader.bin" \
-  0x8000 "$BUILD_DIR/qorgau_sensor_lora.ino.partitions.bin" \
+  0x0 "$BUILD_DIR/qorgau_sensor_wifi.ino.bootloader.bin" \
+  0x8000 "$BUILD_DIR/qorgau_sensor_wifi.ino.partitions.bin" \
   0xe000 "$BUILD_DIR/boot_app0.bin" \
-  0x10000 "$BUILD_DIR/qorgau_sensor_lora.ino.bin"
+  0x10000 "$BUILD_DIR/qorgau_sensor_wifi.ino.bin"

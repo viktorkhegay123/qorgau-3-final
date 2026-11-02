@@ -86,7 +86,7 @@ export function MonitorView() {
   const devices = useDevices(store.records, readings, summaries);
   const now = useNow();
   const lora = useLoraAlerts();
-  // Сеть LoRa получает строки приёмника первой и передаёт тревоги в список.
+  // Сеть Wi-Fi получает строки приёмника первой и передаёт тревоги в список.
   const network = useLoraNetwork({ onAlert: lora.addLocal });
   const mapRef = useRef<MapRef | null>(null);
   // Тревоги «Симуляции» видны только в списке: на карте событий и в тепловой карте их нет.
@@ -419,7 +419,7 @@ export function MonitorView() {
   });
   boardsRef.current = boards;
 
-  // ── Сеть LoRa ───────────────────────────────────────────────────────
+  // ── Сеть Wi-Fi ───────────────────────────────────────────────────────
 
   const receiverConnected = boards.boards.some((board) => board.receiver && board.state === "listening");
 

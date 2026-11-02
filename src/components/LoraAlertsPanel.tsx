@@ -17,13 +17,13 @@ interface LoraAlertsPanelProps {
   canLocate?: (alert: LoraAlert) => boolean;
 }
 
-/** Последние тревоги, пришедшие по LoRa: класс, уверенность, время, маршрут и уровень сигнала. */
+/** Последние тревоги, пришедшие по Wi-Fi: класс, уверенность, время, маршрут и уровень сигнала. */
 export function LoraAlertsPanel({ alerts, storage, now, onSelect, canLocate }: LoraAlertsPanelProps) {
   const { t } = useLang();
 
   return (
-    <section className="glass pointer-events-auto scrollbar-none max-h-[40vh] shrink-0 overflow-y-auto rounded-2xl p-4 shadow-lifted" aria-label={t("Тревоги по LoRa")}>
-      <h2 className="mb-2 text-[12px] font-medium uppercase tracking-wide text-faint">{t("Тревоги по LoRa")}</h2>
+    <section className="glass pointer-events-auto scrollbar-none max-h-[40vh] shrink-0 overflow-y-auto rounded-2xl p-4 shadow-lifted" aria-label={t("Тревоги по Wi-Fi")}>
+      <h2 className="mb-2 text-[12px] font-medium uppercase tracking-wide text-faint">{t("Тревоги по Wi-Fi")}</h2>
       {storage === "memory" && (
         <p className="mb-2 text-[12px] text-muted">{t("Хранилище во временной памяти: события пропадут при перезапуске.")}</p>
       )}
@@ -92,7 +92,7 @@ export function TrapAlertsFeed({ alerts, now, onSelect, canLocate }: TrapAlertsF
   if (alerts.length === 0) {
     return (
       <p className="flex h-full items-center justify-center px-6 text-center text-[12px] text-white/50">
-        {t("Ловушки молчат: тревог по LoRa пока не было.")}
+        {t("Ловушки молчат: тревог по Wi-Fi пока не было.")}
       </p>
     );
   }

@@ -154,7 +154,7 @@ export function overlapCollection(
   return { type: "FeatureCollection", features };
 }
 
-/** Тревоги LoRa с координатами и подходящим типом звука. */
+/** Тревоги Wi-Fi с координатами и подходящим типом звука. */
 export function eventsFromAlerts(alerts: AlertEvent[]): PoachingEvent[] {
   const events: PoachingEvent[] = [];
   for (const alert of alerts) {

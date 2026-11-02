@@ -1,17 +1,17 @@
-/** English text for the LoRa alerts panel and the LoRa network view. Keys are the Russian originals. */
+/** English text for the Wi-Fi alerts panel and the Wi-Fi network view. Keys are the Russian originals. */
 export const ALERTS: Record<string, string> = {
-  "Тревоги по LoRa": "LoRa alerts",
+  "Тревоги по Wi-Fi": "Wi-Fi alerts",
   "Ловушки": "Traps",
   "Ловушка · по радио": "Trap · over radio",
-  "Ловушки молчат: тревог по LoRa пока не было.": "Traps are quiet: no LoRa alerts yet.",
+  "Ловушки молчат: тревог по Wi-Fi пока не было.": "Traps are quiet: no Wi-Fi alerts yet.",
   "Хранилище во временной памяти: события пропадут при перезапуске.":
     "Events are kept in temporary memory and will be lost on restart.",
   "Пока тревог не было.": "No alerts yet.",
   "нет GPS": "no GPS",
   "ещё маршрутов: {n}": "+{n} more route(s)",
 
-  // LoRa network: panel, map, exhibit controls
-  "Сеть LoRa": "LoRa network",
+  // Wi-Fi network: panel, map, exhibit controls
+  "Сеть Wi-Fi": "Wi-Fi network",
   "Симуляция": "Simulate",
   "Режим выставки": "Exhibition mode",
   "демо-фильтр": "demo filter",
@@ -35,15 +35,15 @@ export const ALERTS: Record<string, string> = {
   "Зона приёма базы · ~{km} км": "Base coverage · ~{km} km",
   "Приёмник на связи, ловушки пока молчат: маяк приходит раз в 30 с.":
     "Receiver is online, traps are quiet so far: a beacon arrives every 30 s.",
-  "Подключите приёмник LoRa по USB: здесь появятся ловушки и путь их пакетов.":
-    "Plug the LoRa receiver in over USB: traps and the path of their packets will appear here.",
+  "Подключите приёмник Wi-Fi по USB: здесь появятся ловушки и путь их пакетов.":
+    "Plug the Wi-Fi receiver in over USB: traps and the path of their packets will appear here.",
   "{id} вне зоны базы ({km} км)": "{id} out of base range ({km} km)",
-  "Нужен приёмник LoRa по USB.": "Needs the LoRa receiver over USB.",
+  "Нужен приёмник Wi-Fi по USB.": "Needs the Wi-Fi receiver over USB.",
   "Прямой сигнал {id} база не слышит — тревога идёт через ретранслятор.":
     "The base can't hear {id} directly — the alert goes through the relay.",
   "Сейчас база слышит {id} напрямую.": "The base currently hears {id} directly.",
   "Приёмник не ответил": "The receiver did not respond",
-  "приёмник LoRa": "LoRa receiver",
+  "приёмник Wi-Fi": "Wi-Fi receiver",
   "строка": "line",
   "строки": "lines",
   "строк": "lines",

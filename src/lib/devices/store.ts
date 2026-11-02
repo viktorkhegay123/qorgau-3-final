@@ -263,7 +263,7 @@ export function isLegacyFakeDevice(record: {
   // - Single/double digit IDs from slotCounter (e.g. QRG-1, QRG-2, ... QRG-27)
   // - Explicit mock IDs (QRG-0597, QRG-0726)
   // - IDs with 4+ digits starting with 0 (e.g. QRG-0597, QRG-0726 from zero-padded mock generators)
-  // - Random large numeric mock IDs from raw LoRa decoding (e.g. QRG-2065852773)
+  // - Random large numeric mock IDs from raw Wi-Fi decoding (e.g. QRG-2065852773)
   if (
     /^QRG-[1-9]\d?$/i.test(id) ||
     id === "QRG-0597" ||

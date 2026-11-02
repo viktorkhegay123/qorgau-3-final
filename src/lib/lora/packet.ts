@@ -4,7 +4,7 @@ import { isAlertClass } from "@/lib/audio/classify";
 import { type SoundClass } from "@/lib/types";
 
 /**
- * Компактный 12-байтный бинарный формат пакета QORGAU (LoRa P2P, без LoRaWAN):
+ * Компактный 12-байтный бинарный формат пакета QORGAU (Wi-Fi P2P, без Wi-FiWAN):
  *
  * Байт 0..3:  Node_ID       — uint32 big-endian или 4 ASCII символа (напр. "Q001")
  * Байт 4:     Event_Code    — uint8 (0..7 код акустического события)
@@ -13,7 +13,7 @@ import { type SoundClass } from "@/lib/types";
  * Байт 7:     Flags         — uint8 (бит 0: тревога danger, бит 1: есть GPS-фикс, бит 2: снимок камеры)
  * Байт 8..11: Sequence_Num  — uint32 big-endian (порядковый номер переданного пакета)
  *
- * Итого: ровно 12 байт (96 бит) — минимальный оверхед для радиоканала LoRa P2P 433 МГц
+ * Итого: ровно 12 байт (96 бит) — минимальный оверхед для радиоканала (исторически — LoRa P2P 433 МГц)
  * (SX1278, BW125, SF9, CR4/7, sync 0x12). Формат устаревший: ни один скетч в
  * репозитории его больше не шлёт (ловушки передают текст, см. ./textPacket.ts);
  * разбор оставлен для уже прошитых плат.
@@ -119,7 +119,7 @@ function encodeNodeId(id: string | number, view: DataView): void {
 }
 
 /**
- * Парсит 12-байтный бинарный пакет LoRa из буфера, Uint8Array или hex/base64 строки.
+ * Парсит 12-байтный бинарный пакет Wi-Fi из буфера, Uint8Array или hex/base64 строки.
  */
 export function parseLoraPacket(input: Uint8Array | ArrayBuffer | string): LoraPacket | null {
   let bytes: Uint8Array;
@@ -129,7 +129,7 @@ export function parseLoraPacket(input: Uint8Array | ArrayBuffer | string): LoraP
     const hasPrefix = hex.startsWith("LORA:") || hex.startsWith("+RCV=");
     if (hex.startsWith("LORA:")) hex = hex.slice(5).trim();
     if (hex.startsWith("+RCV=")) {
-      // Некоторые LoRa модули шлют "+RCV=10,12,0102...,-45,12"
+      // Некоторые Wi-Fi модули шлют "+RCV=10,12,0102...,-45,12"
       const parts = hex.slice(5).split(",");
       if (parts.length >= 3 && parts[2]) hex = parts[2].trim();
     }
@@ -195,7 +195,7 @@ export function parseLoraPacket(input: Uint8Array | ArrayBuffer | string): LoraP
 }
 
 /**
- * Кодирует структуру в 12-байтный бинарный пакет LoRa.
+ * Кодирует структуру в 12-байтный бинарный пакет Wi-Fi.
  */
 export function encodeLoraPacket(packet: {
   nodeId: string | number;
@@ -233,7 +233,7 @@ export function encodeLoraPacket(packet: {
 }
 
 /**
- * Преобразует байты пакета LoRa в шестнадцатеричную строку (HEX).
+ * Преобразует байты пакета Wi-Fi в шестнадцатеричную строку (HEX).
  */
 export function loraPacketToHex(bytes: Uint8Array): string {
   return Array.from(bytes)
@@ -242,8 +242,8 @@ export function loraPacketToHex(bytes: Uint8Array): string {
 }
 
 /**
- * Генерирует репрезентативный вектор признаков под класс события из пакета LoRa,
- * чтобы при обработке LoRa кадра на сайте визуализатор спектра и окно классификатора
+ * Генерирует репрезентативный вектор признаков под класс события из пакета Wi-Fi,
+ * чтобы при обработке Wi-Fi кадра на сайте визуализатор спектра и окно классификатора
  * вели себя консистентно.
  */
 export function syntheticFeaturesForSound(sound: SoundClass, confidence: number): Features {
@@ -342,7 +342,7 @@ export function syntheticFeaturesForSound(sound: SoundClass, confidence: number)
 }
 
 /**
- * Преобразует распарсенный LoRa пакет в BoardFrame для системы обработки live-чтений.
+ * Преобразует распарсенный Wi-Fi пакет в BoardFrame для системы обработки live-чтений.
  */
 export function loraPacketToBoardFrame(packet: LoraPacket): BoardFrame {
   // Тревогу решает нода — бит 0 флагов. Класс сам по себе её не означает:

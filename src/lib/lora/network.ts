@@ -4,8 +4,8 @@ import type { SoundClass } from "@/lib/types";
 import { formatNodeId, parseTextPacket, type LoraTextPacket, type PathHop } from "./textPacket";
 
 /**
- * Сеть LoRa: приёмник на базе рейнджеров и ловушки, которые ретранслируют
- * друг друга (store-and-forward, не LoRaWAN). Здесь только чистые функции:
+ * Сеть Wi-Fi: приёмник на базе рейнджеров и ловушки, которые ретранслируют
+ * друг друга (store-and-forward, не Wi-FiWAN). Здесь только чистые функции:
  * состояние сети, маршруты пакетов, дубли, демо-раскладка. Хук — в
  * src/hooks/useLoraNetwork.ts, карта — в src/components/lora.
  */
@@ -45,8 +45,9 @@ export const DEMO_NETWORK = {
   farNode: 1,
   /** Подпись в переключателе: «вне зоны базы (10 км)». */
   farKm: 10,
-  /** Радиус связи SX1278 (SF9, 433 МГц) в горах — кольца на карте. */
-  rangeKm: 6,
+  /** Радиус связи встроенного Wi-Fi ESP32 (2,4 ГГц) на открытом месте — кольца на карте.
+   *  В LoRa-версии (тег lora-v2.0) было 6 км. */
+  rangeKm: 0.3,
   /** Ловушки, которых нет в списке, — по кругу этого радиуса вокруг базы. */
   otherKm: 3.5,
 };

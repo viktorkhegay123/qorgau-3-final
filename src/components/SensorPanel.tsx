@@ -74,7 +74,7 @@ interface SensorPanelProps {
    * this makes one and returns its id, so the button never sits dead.
    */
   onEnsureDevice?: () => string | null;
-  /** Лента тревог ловушек по LoRa — вкладка «Ловушки» прямо в поле графика. */
+  /** Лента тревог ловушек по Wi-Fi — вкладка «Ловушки» прямо в поле графика. */
   trapAlerts?: ReactNode;
   /** Те же тревоги меткой на шкале времени спектрограммы. */
   trapEvents?: TrapEvent[];
@@ -121,7 +121,7 @@ function BoardRow({
   const { t } = useLang();
   const device = devices.find((d) => d.id === board.deviceId) ?? null;
   const top = topSoundClass(device?.classification ?? null);
-  // Приёмник LoRa молчит между пакетами и отзывается alive раз в 5 с.
+  // Приёмник Wi-Fi молчит между пакетами и отзывается alive раз в 5 с.
   const quiet = board.state === "listening" && board.lastAt > 0 && Date.now() - board.lastAt > (board.receiver ? 12_000 : 3000);
 
   return (
@@ -152,7 +152,7 @@ function BoardRow({
                 : board.state === "connecting"
                   ? t("открываю порт…")
                   : board.receiver
-                    ? `${t("приёмник LoRa")} · ${board.frames} ${plural(board.frames, "строка", "строки", "строк")}`
+                    ? `${t("приёмник Wi-Fi")} · ${board.frames} ${plural(board.frames, "строка", "строки", "строк")}`
                     : board.boardId === null
                       ? t("жду первый кадр…")
                       : quiet

@@ -67,7 +67,7 @@ function Topology({ view }: { view: NetworkView }) {
   const x = (index: number) => pad + index * step;
 
   return (
-    <svg viewBox={`0 0 ${width} 62`} className="mb-2 w-full text-muted" role="img" aria-label="LoRa">
+    <svg viewBox={`0 0 ${width} 62`} className="mb-2 w-full text-muted" role="img" aria-label="Wi-Fi">
       {ids.slice(0, -1).map((id, index) => {
         const next = byId.get(ids[index + 1]);
         const from = byId.get(id);
@@ -117,7 +117,7 @@ function Topology({ view }: { view: NetworkView }) {
 }
 
 /**
- * Сеть LoRa: схема пути пакета и короткий список узлов. Сворачивается; демо-фильтр
+ * Сеть Wi-Fi: схема пути пакета и короткий список узлов. Сворачивается; демо-фильтр
  * приёмника для выставки спрятан в «Режим выставки» и сам раскрывается, пока включён.
  */
 export function LoraNetworkPanel({
@@ -140,7 +140,7 @@ export function LoraNetworkPanel({
   return (
     <section
       className="glass pointer-events-auto scrollbar-none max-h-[34vh] shrink-0 overflow-y-auto rounded-2xl p-3 shadow-lifted"
-      aria-label={t("Сеть LoRa")}
+      aria-label={t("Сеть Wi-Fi")}
     >
       <div className="flex items-center justify-between gap-2">
         <button
@@ -158,7 +158,7 @@ export function LoraNetworkPanel({
           >
             <path d="M3 1.5 6.5 5 3 8.5" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
           </svg>
-          <h2 className="truncate text-[12px] font-medium uppercase tracking-wide text-faint">{t("Сеть LoRa")}</h2>
+          <h2 className="truncate text-[12px] font-medium uppercase tracking-wide text-faint">{t("Сеть Wi-Fi")}</h2>
           {view.hasData && (
             <span className="shrink-0 rounded-full bg-subtle px-1.5 py-px text-[10.5px] tabular-nums text-muted">
               {online}/{all.length}
@@ -183,7 +183,7 @@ export function LoraNetworkPanel({
             <p className="rounded-xl bg-surface p-3 text-[12.5px] leading-snug text-muted shadow-card">
               {receiverConnected
                 ? t("Приёмник на связи, ловушки пока молчат: маяк приходит раз в 30 с.")
-                : t("Подключите приёмник LoRa по USB: здесь появятся ловушки и путь их пакетов.")}
+                : t("Подключите приёмник Wi-Fi по USB: здесь появятся ловушки и путь их пакетов.")}
             </p>
           ) : (
             <>
@@ -251,7 +251,7 @@ export function LoraNetworkPanel({
                 </span>
                 <span className="block text-[11px] leading-snug text-faint">
                   {!receiverConnected
-                    ? t("Нужен приёмник LoRa по USB.")
+                    ? t("Нужен приёмник Wi-Fi по USB.")
                     : farOn
                       ? t("Прямой сигнал {id} база не слышит — тревога идёт через ретранслятор.", { id: farLabel })
                       : t("Сейчас база слышит {id} напрямую.", { id: farLabel })}

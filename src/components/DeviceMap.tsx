@@ -41,7 +41,7 @@ interface DeviceMapProps {
    * and the draft point (if any) is drawn so the user sees where it landed.
    */
   pick?: { draft: LatLng | null; onPick: (point: LatLng) => void } | null;
-  /** Тревоги, принятые по LoRa: метка там, где ловушка стояла в момент сигнала. */
+  /** Тревоги, принятые по Wi-Fi: метка там, где ловушка стояла в момент сигнала. */
   loraAlerts?: AlertEvent[];
   /** Дополнительные слои (тепловая карта, ареалы) — рисуются под метками устройств. */
   children?: React.ReactNode;

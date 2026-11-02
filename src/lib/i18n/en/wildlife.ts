@@ -52,7 +52,7 @@ export const WILDLIFE: Record<string, string> = {
   "Источники": "Sources",
   "Тепловая карта: синтетические демо-точки (public/data/poaching-demo.json), не статистика МВД или «Охотзоопрома».":
     "Heat map: synthetic demo points (public/data/poaching-demo.json), not police or Okhotzooprom statistics.",
-  "Тепловая карта: тревоги датчиков QORGAU, принятые по LoRa.": "Heat map: QORGAU sensor alerts received over LoRa.",
+  "Тепловая карта: тревоги датчиков QORGAU, принятые по Wi-Fi.": "Heat map: QORGAU sensor alerts received over Wi-Fi.",
   "Вес события = уверенность × тип (выстрел 1,0 · бензопила 0,8 · двигатель 0,5) × давность (старше 30 дней — меньше).":
     "Event weight = confidence × type (gunshot 1.0 · chainsaw 0.8 · engine 0.5) × age (older than 30 days counts less).",
   "Координаты огрублены до сетки ~1 км, пересечение — до ~10 км; на крупном масштабе оба слоя скрыты.":

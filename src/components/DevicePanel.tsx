@@ -284,7 +284,7 @@ export function DevicePanel({
           {/* What the camera saw when it raised an alert. */}
           <AlarmPhotos key={shown.id} deviceId={shown.id} now={now} />
 
-          {/* The board's own decision — the thing that would travel over LoRa.
+          {/* The board's own decision — the thing that would travel over Wi-Fi.
               Shown next to the site's so a disagreement is visible, not hidden.
               Technical, so service mode only. */}
           {debug && boardVerdict && (
@@ -339,7 +339,7 @@ export function DevicePanel({
                   <span className={`inline-flex items-center gap-1 rounded-md px-2 py-0.5 font-medium ${
                     board.lora === "ok" ? "bg-accent-soft text-accent" : "bg-raised text-muted"
                   }`}>
-                    LoRa 433: {board.lora === "ok" ? t("SX1278 готов") : board.lora}
+                    Wi-Fi: {board.lora === "ok" ? t("подключён") : board.lora}
                   </span>
                 )}
                 {board.cam && (

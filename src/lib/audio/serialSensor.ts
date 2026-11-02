@@ -102,13 +102,13 @@ export interface BoardFrame {
   /** Null for firmware that only measures and leaves the verdict to the site. */
   verdict: BoardVerdict | null;
   /**
-   * True for the board's own LoRa transmit log ("tx": true). It repeats what the
+   * True for the board's own Wi-Fi transmit log ("tx": true). It repeats what the
    * board just decided and carries no sound, so the site must not feed it into
    * the listening window as if it were a real audio frame.
    */
   echo?: boolean;
   /**
-   * True for a packet another node sent over the air and this board (a LoRa
+   * True for a packet another node sent over the air and this board (a Wi-Fi
    * gateway) only received. `boardId` is then the sending node, not the board on
    * this port, so the site routes the frame to that node's device and leaves the
    * port's own identity, battery and verdict alone.
@@ -171,7 +171,7 @@ export interface SerialHandle {
   send(command: Record<string, unknown>): Promise<void>;
 }
 
-/** A text alert a LoRa receiver printed: {"raw":"Q,1,42,gunshot,91,43.2382,76.9456,2,","rssi":-71,"snr":9.5}. */
+/** A text alert a Wi-Fi receiver printed: {"raw":"Q,1,42,gunshot,91,43.2382,76.9456,2,","rssi":-71,"snr":9.5}. */
 export interface SerialAlert {
   packet: TextPacket;
   raw: string;
@@ -201,7 +201,7 @@ export interface SerialBlocked {
   snr: number | null;
 }
 
-/** Приёмник LoRa (firmware/lora_receiver): hello при старте и «жив» раз в 5 с. */
+/** Приёмник Wi-Fi (firmware/lora_receiver): hello при старте и «жив» раз в 5 с. */
 export interface ReceiverStatus {
   /** true — строка hello, false — периодическое {"rx":"alive"}. */
   hello: boolean;
@@ -216,13 +216,13 @@ export interface ReceiverStatus {
 export interface SerialOptions {
   baudRate?: number;
   onFrame: (frame: BoardFrame) => void;
-  /** Тревога из текстового LoRa-пакета (firmware/lora_receiver). */
+  /** Тревога из текстового Wi-Fi-пакета (firmware/lora_receiver). */
   onAlert?: (alert: SerialAlert) => void;
   /** Маяк ловушки «B,…» через приёмник. */
   onBeacon?: (beacon: SerialBeacon) => void;
   /** Пакет, отброшенный демо-фильтром приёмника. */
   onBlocked?: (blocked: SerialBlocked) => void;
-  /** hello и alive приёмника LoRa. */
+  /** hello и alive приёмника Wi-Fi. */
   onReceiver?: (status: ReceiverStatus) => void;
   onHello?: (hello: BoardHello) => void;
   onGps?: (gps: BoardGps) => void;
@@ -373,7 +373,7 @@ function farNodeOf(value: unknown): number | null {
  * железа идёт ровно через этот же разбор и те же обработчики.
  */
 export function handleSerialLine(line: string, options: SerialOptions): void {
-  // Check for non-JSON LoRa line (only with explicit prefix or 24-char hex string)
+  // Check for non-JSON Wi-Fi line (only with explicit prefix or 24-char hex string)
   if (!line.startsWith("{")) {
     const trimmed = line.trim();
     if (
@@ -394,7 +394,7 @@ export function handleSerialLine(line: string, options: SerialOptions): void {
   try {
     packet = JSON.parse(line) as Record<string, unknown>;
   } catch {
-    // Malformed JSON line — ignore instead of wrongly passing to LoRa parser
+    // Malformed JSON line — ignore instead of wrongly passing to Wi-Fi parser
     return;
   }
 
@@ -408,7 +408,7 @@ export function handleSerialLine(line: string, options: SerialOptions): void {
     return;
   }
 
-  // Текстовый LoRa-пакет, принятый приёмником: целиком в "raw", с уровнем сигнала.
+  // Текстовый Wi-Fi-пакет, принятый приёмником: целиком в "raw", с уровнем сигнала.
   // {"rx":"blocked","raw":…} — тот же пакет, но демо-фильтр его не пропустил.
   if (typeof packet.raw === "string") {
     const parsed = parseLoraText(packet.raw);
@@ -449,7 +449,7 @@ export function handleSerialLine(line: string, options: SerialOptions): void {
     return;
   }
 
-  // If JSON payload wraps a LoRa packet (e.g. { "lora": "00000001015f64..." } or { "lora": { "hex": "..." } })
+  // If JSON payload wraps a Wi-Fi packet (e.g. { "lora": "00000001015f64..." } or { "lora": { "hex": "..." } })
   if (typeof packet.lora === "string") {
     const lora = parseLoraPacket(packet.lora);
     if (lora) {

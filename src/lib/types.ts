@@ -106,7 +106,7 @@ export const SOURCE_LABELS: Record<ReadingSource, string> = {
 
 /**
  * What the laptop camera tells apart. Kept apart from `SoundClass`: those
- * codes travel in LoRa packets and must match the firmware.
+ * codes travel in Wi-Fi packets and must match the firmware.
  */
 export const VISION_CLASSES = ["person", "vehicle", "weapon"] as const;
 

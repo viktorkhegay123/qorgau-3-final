@@ -145,6 +145,8 @@ export const COMMON: Record<string, string> = {
   "представляется как": "identifies as",
   "Микрофон": "Microphone",
   "SX1278 готов": "SX1278 ready",
+  "подключён": "connected",
+  "нет сети": "no network",
   "Камера": "Camera",
   "OV7670 готова": "OV7670 ready",
   "Фотокадр": "Photo frame",

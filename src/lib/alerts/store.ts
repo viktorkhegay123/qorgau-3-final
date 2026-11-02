@@ -1,6 +1,6 @@
 import type { SoundClass } from "@/lib/types";
 
-/** Событие, принятое приёмником LoRa и сохранённое сайтом. */
+/** Событие, принятое приёмником Wi-Fi и сохранённое сайтом. */
 export interface AlertEvent {
   id: string;
   nodeId: number;

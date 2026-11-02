@@ -34,7 +34,7 @@ interface Remote {
 const NONE: Remote = { available: false, storage: null, alerts: [] };
 
 /**
- * Тревоги по LoRa из двух источников: с сайта (приёмник по Wi-Fi → /api/alert,
+ * Тревоги по Wi-Fi из двух источников: с сайта (приёмник по Wi-Fi → /api/alert,
  * опрос раз в несколько секунд) и от приёмника, подключённого к этому ноутбуку
  * проводом (addLocal).
  */

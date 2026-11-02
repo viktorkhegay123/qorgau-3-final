@@ -1,3 +1,5 @@
+> **Ветка `wifi-version` — связь по встроенному Wi-Fi ESP32 вместо LoRa.** Подробно и как вернуться к LoRa (тег `lora-v2.0`, ветка `main`) — [docs/WIFI_LINK.md](docs/WIFI_LINK.md).
+
 # QORGAU (Қорғау) — Автономный акустический и визуальный мониторинг природоохранных зон
 
 <div align="center">

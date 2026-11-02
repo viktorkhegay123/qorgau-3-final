@@ -69,14 +69,14 @@ export interface Board {
   /** Включен ли живой аудиопоток с платы в ИИ YAMNet */
   streamAi?: boolean;
   /**
-   * LoRa-шлюз старого 12-байтного бинарного формата ("fw":"gw-…"; скетча в репозитории
+   * Wi-Fi-шлюз старого 12-байтного бинарного формата ("fw":"gw-…"; скетча в репозитории
    * больше нет, поддержка оставлена для уже прошитых плат): своего звука нет, устройства
    * на карте не заводит, а принятые пакеты нод раздаёт по их собственным id.
    */
   gateway?: boolean;
   /**
-   * Приёмник LoRa (firmware/lora_receiver, hello "qorgau-rx"): тоже не датчик.
-   * Принятые им пакеты уходят в сеть LoRa и в список тревог.
+   * Приёмник Wi-Fi (firmware/lora_receiver, hello "qorgau-rx"): тоже не датчик.
+   * Принятые им пакеты уходят в сеть Wi-Fi и в список тревог.
    */
   receiver?: boolean;
   /** Демо-фильтр приёмника: какую ловушку он «не слышит» напрямую; 0 — выключен. */
@@ -100,13 +100,13 @@ export interface BoardsOptions {
    * board's NVS copy while it has no fix.
    */
   onFix: (deviceId: string, point: { lat: number; lng: number }, source: GpsPlacementSource) => void;
-  /** A text LoRa alert printed by a receiver board over USB. */
+  /** A text Wi-Fi alert printed by a receiver board over USB. */
   onAlert?: (alert: SerialAlert) => void;
   /** Маяк ловушки через приёмник. */
   onBeacon?: (beacon: SerialBeacon) => void;
   /** Пакет, отброшенный демо-фильтром приёмника. */
   onBlocked?: (blocked: SerialBlocked) => void;
-  /** hello и alive приёмника LoRa. */
+  /** hello и alive приёмника Wi-Fi. */
   onReceiver?: (status: ReceiverStatus) => void;
 }
 
@@ -121,7 +121,7 @@ export interface BoardsResult {
   bind: (key: string, deviceId: string) => void;
   /** Writes the bound device's id into the board's flash. */
   writeId: (key: string) => Promise<void>;
-  /** Демо-фильтр приёмника LoRa: {"set":{"farNode":n}}; false — приёмника нет. */
+  /** Демо-фильтр приёмника Wi-Fi: {"set":{"farNode":n}}; false — приёмника нет. */
   setFarNode: (farNode: number) => Promise<boolean>;
   /** Requests a snapshot from the board's OV7670 camera. */
   requestSnapshot: (key: string) => Promise<void>;
@@ -191,7 +191,7 @@ interface Slot {
 
 let slotCounter = 0;
 
-/** Старый LoRa-шлюз бинарного формата представляется прошивкой "gw-…" (скетча больше нет). */
+/** Старый Wi-Fi-шлюз бинарного формата представляется прошивкой "gw-…" (скетча больше нет). */
 function isGatewayHello(hello: BoardHello): boolean {
   return typeof hello.firmware === "string" && /^gw-/i.test(hello.firmware);
 }
@@ -297,7 +297,7 @@ function createSlotHandlers(
   };
 
   const onFrame = (frame: BoardFrame) => {
-    // The board's own LoRa transmit log: synthetic numbers, no sound. Letting it
+    // The board's own Wi-Fi transmit log: synthetic numbers, no sound. Letting it
     // into the window would inject made-up frames into the classifier.
     if (frame.echo) return;
     // Пакет, принятый из эфира: boardId — это нода-отправитель, а не плата на
@@ -439,7 +439,7 @@ function createSlotHandlers(
     audioListener?.current?.(target, floatChunk, features, quietMs);
   };
 
-  // Приёмник LoRa: своего звука нет, устройства на карте не заводит. Каждая
+  // Приёмник Wi-Fi: своего звука нет, устройства на карте не заводит. Каждая
   // принятая строка — признак жизни порта, как кадр у датчика.
   const heard = () => {
     slot.board.frames += 1;

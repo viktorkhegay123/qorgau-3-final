@@ -1,5 +1,6 @@
 /*
- * Qorgau — акустический датчик на ESP32-S3: I2S-микрофон + GPS + LoRa SX1278 (433 МГц).
+ * Qorgau — акустический датчик на ESP32-S3: I2S-микрофон + GPS + встроенный Wi-Fi (2,4 ГГц).
+ * Wi-Fi-версия. Прежняя связь по LoRa — тег lora-v2.0 в git (docs/WIFI_LINK.md).
  * ------------------------------------------------------------------
  *
  * Что делает плата:
@@ -44,7 +45,7 @@
  *      VDD  → 3V3            SCK (BCLK) → GPIO14   (TRAP_PINOUT 1)  или GPIO4 (TRAP_PINOUT 2)
  *      GND  → GND            WS  (LRCL) → GPIO15                    или GPIO5
  *      L/R  → GND            SD  (DOUT) → GPIO16                    или GPIO6
- *   Вариант выбирается одной строкой TRAP_PINOUT в lora_config.h. Другие пины — поменяйте PIN_* ниже.
+ *   Вариант выбирается одной строкой TRAP_PINOUT в wifi_config.h. Другие пины — поменяйте PIN_* ниже.
  *   Ножка L/R выбирает, в каком из двух слотов I2S микрофон отдаёт данные.
  *   В каком именно — зависит и от микрофона, и от версии драйвера, и в
  *   интернете на этот счёт спорят. Поэтому плата читает ОБА слота и сама
@@ -74,11 +75,10 @@
  *   COM-порт может держать только одна программа.
  *
  * ── Что печатает плата ─────────────────────────────────────────────
- *   {"hello":"qorgau","fw":"2.0","id":"QRG-001","mic":"ok","gain":0.0,"lora":"ok"}   при старте и по запросу
- *   {"lora":{"text":"Q,1,42,gunshot,91,0.000000,0.000000,2,","tx":true}}   эхо своего пакета:
+ *   {"hello":"qorgau","fw":"3.0-wifi","id":"QRG-001","mic":"ok","gain":0.0,"lora":"ok","link":"wifi"}
+ *        при старте и по запросу; "lora" оставлено для сайта и значит «Wi-Fi подключён»
+ *   {"lora":{"text":"Q,1,42,gunshot,91,0.000000,0.000000,0,","tx":true,"via":"wifi"}}   эхо своего пакета:
  *                                         тревога (Q) или маяк «я жив» (B) раз в ~30 с
- *   {"lora":{"relay":"Q,1,42,gunshot,91,0.000000,0.000000,1,2:-97","rssi":-97}}
- *                                         эхо чужого пакета, который эта ловушка переслала дальше
  *   {"id":"QRG-001","rms":-52.3,...,"crest":0.12,...,"top":"nature","conf":87,"danger":false,"bands":[...]}
  *                                                                ~15 раз в секунду
  *   {"gps":{"fix":true,"lat":43.238900,"lng":76.889700,"sats":7,"hdop":1.1,"alt":1650,"age":350}}
@@ -90,12 +90,12 @@
  * ── Команды с сайта (строка JSON в порт) ───────────────────────────
  *   {"get":"hello"}            → плата отвечает hello
  *   {"set":{"id":"QRG-007"}}   → сохраняет новый ID во флеш и отвечает hello
- *                                (если в lora_config.h LORA_NODE_ID 0; иначе ID зашит в прошивку)
+ *                                (если в wifi_config.h NODE_ID 0; иначе ID зашит в прошивку)
  *
- * ── LoRa: ловушка и ретранслятор сразу ─────────────────────────────
- *   Между передачами радио слушает эфир. Чужой пакет Q/B с запасом ttl ловушка
- *   пересылает дальше, дописав себя в путь, — так дальняя ловушка достаёт до
- *   базы через соседнюю. Формат пакетов и схема стенда — docs/LORA_RELAY.md.
+ * ── Wi-Fi ──────────────────────────────────────────────────────────
+ *   Ловушка подключается к сети QORGAU-NET (её раздаёт firmware/wifi_gateway) и шлёт
+ *   тревоги и маяки UDP-пакетами. Формат пакетов прежний; ретрансляции нет.
+ *   {"wifi":{"connected":true,"ip":"192.168.4.2","rssi":-58}}   при (пере)подключении
  */
 
 #include <ctype.h>
@@ -103,25 +103,26 @@
 #include <stdarg.h>
 #include <string.h>
 #include <Preferences.h>
-#include <SPI.h>        // LoRa
-#include <RadioLib.h>   // LoRa: Менеджер библиотек → «RadioLib» (Jan Gromeš)
+#include <WiFi.h>       // связь: встроенный Wi-Fi ESP32 (библиотек ставить не нужно)
+#include <WiFiUdp.h>
 
 // ─────────────────────────── Настройки ───────────────────────────
 
-#define FW_VERSION  "2.0"   // 2.0: LoRa-ретрансляция, маяки, ID из MAC-адреса / LORA_NODE_ID
+#define FW_VERSION  "3.0-wifi"   // 3.0: связь по встроенному Wi-Fi вместо LoRa (UDP на firmware/wifi_gateway)
+                            // 2.0: LoRa-ретрансляция, маяки, ID из MAC-адреса / NODE_ID
                             // 1.9: GPS — контрольная сумма NMEA, устаревание фикса, "age", бережная запись в NVS
                             // 1.8: усиление микрофона, DC-фильтр, запись звука для калибровки
 // ID до того, как сайт запишет свой, — «QRG-<номер>» из MAC-адреса платы (см. loadDeviceId()).
 
-#include "lora_config.h"   // LoRa: пины SX1278, параметры радио, номер ловушки, ретрансляция
-#if LORA_NODE_ID < 0 || LORA_NODE_ID > 999
-#error "LORA_NODE_ID: 0 (из флеша / MAC) или 1..999"
+#include "wifi_config.h"   // Wi-Fi: сеть приёмника, номер ловушки, распиновка, вердикт
+#if NODE_ID < 0 || NODE_ID > 999
+#error "NODE_ID: 0 (из флеша / MAC) или 1..999"
 #endif
-static bool loraOk = false;          // радио нашлось при старте; объявлено здесь, его читает printHello()
+static bool linkOk = false;          // связь запущена при старте; объявлено здесь, его читает printHello()
 
 // ── Пины микрофона INMP441 ─────────────────────────────────────────
-// Плата собрана из ESP32-S3, микрофона и LoRa-модуля SX1278 (без камеры).
-// Какие именно пины — выбирает TRAP_PINOUT в lora_config.h.
+// Плата собрана из ESP32-S3, микрофона и встроенного Wi-Fi (без камеры и без LoRa-модуля).
+// Какие именно пины — выбирает TRAP_PINOUT в wifi_config.h.
 #if TRAP_PINOUT == 1
 #define PIN_BCLK    14          // SCK на модуле микрофона
 #define PIN_LRCL    15          // WS
@@ -131,7 +132,7 @@ static bool loraOk = false;          // радио нашлось при ста�
 #define PIN_LRCL    5           // WS
 #define PIN_DOUT    6           // SD
 #else
-#error "TRAP_PINOUT в lora_config.h: 1 или 2"
+#error "TRAP_PINOUT в wifi_config.h: 1 или 2"
 #endif
 
 // ── Калибровка микрофона ───────────────────────────────────────────
@@ -224,7 +225,7 @@ static int   historyCount = 0;
 // Кто мы. Читается из флеша при старте, меняется командой с сайта.
 static Preferences prefs;
 static char deviceId[25] = "QRG-000";  // настоящий ставит loadDeviceId() первым делом в setup()
-static volatile uint32_t loraSelf = 0;  // номер из deviceId — им ловушка подписывается в эфире
+static volatile uint32_t nodeSelf = 0;  // номер из deviceId — им ловушка подписывается в эфире
 static char micStatus[128] = "ok";    // "ok" или что нашла проверка микрофона
 static int  batteryPct = -1;          // -1 — не измеряем
 static char cmdBuf[128];              // строка команды с сайта, копится по байту
@@ -255,7 +256,7 @@ static uint32_t gpsLastByteMs = 0;    // 0 — модуль не сказал е
 static uint32_t gpsLastReportMs = 0;
 static uint32_t gpsFixMs = 0;         // millis() последнего достоверного фикса
 static bool     gpsEverFix = false;   // был ли фикс хоть раз после включения
-// gpsEverFix/gpsLat/gpsLng читает и задача LoRa на ядре 0 — пишем и копируем их под этим замком.
+// gpsEverFix/gpsLat/gpsLng читает и задача связи на ядре 0 — пишем и копируем их под этим замком.
 static portMUX_TYPE gpsMux = portMUX_INITIALIZER_UNLOCKED;
 
 // Кэшированные координаты GPS (хранятся в NVS и сохраняются при потере спутников в чаще)
@@ -720,20 +721,20 @@ static uint32_t idNumber(const char *id) {
 /** Ставит ID и номер для эфира вместе — задача радио на ядре 0 читает только номер. */
 static void applyDeviceId(const char *id) {
   strlcpy(deviceId, id, sizeof(deviceId));
-  loraSelf = idNumber(deviceId);
+  nodeSelf = idNumber(deviceId);
 }
 
 /**
  * Откуда берётся ID, по старшинству:
- *   1. LORA_NODE_ID 1..999 в lora_config.h — зашит в прошивку (стенд: 1 и 2);
+ *   1. NODE_ID 1..999 в wifi_config.h — зашит в прошивку (стенд: 1 и 2);
  *   2. то, что записал сайт ({"set":{"id":...}}), — из флеша;
  *   3. номер из MAC-адреса: три последних байта MAC % 999 + 1. У каждой платы
  *      свой, поэтому две свежие платы больше не выходят в эфир обе как QRG-001.
  */
 static void loadDeviceId() {
   char id[25];
-#if LORA_NODE_ID > 0
-  snprintf(id, sizeof(id), "QRG-%03u", (unsigned)LORA_NODE_ID);
+#if NODE_ID > 0
+  snprintf(id, sizeof(id), "QRG-%03u", (unsigned)NODE_ID);
   applyDeviceId(id);
   return;
 #endif
@@ -796,8 +797,8 @@ static void saveCachedGps(double lat, double lng, float alt) {
 
 /** Так плата представляется: при старте и по запросу сайта. */
 static void printHello() {
-  const char *lora = loraOk ? "ok" : "нет";   // для значка «LoRa 433» на сайте
-  Serial.printf("{\"hello\":\"qorgau\",\"fw\":\"%s\",\"id\":\"%s\",\"mic\":\"%s\",\"gain\":%.1f,\"lora\":\"%s\"}\n",
+  const char *lora = !linkOk ? "нет" : (WiFi.status() == WL_CONNECTED ? "ok" : "нет сети");   // поле "lora" — для совместимости с сайтом, теперь это Wi-Fi
+  Serial.printf("{\"hello\":\"qorgau\",\"fw\":\"%s\",\"id\":\"%s\",\"mic\":\"%s\",\"gain\":%.1f,\"lora\":\"%s\",\"link\":\"wifi\"}\n",
                 FW_VERSION, deviceId, micStatus, (double)(MIC_GAIN_DB), lora);
 }
 
@@ -870,9 +871,9 @@ static void handleCommand(const char *line) {
       Serial.println("{\"error\":\"ID: только латиница, цифры, дефис, до 24 знаков\"}");
       return;
     }
-#if LORA_NODE_ID > 0
+#if NODE_ID > 0
     // ID зашит в прошивку (стенд): флеш не трогаем, сайту показываем настоящий ID.
-    Serial.println("{\"error\":\"ID задан в прошивке (LORA_NODE_ID в lora_config.h)\"}");
+    Serial.println("{\"error\":\"ID задан в прошивке (NODE_ID в wifi_config.h)\"}");
 #else
     saveDeviceId(id);
 #endif
@@ -1416,8 +1417,8 @@ static void classifyWindow() {
 // <<< ОБЩЕЕ С САЙТОМ: конец >>>
 
 // ─────────────────── Итоговый вердикт (длинное окно) ───────────────────
-// Кадровый вердикт выше — сырьё. Светодиод, поля top/conf/danger в Serial и LoRa
-// смотрят на голосование за VERDICT_WINDOW_MS (правила — в lora_config.h).
+// Кадровый вердикт выше — сырьё. Светодиод, поля top/conf/danger в Serial и Wi-Fi
+// смотрят на голосование за VERDICT_WINDOW_MS (правила — в wifi_config.h).
 
 static const int VERDICT_FRAMES = (int)(VERDICT_WINDOW_MS * SAMPLE_RATE / FRAME_LEN / 1000UL);
 static const uint32_t FRAME_MS  = 1000UL * FRAME_LEN / SAMPLE_RATE;   // 64
@@ -1625,7 +1626,7 @@ static void maybeSaveCachedGps() {
 static void acceptGpsFix(double lat, double lng) {
   gpsFix = true;
   gpsFixMs = millis();
-  portENTER_CRITICAL(&gpsMux);   // точку на ядре 0 читает задача LoRa: double пишется не за раз
+  portENTER_CRITICAL(&gpsMux);   // точку на ядре 0 читает задача связи: double пишется не за раз
   gpsEverFix = true;
   gpsLat = lat;
   gpsLng = lng;
@@ -1795,380 +1796,240 @@ static void pollBattery() {
 #endif
 }
 
-// ═══════════════════════════ LoRa ═════════════════════════════════
-// Два пакета, обычный ASCII до LORA_PKT_MAX байт (их же разбирает сайт, src/lib/lora):
+// ═══════════════════════════ Wi-Fi ════════════════════════════════
+// Ловушка подключается к сети приёмника (firmware/wifi_gateway, точка доступа QORGAU-NET)
+// и шлёт ему UDP-датаграммы. Пакеты — те же, что были в LoRa-версии, поэтому сайт
+// (src/lib/lora) разбирает их без изменений:
 //   тревога: Q,<ловушка>,<seq>,<класс>,<conf%>,<lat>,<lon>,<отпечаток>,<ttl>,<путь>
-//            Q,1,42,gunshot,91,43.238200,76.945600,LMNOPQRSTUVWXYZabcdefghi4567,2,
+//            Q,1,42,gunshot,91,43.238200,76.945600,LMNOPQRSTUVWXYZabcdefghi4567,0,
 //   маяк:    B,<ловушка>,<seq>,<lat>,<lon>,<заряд%>,<ttl>,<путь>
-//            B,1,43,43.238200,76.945600,-1,2,
-// <ловушка> — число из «QRG-007» → 7; seq — общий счётчик Q и B, +1 на каждый свой пакет;
-// lat/lon — последняя достоверная точка GPS с этого включения, нет фикса — 0.000000;
-// заряд -1 — не измеряется; ttl — сколько пересылок ещё разрешено;
-// отпечаток — что ловушка слышала (loraFingerprint): 16 полос спектра окна и 12 точек
-// громкости за последние ~1,5 с, по символу на число. Сайт рисует из него звук на
-// спектрограмме: самого звука по радио не передать. Стоит до ttl — пересылка его не трогает.
-// путь — кто уже переслал: «2:-97/3:-88» (номер ретранслятора : RSSI, с которым он
-// услышал предыдущий шаг). Свой пакет уходит с пустым путём — строка кончается запятой.
+// ttl всегда 0 и путь пуст: в Wi-Fi каждая ловушка говорит с приёмником напрямую,
+// ретрансляции нет. В датаграмму после «|» дописывается RSSI сети, как его слышит
+// ловушка: «Q,1,42,…,0,|-58». Приёмник отрезает его и отдаёт сайту полем rssi.
 //
-// Радио целиком принадлежит одной задаче loraTask на ядре 0: она шлёт свои тревоги
-// и маяки, слушает эфир и пересылает чужие пакеты. radio.transmit() блокирующий
-// (0,3–0,8 с на SF9) — он держит эту задачу, а не loop(): аудио-цикл лишь кладёт
-// тревогу в очередь и сразу возвращается. Между передачами радио в приёме, не во сне.
-#if LORA_ENABLED
-#define LORA_FP_BANDS 16
-#define LORA_FP_ENV   12
-#define LORA_FP_LEN   (LORA_FP_BANDS + LORA_FP_ENV)
-struct LoraAlert { uint8_t cls; uint8_t conf; double lat; double lng; char fp[LORA_FP_LEN + 1]; };
+// Связь целиком принадлежит задаче linkTask на ядре 0 (там же работает сам Wi-Fi):
+// аудио-цикл на ядре 1 лишь кладёт тревогу в очередь и сразу возвращается.
+// Нет сети — тревога не теряется, а ждёт до LINK_PENDING_MAX_MS и уходит после подключения.
+#if LINK_ENABLED
+#define LINK_FP_BANDS 16
+#define LINK_FP_ENV   12
+#define LINK_FP_LEN   (LINK_FP_BANDS + LINK_FP_ENV)
+struct LinkAlert { uint8_t cls; uint8_t conf; double lat; double lng; char fp[LINK_FP_LEN + 1]; };
 
-// 64 печатных символа без «,», «"» и «\»: число 0..63 — один символ.
-static const char LORA_FP_ALPHA[] = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz-_";
+// 64 печатных символа без «,», «"», «\» и «|»: число 0..63 — один символ.
+static const char LINK_FP_ALPHA[] = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz-_";
 
-static char loraFpChar(float v, float lo, float hi) {
+static char linkFpChar(float v, float lo, float hi) {
   int q = (int)lroundf((v - lo) / (hi - lo) * 63.0f);
-  return LORA_FP_ALPHA[q < 0 ? 0 : (q > 63 ? 63 : q)];
+  return LINK_FP_ALPHA[q < 0 ? 0 : (q > 63 ? 63 : q)];
 }
 
 /**
- * Отпечаток звука для тревоги (зовётся из loop(), ядро 1 — там же живёт окно).
- * Полосы — профиль спектра окна (win.bands, сумма 1) в дБ от −40 до 0; громкость —
- * 12 точек по два кадра (128 мс) за последние 24 кадра, дБFS от −90 до 0.
+ * Отпечаток звука для сайта: 16 полос спектра окна (дБ) и 12 точек громкости за
+ * последние ~1,5 с. Сам звук по сети не передаём — сайт рисует его из отпечатка.
  */
-static void loraFingerprint(char *out) {
-  for (int b = 0; b < LORA_FP_BANDS; b++) {
+static void linkFingerprint(char *out) {
+  for (int b = 0; b < LINK_FP_BANDS; b++) {
     float p = win.bands[b] > 1e-4f ? win.bands[b] : 1e-4f;
-    out[b] = loraFpChar(10.0f * log10f(p), -40.0f, 0.0f);
+    out[b] = linkFpChar(10.0f * log10f(p), -40.0f, 0.0f);
   }
-  for (int i = 0; i < LORA_FP_ENV; i++) {
+  for (int i = 0; i < LINK_FP_ENV; i++) {
     float db = -100.0f;
     for (int j = 0; j < 2; j++) {
-      int k = winCount - 2 * LORA_FP_ENV + 2 * i + j;   // 0 — самый старый кадр окна
+      int k = winCount - 2 * LINK_FP_ENV + 2 * i + j;   // 0 — самый старый кадр окна
       if (k >= 0 && k < winCount && winRms[winAt(k)] > db) db = winRms[winAt(k)];
     }
-    out[LORA_FP_BANDS + i] = loraFpChar(db, -90.0f, 0.0f);
+    out[LINK_FP_BANDS + i] = linkFpChar(db, -90.0f, 0.0f);
   }
-  out[LORA_FP_LEN] = '\0';
+  out[LINK_FP_LEN] = '\0';
 }
 
-// Чужой пакет, ждущий пересылки: случайная пауза, чтобы два ретранслятора,
-// услышавшие его одновременно, не заглушили друг друга.
-struct LoraRelay { bool used; uint32_t dueMs; int rssi; char pkt[LORA_PKT_MAX + 1]; };
+static WiFiUDP       linkUdp;
+static IPAddress     linkGateway(WIFI_GATEWAY_IP);
+static QueueHandle_t linkQueue = nullptr;
+static uint32_t      linkSeq = 0;               // только для linkTask
+static uint32_t      linkLastDangerTxMs = 0;    // а это — для loop()
+static volatile bool linkHelloDue = false;     // сеть поднялась/упала — loop() перепечатает hello для сайта
 
-// (ловушка, seq) недавно услышанных пакетов: второй раз тот же пакет не пересылаем.
-struct LoraSeen { bool used; uint32_t origin; uint32_t seq; uint32_t ms; };
+// Строки в USB от задачи связи. loop() на ядре 1 пишет кадры звука по кускам, и строка,
+// напечатанная с ядра 0 посреди кадра, разорвала бы JSON. Поэтому — через очередь.
+#define LINK_LOG_LEN   192
+#define LINK_LOG_QUEUE   8        // нет места — строка пропадает, доставка важнее эха
+struct LinkLogLine { char text[LINK_LOG_LEN]; };
+static QueueHandle_t linkLogQueue = nullptr;
 
-static SX1278 radio = new Module(PIN_LORA_NSS, PIN_LORA_DIO0, PIN_LORA_RST, RADIOLIB_NC);
-static QueueHandle_t loraQueue = nullptr;
-static volatile bool loraRxFlag = false;      // DIO0: пакет принят (его же поднимает конец передачи)
-static uint32_t      loraSeq = 0;             // это и ниже до loraSeenNext — только для loraTask
-static uint8_t       loraFails = 0;
-static LoraRelay     loraRelays[LORA_RELAY_QUEUE];
-static LoraSeen      loraSeen[LORA_DEDUP_SIZE];
-static int           loraSeenNext = 0;
-static uint32_t      loraLastDangerTxMs = 0;  // а это — для loop()
-
-static void IRAM_ATTR loraOnRx() { loraRxFlag = true; }
-
-// Строки в USB от задачи LoRa. loop() на ядре 1 пишет кадры звука по кускам, и строка,
-// напечатанная с ядра 0 посреди такого кадра, порвала бы обе — сайт не разобрал бы ни одной.
-// Поэтому задача кладёт готовую строку в очередь, а печатает её loop() между своими строками.
-#define LORA_LOG_LEN   192        // самая длинная строка: эхо пересылки ~150 байт
-#define LORA_LOG_QUEUE   8        // нет места — строка пропадает, эфир важнее эха
-struct LoraLogLine { char text[LORA_LOG_LEN]; };
-static QueueHandle_t loraLogQueue = nullptr;
-
-static void loraLog(const char *fmt, ...) {
-  LoraLogLine line;
+static void linkLog(const char *fmt, ...) {
+  LinkLogLine line;
   va_list ap;
   va_start(ap, fmt);
-  int n = vsnprintf(line.text, sizeof(line.text), fmt, ap);
+  vsnprintf(line.text, sizeof(line.text), fmt, ap);
   va_end(ap);
-  if (n < 0 || n >= (int)sizeof(line.text)) return;   // обрубок JSON сайту не нужен
-  if (loraLogQueue) xQueueSend(loraLogQueue, &line, 0);
-  else Serial.println(line.text);                      // очереди ещё нет — это setup() на ядре 1
+  if (linkLogQueue) xQueueSend(linkLogQueue, &line, 0);
 }
 
-/** Печатает накопленные строки LoRa. Зовётся из loop(), между целыми строками. */
-static void loraDrainLog() {
-  if (!loraLogQueue) return;
-  LoraLogLine line;
-  while (xQueueReceive(loraLogQueue, &line, 0) == pdTRUE) Serial.println(line.text);
+/** Печатает накопленные строки связи. Зовётся из loop(), между целыми строками. */
+static void linkDrainLog() {
+  if (!linkLogQueue) return;
+  LinkLogLine line;
+  while (xQueueReceive(linkLogQueue, &line, 0) == pdTRUE) Serial.println(line.text);
+  if (linkHelloDue) { linkHelloDue = false; printHello(); }   // значок связи на сайте — свежий
 }
 
-static bool loraRadioBegin() {
-  int st = radio.begin(LORA_FREQ, LORA_BW, LORA_SF, LORA_CR, LORA_SYNC, LORA_POWER);
-  if (st != RADIOLIB_ERR_NONE) {
-    // -2 — чип не отвечает: проверьте SCK→12, MISO→13, MOSI→11, NSS→10, RST→9 и питание 3V3.
-    loraLog("{\"error\":\"LoRa: чип не найден, код %d\"}", st);
-    return false;
+static bool linkConnected() { return WiFi.status() == WL_CONNECTED; }
+
+/** Одна датаграмма приёмнику: пакет + «|» + RSSI. false — сети нет или стек не принял. */
+static bool linkTransmit(const char *pkt, size_t n) {
+  if (!linkConnected()) return false;
+  char buf[LINK_PKT_MAX + 8];
+  int len = snprintf(buf, sizeof(buf), "%.*s|%d", (int)n, pkt, (int)WiFi.RSSI());
+  if (len <= 0 || len >= (int)sizeof(buf)) return false;
+  if (!linkUdp.beginPacket(linkGateway, WIFI_UDP_PORT)) return false;
+  linkUdp.write((const uint8_t *)buf, (size_t)len);
+  return linkUdp.endPacket() == 1;
+}
+
+/** Свой пакет (тревога или маяк): copies раз, эхо — сайту. true — ушла хоть одна копия. */
+static bool linkSendOwn(const char *pkt, int n, int copies) {
+  if (n <= 0 || n > LINK_PKT_MAX) return false;
+  bool ok = false;
+  for (int i = 0; i < copies; i++) {
+    if (i) vTaskDelay(pdMS_TO_TICKS(LINK_COPY_GAP_MS));
+    ok |= linkTransmit(pkt, (size_t)n);
   }
-  radio.setCRC(true);
-  return true;
-}
-
-/** Снова слушать эфир. Зовётся после каждой передачи и каждого принятого пакета. */
-static void loraListen() {
-  loraRxFlag = false;
-  int st = radio.startReceive();
-  if (st != RADIOLIB_ERR_NONE) {
-    loraLog("{\"error\":\"LoRa: приём не включился, код %d\"}", st);
+  if (ok) {
+    linkSeq++;
+    linkLog("{\"lora\":{\"text\":\"%s\",\"tx\":true,\"via\":\"wifi\"}}", pkt);
   }
+  return ok;
 }
 
-/** Передаёт пакет и возвращает радио в приём. true — пакет ушёл в эфир. */
-static bool loraTransmit(const char *pkt, size_t n) {
-  int st = radio.transmit((uint8_t *)pkt, n);
-  if (st == RADIOLIB_ERR_NONE) {
-    loraFails = 0;
-  } else {
-    loraLog("{\"error\":\"LoRa: передача не удалась, код %d\"}", st);
-    if (++loraFails >= LORA_TX_FAILS_REINIT) {
-      loraFails = 0;
-      loraRadioBegin();   // чип, похоже, сбился (питание?): инициализируем заново
-    }
-  }
-  loraListen();   // конец передачи тоже поднял DIO0 — флаг приёма сбрасывается здесь
-  return st == RADIOLIB_ERR_NONE;
-}
-
-/** Свой пакет (тревога или маяк): в эфир и эхом в USB. */
-static void loraSendOwn(const char *pkt, int n) {
-  if (n <= 0 || n > LORA_PKT_MAX) return;
-  if (loraTransmit(pkt, (size_t)n)) {
-    loraSeq++;
-    loraLog("{\"lora\":{\"text\":\"%s\",\"tx\":true}}", pkt);
-  }
-}
-
-// Поля по отдельности, а не LoraAlert: Arduino IDE ставит свои прототипы функций выше
-// объявления структуры, и параметр типа LoraAlert не компилируется.
-static void loraSendAlert(uint8_t cls, uint8_t conf, double lat, double lng, const char *fp) {
-  char pkt[LORA_PKT_MAX + 1];
-  int n = snprintf(pkt, sizeof(pkt), "Q,%lu,%lu,%s,%d,%.6f,%.6f,%s,%d,",
-                   (unsigned long)loraSelf, (unsigned long)loraSeq,
-                   CLS_NAME[cls < CLS_COUNT ? cls : CLS_OTHER], (int)conf,
-                   lat, lng, fp, (int)LORA_RELAY_TTL);
-  loraSendOwn(pkt, n);
+// Поля по отдельности, а не LinkAlert: Arduino IDE ставит свои прототипы функций выше
+// объявления структуры, и параметр типа LinkAlert не компилируется.
+static bool linkSendAlert(uint8_t cls, uint8_t conf, double lat, double lng, const char *fp) {
+  char pkt[LINK_PKT_MAX + 1];
+  int n = snprintf(pkt, sizeof(pkt), "Q,%lu,%lu,%s,%d,%.6f,%.6f,%s,0,",
+                   (unsigned long)nodeSelf, (unsigned long)linkSeq,
+                   CLS_NAME[cls < CLS_COUNT ? cls : CLS_OTHER], (int)conf, lat, lng, fp);
+  return linkSendOwn(pkt, n, LINK_ALERT_COPIES);
 }
 
 /** Маяк «я жив»: сайт по нему видит ловушку в сети, её заряд и место. */
-static void loraSendBeacon() {
-  // GPS и заряд пишет ядро 1. Точку копируем под замком: double на ESP32 пишется не за
-  // один раз, и без замка широта могла бы оказаться наполовину старой. int заряда — за раз.
+static void linkSendBeacon() {
+  // GPS и заряд пишет ядро 1 — точку копируем под замком (double пишется не за один раз).
   double lat = 0.0, lng = 0.0;
   portENTER_CRITICAL(&gpsMux);
   if (gpsEverFix) { lat = gpsLat; lng = gpsLng; }
   portEXIT_CRITICAL(&gpsMux);
   int batt = batteryPct;
-  char pkt[LORA_PKT_MAX + 1];
-  int n = snprintf(pkt, sizeof(pkt), "B,%lu,%lu,%.6f,%.6f,%d,%d,",
-                   (unsigned long)loraSelf, (unsigned long)loraSeq, lat, lng, batt,
-                   (int)LORA_RELAY_TTL);
-  loraSendOwn(pkt, n);
+  char pkt[LINK_PKT_MAX + 1];
+  int n = snprintf(pkt, sizeof(pkt), "B,%lu,%lu,%.6f,%.6f,%d,0,",
+                   (unsigned long)nodeSelf, (unsigned long)linkSeq, lat, lng, batt);
+  linkSendOwn(pkt, n, 1);
 }
 
-/** Слышали этот пакет за последние LORA_DEDUP_MS? */
-static bool loraSeenBefore(uint32_t origin, uint32_t seq) {
-  uint32_t now = millis();
-  for (int i = 0; i < LORA_DEDUP_SIZE; i++) {
-    const LoraSeen &s = loraSeen[i];
-    if (s.used && s.origin == origin && s.seq == seq && now - s.ms < LORA_DEDUP_MS) return true;
-  }
-  return false;
-}
-
-/** Запоминает пакет как обработанный: его копии в ближайшие LORA_DEDUP_MS не пересылаем. */
-static void loraRemember(uint32_t origin, uint32_t seq) {
-  LoraSeen &slot = loraSeen[loraSeenNext];
-  slot.used = true;
-  slot.origin = origin;
-  slot.seq = seq;
-  slot.ms = millis();
-  loraSeenNext = (loraSeenNext + 1) % LORA_DEDUP_SIZE;
-}
-
-/** Есть ли номер id в пути «2:-97/3:-88». В *hops — сколько в пути записей. */
-static bool loraPathHas(const char *path, uint32_t id, int *hops) {
-  int count = 0;
-  bool found = false;
-  const char *p = path;
-  while (*p) {
-    count++;
-    if ((uint32_t)strtoul(p, NULL, 10) == id) found = true;
-    const char *slash = strchr(p, '/');
-    if (!slash) break;
-    p = slash + 1;
-  }
-  *hops = count;
-  return found;
-}
-
-/**
- * Забирает принятый пакет и решает, пересылать ли его. Пересылаем Q и B, если:
- * не свой, нас ещё нет в пути, за минуту не слышали, ttl > 0. Копия уходит
- * с ttl-1 и с нами в конце пути: «…,1,2:-97».
- */
-static void loraHandleRx() {
-  char buf[LORA_PKT_MAX + 2];
-  size_t len = radio.getPacketLength();
-  size_t want = len == 0 ? 1 : (len > LORA_PKT_MAX ? LORA_PKT_MAX : len);
-  int st = radio.readData((uint8_t *)buf, want);
-  int rssi = (int)lroundf(radio.getRSSI());
-  loraListen();   // после readData — сразу снова в приём, что бы ни было в пакете
-  if (st != RADIOLIB_ERR_NONE || len == 0 || len > LORA_PKT_MAX) return;   // битая CRC, пусто, длинный
-  buf[len] = '\0';
-
-  for (size_t i = 0; i < len; i++) {
-    char c = buf[i];
-    if (c < 0x20 || c > 0x7e || c == '"' || c == '\\') return;   // не пакет Qorgau
-  }
-  if ((buf[0] != 'Q' && buf[0] != 'B') || buf[1] != ',') return;
-
-  // Режем копию по запятым; в buf остаётся исходная строка.
-  char work[LORA_PKT_MAX + 2];
-  memcpy(work, buf, len + 1);
-  char *f[10];
-  int nf = 0;
-  f[nf++] = work;
-  for (char *p = work; *p; p++) {
-    if (*p != ',') continue;
-    if (nf >= 10) return;
-    *p = '\0';
-    f[nf++] = p + 1;
-  }
-  // Q с отпечатком — 10 полей (ttl восьмое), без него — 9; маяк — 8.
-  const int ttlField = buf[0] == 'Q' ? (nf == 10 ? 8 : 7) : 6;
-  if (nf != ttlField + 2) return;   // прежний Q из 7 полей (ttl 0) и всё непонятное — не пересылаем
-
-  uint32_t origin = (uint32_t)strtoul(f[1], NULL, 10);
-  uint32_t seq    = (uint32_t)strtoul(f[2], NULL, 10);
-  long     ttl    = strtol(f[ttlField], NULL, 10);
-  const char *path = f[ttlField + 1];
-  uint32_t self = loraSelf;
-  int hops = 0;
-
-  if (self == 0 || origin == 0 || origin == self) return;   // своё эхо от соседа
-  if (loraPathHas(path, self, &hops)) return;               // уже шёл через нас — петля
-  if (loraSeenBefore(origin, seq)) return;                  // эту копию уже слышали
-  if (!LORA_RELAY_ENABLED || ttl <= 0 || hops >= LORA_RELAY_MAX_HOPS) {
-    loraRemember(origin, seq);   // этот пакет не перешлём никогда — и его копии тоже
-    return;
-  }
-
-  // Дальше пакет может не влезть в очередь или в эфир. Тогда его НЕ запоминаем:
-  // копия от другого соседа (или повтор тревоги) получит ещё одну попытку.
-  LoraRelay *slot = nullptr;
-  for (int i = 0; i < LORA_RELAY_QUEUE; i++) {
-    if (!loraRelays[i].used) { slot = &loraRelays[i]; break; }
-  }
-  if (!slot) return;   // очередь пересылки полна — пакет пропускаем
-
-  size_t head = (size_t)(f[ttlField] - work);   // «Q,1,42,…,lon,» — всё до поля ttl
-  memcpy(slot->pkt, buf, head);
-  int n = snprintf(slot->pkt + head, sizeof(slot->pkt) - head, "%ld,%s%s%lu:%d",
-                   ttl - 1, path, path[0] ? "/" : "", (unsigned long)self, rssi);
-  if (n < 0 || head + (size_t)n > LORA_PKT_MAX) return;   // не влез в эфирный пакет
-  slot->rssi = rssi;
-  slot->dueMs = millis() + (uint32_t)random(LORA_RELAY_DELAY_MIN, LORA_RELAY_DELAY_MAX + 1);
-  slot->used = true;
-  loraRemember(origin, seq);   // пакет в очереди — его копии больше не нужны
-}
-
-static void loraTask(void *) {
-  bool      havePending = false;   // своя тревога ждёт эфира
-  LoraAlert pending = { 0, 0, 0.0, 0.0 };
+static void linkTask(void *) {
+  bool      havePending = false;   // своя тревога ждёт отправки
+  LinkAlert pending = { 0, 0, 0.0, 0.0 };
+  uint32_t  pendingSinceMs = 0;
   bool      sentAlert = false;
   uint32_t  lastAlertMs = 0;
   uint32_t  nextBeaconMs = millis() + (uint32_t)random(3000, 8001);   // первый маяк — через 3..8 с
+  bool      wasConnected = false;
 
-  loraListen();
   for (;;) {
-    // Ждём тревогу из loop() не дольше LORA_POLL_MS — это же темп проверки эфира и таймеров.
-    LoraAlert a;
-    if (xQueueReceive(loraQueue, &a, pdMS_TO_TICKS(LORA_POLL_MS)) == pdTRUE) {
+    LinkAlert a;
+    if (xQueueReceive(linkQueue, &a, pdMS_TO_TICKS(LINK_POLL_MS)) == pdTRUE) {
       pending = a;
+      while (xQueueReceive(linkQueue, &a, 0) == pdTRUE) pending = a;   // накопились — шлём самую свежую
+      if (!havePending) pendingSinceMs = millis();
       havePending = true;
-      while (xQueueReceive(loraQueue, &a, 0) == pdTRUE) pending = a;   // накопились — шлём самую свежую
     }
-    if (loraRxFlag) loraHandleRx();
-    if (loraRxFlag) continue;   // пока разбирали, пришёл ещё пакет: передача затёрла бы его в чипе
 
-    uint32_t now = millis();
-
-    // 1. Своя тревога — первой, но не чаще раза в LORA_MIN_GAP_MS (антиспам только для своих).
-    if (havePending && (!sentAlert || now - lastAlertMs >= LORA_MIN_GAP_MS)) {
-      loraSendAlert(pending.cls, pending.conf, pending.lat, pending.lng, pending.fp);
-      havePending = false;
-      sentAlert = true;
-      lastAlertMs = millis();
+    // Подключились / отвалились — сообщаем сайту одной строкой. Переподключается сам Wi-Fi.
+    bool up = linkConnected();
+    if (up != wasConnected) {
+      wasConnected = up;
+      linkHelloDue = true;
+      if (up) {
+        linkLog("{\"wifi\":{\"connected\":true,\"ip\":\"%s\",\"rssi\":%d}}",
+                WiFi.localIP().toString().c_str(), (int)WiFi.RSSI());
+        nextBeaconMs = millis() + (uint32_t)random(500, 2001);   // сразу заявить о себе
+      } else {
+        linkLog("{\"wifi\":{\"connected\":false,\"ssid\":\"%s\"}}", WIFI_SSID);
+      }
+    }
+    if (!up) {
+      if (havePending && millis() - pendingSinceMs > LINK_PENDING_MAX_MS) {
+        havePending = false;
+        linkLog("{\"error\":\"Wi-Fi: нет сети %s, тревога устарела и не отправлена\"}", WIFI_SSID);
+      }
       continue;
     }
 
-    // 2. Чужой пакет, у которого вышла случайная пауза.
-    bool relayed = false;
-    for (int i = 0; i < LORA_RELAY_QUEUE && !relayed; i++) {
-      LoraRelay &r = loraRelays[i];
-      if (!r.used || (int32_t)(now - r.dueMs) < 0) continue;
-      if (loraTransmit(r.pkt, strlen(r.pkt))) {
-        loraLog("{\"lora\":{\"relay\":\"%s\",\"rssi\":%d}}", r.pkt, r.rssi);
-      }
-      r.used = false;
-      relayed = true;
-    }
-    if (relayed) continue;
+    uint32_t now = millis();
 
-    // 3. Маяк «я жив».
+    // 1. Своя тревога — первой, но не чаще раза в LINK_MIN_GAP_MS.
+    if (havePending && (!sentAlert || now - lastAlertMs >= LINK_MIN_GAP_MS)) {
+      if (linkSendAlert(pending.cls, pending.conf, pending.lat, pending.lng, pending.fp)) {
+        havePending = false;
+        sentAlert = true;
+        lastAlertMs = millis();
+      }
+      continue;   // не ушла — попробуем на следующем круге
+    }
+
+    // 2. Маяк «я жив».
     if ((int32_t)(now - nextBeaconMs) >= 0) {
-      loraSendBeacon();
-      nextBeaconMs = millis() + LORA_BEACON_MS + (uint32_t)random(0, (long)LORA_BEACON_JITTER_MS + 1);
+      linkSendBeacon();
+      nextBeaconMs = millis() + LINK_BEACON_MS + (uint32_t)random(0, (long)LINK_BEACON_JITTER_MS + 1);
     }
   }
 }
 
-static void loraSetup() {
-  SPI.begin(PIN_LORA_SCK, PIN_LORA_MISO, PIN_LORA_MOSI, PIN_LORA_NSS);
-  // Без радио плата продолжает работать как прошивка без LoRa.
-  if (!loraRadioBegin()) return;
-  // Прерывание висит на пине DIO0 платы и переживает переинициализацию чипа — ставим один раз.
-  radio.setPacketReceivedAction(loraOnRx);
-  // seq с нуля после каждой перезагрузки дал бы те же (ловушка, seq), что минуту назад:
-  // соседи (60 с) и сайт (120 с) приняли бы новые пакеты за дубли и выбросили. Случайный
-  // старт (до 2^30, далеко до переполнения) от прошлых номеров почти наверняка далёк.
-  loraSeq = esp_random() & 0x3FFFFFFF;
-  loraLogQueue = xQueueCreate(LORA_LOG_QUEUE, sizeof(LoraLogLine));
-  loraQueue = xQueueCreate(LORA_QUEUE_LEN, sizeof(LoraAlert));
-  if (!loraQueue ||
-      xTaskCreatePinnedToCore(loraTask, "lora", LORA_TASK_STACK, nullptr, 1, nullptr, 0) != pdPASS) {
-    Serial.println("{\"error\":\"LoRa: не создана задача радио\"}");
+static void linkSetup() {
+  WiFi.mode(WIFI_STA);
+  WiFi.setSleep(WIFI_SLEEP ? true : false);
+  WiFi.setAutoReconnect(true);
+  WiFi.begin(WIFI_SSID, WIFI_PASS);
+  WiFi.setTxPower(WIFI_TX_POWER);
+  // seq с нуля после каждой перезагрузки дал бы те же (ловушка, seq), что минуту назад,
+  // и сайт (120 с) принял бы новые пакеты за дубли. Случайный старт от прошлых почти наверняка далёк.
+  linkSeq = esp_random() & 0x3FFFFFFF;
+  linkLogQueue = xQueueCreate(LINK_LOG_QUEUE, sizeof(LinkLogLine));
+  linkQueue = xQueueCreate(LINK_QUEUE_LEN, sizeof(LinkAlert));
+  if (!linkQueue ||
+      xTaskCreatePinnedToCore(linkTask, "link", LINK_TASK_STACK, nullptr, 1, nullptr, 0) != pdPASS) {
+    Serial.println("{\"error\":\"Wi-Fi: не создана задача связи\"}");
     return;
   }
-  loraOk = true;
-  Serial.println("{\"lora\":\"ok\"}");
+  linkOk = true;
+  Serial.printf("{\"wifi\":{\"connecting\":\"%s\"}}\n", WIFI_SSID);
 }
 
 /** Тревога началась или затянулась — кладём её в очередь (не блокируя цикл звука). */
-static void loraMaybeSend() {
-  if (!loraOk) return;
+static void linkMaybeSend() {
+  if (!linkOk) return;
   uint32_t now = millis();
 
-  // В эфир — только итоговый вердикт (голосование за окно, см. verdictUpdate):
-  // один пакет, когда он стал «опасно», и повтор раз в LORA_DANGER_REPEAT_MS, пока держится.
+  // Наружу — только итоговый вердикт (голосование за окно, см. verdictUpdate):
+  // один пакет, когда он стал «опасно», и повтор раз в LINK_DANGER_REPEAT_MS, пока держится.
   static bool prevDanger = false;
   bool started = verdictDanger && !prevDanger;
-  bool repeat  = verdictDanger && prevDanger && (now - loraLastDangerTxMs >= LORA_DANGER_REPEAT_MS);
+  bool repeat  = verdictDanger && prevDanger && (now - linkLastDangerTxMs >= LINK_DANGER_REPEAT_MS);
   prevDanger = verdictDanger;
   if (!(started || repeat)) return;
-  LoraAlert a = { (uint8_t)verdictCls, (uint8_t)constrain(verdictConf, 0, 100), 0.0, 0.0 };
-  loraFingerprint(a.fp);
+  LinkAlert a = { (uint8_t)verdictCls, (uint8_t)constrain(verdictConf, 0, 100), 0.0, 0.0 };
+  linkFingerprint(a.fp);
   portENTER_CRITICAL(&gpsMux);
   if (gpsEverFix) { a.lat = gpsLat; a.lng = gpsLng; }
   portEXIT_CRITICAL(&gpsMux);
-  xQueueSend(loraQueue, &a, 0);   // очередь полна — пакет пропускаем, loop() не ждёт
-  loraLastDangerTxMs = now;
+  xQueueSend(linkQueue, &a, 0);   // очередь полна — пакет пропускаем, loop() не ждёт
+  linkLastDangerTxMs = now;
 }
 #else
-static inline void loraSetup() {}
-static inline void loraMaybeSend() {}
-static inline void loraDrainLog() {}
+static inline void linkSetup() {}
+static inline void linkMaybeSend() {}
+static inline void linkDrainLog() {}
 #endif
 
 void setup() {
@@ -2206,14 +2067,14 @@ void setup() {
   }
 
   micSelfTest();
-  loraSetup();
+  linkSetup();
 
   printHello();
   led(0, 0, LED_BRIGHT / 3);
 }
 
 void loop() {
-  loraDrainLog();   // строки задачи LoRa — здесь, между целыми строками этого цикла
+  linkDrainLog();   // строки задачи связи — здесь, между целыми строками этого цикла
   pollCommands();
   pollGps();
   reportGps();
@@ -2221,7 +2082,7 @@ void loop() {
   if (!readFrame()) return;
 
   // Идёт запись для калибровки (или поток для ИИ): сырой звук уходит сайту,
-  // а строка признаков ниже не печатается. Классификатор, светодиод и LoRa
+  // а строка признаков ниже не печатается. Классификатор, светодиод и Wi-Fi
   // при этом работают как обычно — иначе нода молчала бы в эфире до 10 минут.
   // pcmRaw заполнен readFrame() вместе с frame[], поэтому шлём его сразу.
   // По времени влезает: БПФ 1024 + ~1,4 КБ base64 на 921600 ≈ 15 мс из 64.
@@ -2286,7 +2147,7 @@ void loop() {
   classifyWindow();
   verdictUpdate();
   updateLed();
-  loraMaybeSend();
+  linkMaybeSend();
 
   if (streaming || !printFrame) return;
 

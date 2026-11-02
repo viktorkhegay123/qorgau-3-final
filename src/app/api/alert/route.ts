@@ -3,7 +3,7 @@ import { alertStorage, recentAlerts, saveAlert } from "@/lib/alerts/store";
 import { parseBeaconPacket, parseTextPacket } from "@/lib/lora/textPacket";
 
 /**
- * Приёмник LoRa (firmware/lora_receiver) шлёт сюда POST {raw, rssi, snr};
+ * Приёмник Wi-Fi (firmware/lora_receiver) шлёт сюда POST {raw, rssi, snr};
  * сайт читает GET. На GitHub Pages маршрутов нет: scripts/deploy.mjs на время
  * статической сборки убирает src/app/api в сторону.
  */
@@ -51,7 +51,7 @@ export async function POST(request: Request) {
   if (typeof raw === "string" && parseBeaconPacket(raw)) return json({ ok: true, ignored: true }, 200);
   // Тревога v2 (ttl и путь ретрансляторов) или v1; путь остаётся в raw.
   const packet = typeof raw === "string" ? parseTextPacket(raw) : null;
-  if (!packet) return json({ ok: false, error: "raw is not a valid Q (or B) LoRa text packet" }, 400);
+  if (!packet) return json({ ok: false, error: "raw is not a valid Q (or B) Wi-Fi text packet" }, 400);
   // The node only sends confirmed alarms; harmless classes are never an event.
   if (!ALERT_SOUNDS.has(packet.sound)) return json({ ok: true, ignored: true }, 200);
 

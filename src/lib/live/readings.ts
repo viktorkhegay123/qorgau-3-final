@@ -234,7 +234,7 @@ function simplifyAi(ai: AiVerdict): AiVerdict {
  * Classifies one frame of features into a reading.
  *
  * The board's own verdict, when it sends one, can raise an alert by itself:
- * in the field that flag is all a LoRa packet carries, so the site must act
+ * in the field that flag is all a Wi-Fi packet carries, so the site must act
  * on it even if its own copy of the classifier is a shade less sure.
  */
 export function makeReading(
