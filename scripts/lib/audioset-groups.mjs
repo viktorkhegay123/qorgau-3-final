@@ -41,3 +41,26 @@ export const OTHER_LABELS = [
 
 /** Широкие родители: с ними запись — не «другое», даже если наш класс не назван. */
 export const BROAD_LABELS = ["human_voice", "vehicle", "animal", "domestic_animals_and_pets", "wild_animals", "music", "explosion", "fireworks"];
+
+const lookup = new Map();
+for (const [cls, labels] of Object.entries(GROUPS)) for (const l of labels) lookup.set(l, cls);
+const otherSet = new Set(OTHER_LABELS);
+const broadSet = new Set(BROAD_LABELS);
+
+/**
+ * Наш класс записи по её меткам или null. Берётся, только если метки указывают ровно
+ * на один класс: «птица и ветер» или «речь и собака» — непонятно, чему учить.
+ */
+export function classOf(labels) {
+  const hits = new Set();
+  let other = false, broad = false;
+  for (const raw of labels) {
+    const l = norm(raw);
+    if (lookup.has(l)) hits.add(lookup.get(l));
+    if (otherSet.has(l)) other = true;
+    if (broadSet.has(l)) broad = true;
+  }
+  if (hits.size === 1) return [...hits][0];
+  if (hits.size === 0 && other && !broad) return "other";
+  return null;
+}

@@ -538,13 +538,16 @@ if (args.includes("--write")) {
     `// Пишет npm run train -- --write. Не править руками.\n// Проверка на невиданных записях: ${stamp}.\nimport type { LearnedModel } from "./learned";\n\n` +
     `export const LEARNED_MODEL: LearnedModel | null = ${JSON.stringify(model)};\n`);
   const arr = (name, a) => `static const float ${name}[${a.length}] = {${a.join(",")}};\n`;
-  writeFileSync(path.join(ROOT, "firmware/qorgau_sensor_lora/learned_model.h"),
+  const header =
     `// Пишет npm run train -- --write. Не править руками: те же веса, что в src/lib/audio/learnedModel.ts.\n` +
     `// Проверка на невиданных записях: ${stamp}.\n#pragma once\n\n` +
     `#define LM_FRAMES ${cfg.T}\n#define LM_CHANNELS ${cfg.C}\n#define LM_KERNEL ${cfg.K}\n#define LM_F1 ${cfg.F1}\n#define LM_F2 ${cfg.F2}\n` +
     `#define LM_WIN ${cfg.W}\n#define LM_HIDDEN ${cfg.H}\n#define LM_CLASSES ${N}\n\n` +
     arr("LM_SEQ_MEAN", model.seqMean) + arr("LM_SEQ_STD", model.seqStd) + arr("LM_WIN_MEAN", model.winMean) + arr("LM_WIN_STD", model.winStd) +
     arr("LM_C1W", model.c1w) + arr("LM_C1B", model.c1b) + arr("LM_C2W", model.c2w) + arr("LM_C2B", model.c2b) +
-    arr("LM_D1W", model.d1w) + arr("LM_D1B", model.d1b) + arr("LM_D2W", model.d2w) + arr("LM_D2B", model.d2b));
-  console.log("Модель записана: src/lib/audio/learnedModel.ts и firmware/qorgau_sensor_lora/learned_model.h\n");
+    arr("LM_D1W", model.d1w) + arr("LM_D1B", model.d1b) + arr("LM_D2W", model.d2w) + arr("LM_D2B", model.d2b);
+  // Одна и та же модель во всех Wi-Fi-скетчах: общем датчике и обеих ловушках.
+  const sketches = ["qorgau_sensor_wifi", "qorgau_trap_wifi_1", "qorgau_trap_wifi_2"];
+  for (const sketch of sketches) writeFileSync(path.join(ROOT, "firmware", sketch, "learned_model.h"), header);
+  console.log(`Модель записана: src/lib/audio/learnedModel.ts и learned_model.h в ${sketches.join(", ")}\n`);
 }

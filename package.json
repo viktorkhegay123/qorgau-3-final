@@ -12,6 +12,8 @@
     "audio": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/gen-audio.mjs",
     "corpus": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/fetch-corpus.mjs",
     "corpus-train": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/fetch-train-corpus.mjs",
+    "corpus-more": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/fetch-more-corpus.mjs",
+    "corpus-audioset": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/fetch-audioset-unbalanced.mjs",
     "eval": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/evaluate.mjs",
     "eval-three": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/eval-three.mjs",
     "sim-verdict": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/sim-verdict.mjs",

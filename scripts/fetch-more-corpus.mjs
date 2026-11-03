@@ -20,88 +20,11 @@ import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { BROAD_LABELS, GROUPS, OTHER_LABELS, norm } from "./lib/audioset-groups.mjs";
+import { GROUPS, classOf } from "./lib/audioset-groups.mjs";
+import { get, rowsUrl, toWav } from "./lib/hf-audio.mjs";
 
-const { FLACDecoder } = await import("@wasm-audio-decoders/flac");
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
 const OUT = path.join(ROOT, "corpus-train");
-const UA = { "User-Agent": "QorgauTrain/0.1 (local model training)" };
-const MAX_SECONDS = 10;
-
-const lookup = new Map();
-for (const [cls, labels] of Object.entries(GROUPS)) for (const l of labels) lookup.set(l, cls);
-const otherSet = new Set(OTHER_LABELS);
-const broadSet = new Set(BROAD_LABELS);
-
-function classOf(labels) {
-  const hits = new Set();
-  let other = false, broad = false;
-  for (const raw of labels) {
-    const l = norm(raw);
-    if (lookup.has(l)) hits.add(lookup.get(l));
-    if (otherSet.has(l)) other = true;
-    if (broadSet.has(l)) broad = true;
-  }
-  if (hits.size === 1) return [...hits][0];
-  if (hits.size === 0 && other && !broad) return "other";
-  return null;
-}
-
-async function get(url, binary = false) {
-  for (let attempt = 0; attempt < 10; attempt += 1) {
-    let wait = 3000 * (attempt + 1);
-    try {
-      const response = await fetch(url, { headers: UA });
-      if (response.ok) return binary ? Buffer.from(await response.arrayBuffer()) : await response.text();
-      const after = Number(response.headers.get("retry-after"));
-      if (response.status === 429) wait = Math.max(wait, (after || 20) * 1000);
-      if (attempt === 9) throw new Error(`HTTP ${response.status}`);
-    } catch (error) {
-      if (attempt === 9) throw error;
-    }
-    await new Promise((r) => setTimeout(r, wait));
-  }
-}
-
-const decoder = new FLACDecoder();
-await decoder.ready;
-
-/** Декодер один, а загрузок много: по очереди, иначе reset() одной рвёт другую. */
-let decoding = Promise.resolve();
-function decodeFlac(buf) {
-  const run = decoding.then(async () => {
-    await decoder.reset();
-    return decoder.decodeFile(new Uint8Array(buf));
-  });
-  decoding = run.catch(() => {});
-  return run;
-}
-
-/** FLAC (или WAV) → 16-битный моно WAV, не длиннее MAX_SECONDS. */
-async function toWav(buf) {
-  let x, rate;
-  if (buf.subarray(0, 4).toString() === "fLaC") {
-    const decoded = await decodeFlac(buf);
-    rate = decoded.sampleRate;
-    const ch = decoded.channelData;
-    x = new Float32Array(ch[0].length);
-    for (const c of ch) for (let i = 0; i < x.length; i++) x[i] += c[i] / ch.length;
-  } else {
-    return buf;
-  }
-  x = x.subarray(0, Math.min(x.length, rate * MAX_SECONDS));
-  const out = Buffer.alloc(44 + x.length * 2);
-  out.write("RIFF", 0); out.writeUInt32LE(36 + x.length * 2, 4); out.write("WAVE", 8); out.write("fmt ", 12);
-  out.writeUInt32LE(16, 16); out.writeUInt16LE(1, 20); out.writeUInt16LE(1, 22); out.writeUInt32LE(rate, 24);
-  out.writeUInt32LE(rate * 2, 28); out.writeUInt16LE(2, 32); out.writeUInt16LE(16, 34); out.write("data", 36);
-  out.writeUInt32LE(x.length * 2, 40);
-  for (let i = 0; i < x.length; i++) out.writeInt16LE(Math.round(Math.max(-1, Math.min(1, x[i])) * 32767), 44 + i * 2);
-  return out;
-}
-
-const rowsUrl = (dataset, config, split, offset) =>
-  "https://datasets-server.huggingface.co/rows?" +
-  new URLSearchParams({ dataset, config, split, offset: String(offset), length: "100" });
 
 /**
  * Листает часть датасета и качает подходящие записи, пока не наберёт `cap` на класс.
