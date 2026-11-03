@@ -5,6 +5,8 @@
  *   npm run train               — признаки (кэш), обучение, проверка, отчёт
  *   npm run train -- --write    — то же и записать модель в сайт и прошивку
  *   npm run train -- --extract  — пересчитать кэш признаков (после правок features/window)
+ *   npm run train -- --model    — только проверить модель из learnedModel.ts на нынешних данных
+ *   npm run train -- --finetune --write — доучить её же (8 эпох, шаг втрое меньше) и записать
  *
  * Модель — свёрточная сеть по спектрограмме окна (см. src/lib/audio/learned.ts):
  * 24 кадра × 23 канала → две свёртки по времени → среднее и максимум, вместе с
@@ -228,8 +230,13 @@ console.log(`\nОбучающих окон: ${trainRows.length} (с учител
 // (резкость в ней вшита, поэтому T = 1). Размеры сети — её собственные, не cfg выше.
 const LOADED = args.includes("--model");
 if (LOADED && args.includes("--write")) throw new Error("--model только проверяет: записывать нечего");
+// --finetune: не с нуля, а доучить модель из learnedModel.ts на нынешних данных. Её нормировка
+// входов остаётся прежней (веса настроены под неё), резкость --base-t из последний слой снимается.
+const FINETUNE = args.includes("--finetune");
+if (LOADED && FINETUNE) throw new Error("--model и --finetune вместе не бывают");
+const BASE_T = Number(args.find((a) => a.startsWith("--base-t="))?.slice(9) ?? 0.8);
 let saved = null;
-if (LOADED) {
+if (LOADED || FINETUNE) {
   const text = readFileSync(path.join(ROOT, "src/lib/audio/learnedModel.ts"), "utf8");
   saved = JSON.parse(text.slice(text.indexOf("= ") + 2, text.lastIndexOf(";")));
   Object.assign(cfg, { K: saved.kernel, F1: saved.f1, F2: saved.f2, H: saved.hidden });
@@ -237,12 +244,17 @@ if (LOADED) {
 const { at, total: PARAMS } = layout(cfg);
 const params = new Float32Array(new SharedArrayBuffer(PARAMS * 4));
 initParams(cfg, params);
-if (LOADED) {
+if (LOADED || FINETUNE) {
   for (const [name, { from, size }] of Object.entries(at)) {
     if (saved[name].length !== size) throw new Error(`${name}: в файле ${saved[name].length}, сети нужно ${size}`);
-    params.set(saved[name], from);
+    params.set(FINETUNE && name.startsWith("d2") ? saved[name].map((x) => x * BASE_T) : saved[name], from);
   }
-  console.log("Модель загружена из src/lib/audio/learnedModel.ts, обучение пропускаем");
+  if (FINETUNE) {
+    for (const [mine, theirs] of [[winMean, saved.winMean], [winStd, saved.winStd], [seqMean, saved.seqMean], [seqStd, saved.seqStd]]) {
+      mine.splice(0, mine.length, ...theirs);
+    }
+  }
+  console.log(`Модель загружена из src/lib/audio/learnedModel.ts, ${LOADED ? "обучение пропускаем" : `доучиваем (резкость ${BASE_T} снята)`}`);
 }
 const orderSab = new SharedArrayBuffer(trainRows.length * 4);
 const order = new Int32Array(orderSab);
@@ -277,7 +289,9 @@ function split(from, to, mode) {
 }
 
 console.log(`Сеть: ${PARAMS} весов, ${THREADS} потоков`);
-const EPOCHS = LOADED ? 0 : Number(args.find((a) => a.startsWith("--epochs="))?.slice(9) ?? 20);
+const EPOCHS = LOADED ? 0 : Number(args.find((a) => a.startsWith("--epochs="))?.slice(9) ?? (FINETUNE ? 8 : 20));
+// Доучивание идёт втрое медленнее: веса уже хорошие, большой шаг их бы сбил.
+const LR = FINETUNE ? 0.001 : 0.003;
 const BATCH = 256;
 const L2 = 1e-4;
 const isWeight = new Uint8Array(PARAMS);
@@ -288,7 +302,7 @@ let step = 0;
 const started = Date.now();
 for (let epoch = 1; epoch <= EPOCHS; epoch++) {
   // Скорость: 0.003, к концу — в восемь раз меньше (косинус).
-  const lr = 0.003 * (0.125 + 0.875 * 0.5 * (1 + Math.cos((Math.PI * (epoch - 1)) / EPOCHS)));
+  const lr = LR * (0.125 + 0.875 * 0.5 * (1 + Math.cos((Math.PI * (epoch - 1)) / EPOCHS)));
   for (let i = order.length - 1; i > 0; i--) {
     const j = Math.floor(rand() * (i + 1));
     const t = order[i]; order[i] = order[j]; order[j] = t;
