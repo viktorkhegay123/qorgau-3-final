@@ -33,8 +33,8 @@ export const ALERTS: Record<string, string> = {
   "переходов": "hops",
   "копий отброшено: {n}": "duplicates dropped: {n}",
   "Зона приёма базы · ~{km} км": "Base coverage · ~{km} km",
-  "Приёмник на связи, ловушки пока молчат: маяк приходит раз в 30 с.":
-    "Receiver is online, traps are quiet so far: a beacon arrives every 30 s.",
+  "Приёмник на связи, ловушки пока молчат: маяк приходит раз в 5 с.":
+    "Receiver is online, traps are quiet so far: a beacon arrives every 5 s.",
   "Подключите приёмник Wi-Fi по USB: здесь появятся ловушки и путь их пакетов.":
     "Plug the Wi-Fi receiver in over USB: traps and the path of their packets will appear here.",
   "{id} вне зоны базы ({km} км)": "{id} out of base range ({km} km)",

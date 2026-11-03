@@ -60,5 +60,5 @@ static const int VERDICT_CONF[8] = {0, 0, 65, 65, 65, 70, 90, 0};
 #define LINK_PKT_MAX         128    // самый длинный пакет, байт (Q с отпечатком ~80)
 
 // ── Маяк «я жив» ───────────────────────────────────────────────────
-#define LINK_BEACON_MS     30000UL    // раз в 30 с (+ случайные 0..5 с): ловушка в сети, заряд, GPS
-#define LINK_BEACON_JITTER_MS 5000UL
+#define LINK_BEACON_MS     5000UL     // раз в 5 с (+ случайные 0..0,5 с): ловушка в сети, заряд, GPS
+#define LINK_BEACON_JITTER_MS 500UL

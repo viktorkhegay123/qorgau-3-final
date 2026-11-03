@@ -182,7 +182,7 @@ export function LoraNetworkPanel({
           {!view.hasData ? (
             <p className="rounded-xl bg-surface p-3 text-[12.5px] leading-snug text-muted shadow-card">
               {receiverConnected
-                ? t("Приёмник на связи, ловушки пока молчат: маяк приходит раз в 30 с.")
+                ? t("Приёмник на связи, ловушки пока молчат: маяк приходит раз в 5 с.")
                 : t("Подключите приёмник Wi-Fi по USB: здесь появятся ловушки и путь их пакетов.")}
             </p>
           ) : (
