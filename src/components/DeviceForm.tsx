@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 
 import type { LatLng } from "@/components/DeviceMap";
 import { useLang } from "@/context/LanguageContext";
+import type { Board } from "@/hooks/useBoards";
 import { isValidId, isValidLat, isValidLng, normaliseId } from "@/lib/devices/store";
 
 export interface DeviceFormValues {
@@ -27,6 +28,10 @@ interface DeviceFormProps {
   onStopPick: () => void;
   onSubmit: (values: DeviceFormValues) => void;
   onCancel: () => void;
+  /** Connected board associated with this device or active board. */
+  board?: Board | null;
+  /** All connected boards to look up GPS from if no direct board prop is passed. */
+  boards?: Board[];
 }
 
 const inputClass =
@@ -44,7 +49,7 @@ function Field({ label, children, hint }: { label: string; children: React.React
 
 /**
  * Add or edit a device: a name, an id the board can be told, and a point on
- * the map. The point can be typed, taken from the laptop's own location, or
+ * the map. The point can be typed, taken from the board's GPS, or
  * clicked on the map — while clicking, the form folds into a bar along the
  * bottom so the map is fully visible.
  */
@@ -58,13 +63,14 @@ export function DeviceForm({
   onStopPick,
   onSubmit,
   onCancel,
+  board,
+  boards,
 }: DeviceFormProps) {
   const { t } = useLang();
   const [id, setId] = useState(initial.id);
   const [name, setName] = useState(initial.name);
   const [lat, setLat] = useState(initial.lat.toFixed(5));
   const [lng, setLng] = useState(initial.lng.toFixed(5));
-  const [locating, setLocating] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [touched, setTouched] = useState(false);
 
@@ -101,29 +107,28 @@ export function DeviceForm({
   const lngError = lng.trim() && isValidLng(lngNum) ? null : t("От −180 до 180");
   const valid = !idError && !latError && !lngError;
 
-  const locate = () => {
-    if (!navigator.geolocation) {
-      setNotice(t("Браузер не отдаёт местоположение."));
+  const handleBoardGps = () => {
+    const activeBoard =
+      board ??
+      boards?.find((b) => b.deviceId === cleanId || b.boardId === cleanId) ??
+      boards?.find((b) => b.gps?.fix) ??
+      boards?.[0] ??
+      null;
+
+    if (!activeBoard) {
+      setNotice(t("Плата не подключена."));
       return;
     }
-    setLocating(true);
+
+    const gps = activeBoard.gps;
+    if (!gps?.fix || gps.lat === null || gps.lng === null) {
+      setNotice(t("GPS-модуль платы ещё не поймал спутники."));
+      return;
+    }
+
+    setLat(gps.lat.toFixed(5));
+    setLng(gps.lng.toFixed(5));
     setNotice(null);
-    navigator.geolocation.getCurrentPosition(
-      (position) => {
-        setLat(position.coords.latitude.toFixed(5));
-        setLng(position.coords.longitude.toFixed(5));
-        setLocating(false);
-      },
-      (error) => {
-        setLocating(false);
-        setNotice(
-          error.code === error.PERMISSION_DENIED
-            ? t("Доступ к местоположению запрещён. Укажите точку на карте.")
-            : t("Местоположение не определилось. Укажите точку на карте."),
-        );
-      },
-      { enableHighAccuracy: true, timeout: 8000 },
-    );
   };
 
   const submit = (event: React.FormEvent) => {
@@ -255,11 +260,10 @@ export function DeviceForm({
             </button>
             <button
               type="button"
-              onClick={locate}
-              disabled={locating}
-              className="flex-1 rounded-xl bg-raised px-3 py-2.5 text-[13px] font-medium transition-all duration-300 ease-apple hover:bg-raised/70 active:scale-[0.98] disabled:opacity-50"
+              onClick={handleBoardGps}
+              className="flex-1 rounded-xl bg-raised px-3 py-2.5 text-[13px] font-medium transition-all duration-300 ease-apple hover:bg-raised/70 active:scale-[0.98]"
             >
-              {locating ? t("Определяю…") : t("Я здесь")}
+              {t("GPS платы")}
             </button>
           </div>
 

@@ -38,7 +38,7 @@ import {
   normaliseId,
   saveCameraDeviceId,
 } from "@/lib/devices/store";
-import { devicesToPlaceHere, distanceMeters } from "@/lib/geo";
+import { distanceMeters } from "@/lib/geo";
 import { manualGpsPosition, mayAutoPlaceFromCached, type GpsPlacementSource } from "@/lib/gps";
 import { tr } from "@/lib/i18n";
 import { DEMO_NETWORK, type LoraAlert, type NodeView } from "@/lib/lora/network";
@@ -186,16 +186,9 @@ export function MonitorView() {
     return () => window.clearTimeout(timer);
   }, [notice]);
 
-  // The page no longer asks the browser for the laptop's location on load: the
-  // traps report where they stand over USB (GPS), and a browser prompt on every
-  // visit is just noise. The device form still has an explicit "locate" button.
-  const hereRef = useRef<LatLng | null>(null);
-  const [here] = useState<(LatLng & { accuracy: number }) | null>(null);
-
-  // Where a new device lands before the user places it: where the laptop is,
-  // or the middle of the view until the browser has said.
+  // Where a new device lands before the user places it: the middle of the view
+  // or the park center.
   const viewCenter = useCallback((): LatLng => {
-    if (hereRef.current) return hereRef.current;
     const center = mapRef.current?.getCenter();
     return center ? { lat: center.lat, lng: center.lng } : PARK_CENTER;
   }, []);
@@ -210,22 +203,6 @@ export function MonitorView() {
       essential: true,
     });
   }, []);
-
-  // The browser said where the laptop is: move its devices there and look at it.
-  const placedRef = useRef(false);
-  useEffect(() => {
-    if (!here || !store.hydrated || placedRef.current) return;
-    placedRef.current = true;
-    const ids = devicesToPlaceHere(store.records, here, loadCameraDeviceId(), PARK_CENTER);
-    for (const id of ids) store.update(id, { lat: here.lat, lng: here.lng });
-    flyTo(here, 15);
-    if (ids.length > 0) {
-      setNotice({
-        title: tr("Метки на вашем месте"),
-        text: tr("Устройства ноутбука перенесены туда, где вы находитесь (точность ±{m} м).", { m: here.accuracy }),
-      });
-    }
-  }, [here, store, flyTo]);
 
   const boardsRef = useRef<BoardsResult | null>(null);
 
@@ -258,8 +235,8 @@ export function MonitorView() {
           ? { lat: matchingBoard.gps.lat, lng: matchingBoard.gps.lng }
           : null;
       const gps = initialGps ?? boardGps;
-      // A board without GPS is plugged into this laptop: it is where the laptop is.
-      const fallback = hereRef.current ?? PARK_CENTER;
+      // A board without GPS starts at the park center until positioned.
+      const fallback = PARK_CENTER;
       const lat = gps ? gps.lat : fallback.lat;
       const lng = gps ? gps.lng : fallback.lng;
 
@@ -806,6 +783,13 @@ export function MonitorView() {
             takenIds={store.records.map((record) => record.id)}
             picking={picking}
             draft={draft}
+            board={
+              boards.boards.find((b) => b.deviceId === form.initial.id || b.boardId === form.initial.id) ??
+              boards.boards.find((b) => b.gps?.fix) ??
+              boards.boards[0] ??
+              null
+            }
+            boards={boards.boards}
             onStartPick={(current) => {
               setDraft(current);
               setPicking(true);
