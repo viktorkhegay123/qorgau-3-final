@@ -174,8 +174,8 @@ $$P(k) = \frac{e^{\text{Score}_k / T}}{\sum_{m} e^{\text{Score}_m / T}}$$
 ### Распиновка GPS-модуля:
 * `VCC` $\to$ `3V3` / `5V`
 * `GND` $\to$ `GND`
-* `TX модуля` $\to$ `GPIO 18` (RX платы)
-* `RX модуля` $\to$ `GPIO 17` (TX платы)
+* `TX модуля` $\to$ `GPIO 17` (RX платы)
+* `RX модуля` $\to$ `GPIO 18` (TX платы)
 
 ---
 
