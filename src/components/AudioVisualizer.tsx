@@ -76,6 +76,11 @@ export interface AudioVisualizerProps {
   traps?: ReactNode;
   /** Тревоги ловушек — рисуются метками на шкале времени спектрограммы. */
   trapEvents?: TrapEvent[];
+  /**
+   * График одной ловушки: рисует только её тревоги (trapEvents) и не слушает ни микрофон
+   * ноутбука, ни плату по USB — иначе все такие графики показывали бы один и тот же звук.
+   */
+  trapOnly?: boolean;
 }
 
 const WINDOW_S = 10;
@@ -117,6 +122,7 @@ export function AudioVisualizer({
   compact = false,
   traps,
   trapEvents,
+  trapOnly = false,
 }: AudioVisualizerProps) {
   const [mode, setMode] = useState<VisualizerMode>(defaultMode);
   const [gain, setGain] = useState<number>(1);
@@ -139,6 +145,8 @@ export function AudioVisualizer({
   const trapEventsRef = useRef<TrapEvent[]>(trapEvents ?? []);
   trapEventsRef.current = trapEvents ?? [];
   compactRef.current = compact;
+  const trapOnlyRef = useRef(trapOnly);
+  trapOnlyRef.current = trapOnly;
   const gainRef = useRef(gain);
   gainRef.current = gain;
   const repaintRef = useRef(false);
@@ -146,7 +154,7 @@ export function AudioVisualizer({
   labelsRef.current = {
     now: t("сейчас"),
     seconds: (n: number) => t("{n} с", { n }),
-    quiet: t("Включите микрофон или проиграйте звук"),
+    quiet: trapOnly ? t("Ловушка молчит: свежих тревог нет") : t("Включите микрофон или проиграйте звук"),
     hz: t("Гц"),
   };
 
@@ -223,6 +231,7 @@ export function AudioVisualizer({
 
     /** Один столбец данных: строки спектра, громкость и пик. null — звука нет. */
     const acquire = (now: number): { rms: number; peak: number } | null => {
+      if (trapOnlyRef.current) return acquireTrap();
       const analyser = analyserRef.current;
       const info = liveRef.current;
       if (analyser && info?.source !== "esp32") {
@@ -723,7 +732,11 @@ export function AudioVisualizer({
   const trapsLive = (trapEvents ?? []).some((ev) => Date.now() - ev.at < TRAPS_LIVE_MS);
   const sourceLabel = frozen
     ? t("ЗАМОРОЖЕНО")
-    : !isEsp && !analyserActive && trapsLive
+    : trapOnly
+      ? trapsLive
+        ? t("Ловушка · по радио")
+        : t("Ожидание звука")
+      : !isEsp && !analyserActive && trapsLive
       ? t("Ловушка · по радио")
       : isEsp
       ? `ESP32${level ? ` · ${level}` : ""}`
@@ -732,7 +745,7 @@ export function AudioVisualizer({
         : live && Date.now() - live.at < 3000
           ? t("Датчик")
           : t("Ожидание звука");
-  const online = analyserActive || Boolean(live && Date.now() - live.at < 3000);
+  const online = trapOnly ? trapsLive : analyserActive || Boolean(live && Date.now() - live.at < 3000);
   const MODES: { id: VisualizerMode; label: string }[] = [
     { id: "spectrogram", label: t("Спектрограмма") },
     { id: "spectrum", label: t("Спектр") },

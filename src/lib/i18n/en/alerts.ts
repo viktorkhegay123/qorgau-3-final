@@ -3,6 +3,7 @@ export const ALERTS: Record<string, string> = {
   "Тревоги по Wi-Fi": "Wi-Fi alerts",
   "Ловушки": "Traps",
   "Ловушка · по радио": "Trap · over radio",
+  "Ловушка молчит: свежих тревог нет": "Trap is quiet: no recent alerts",
   "Ловушки молчат: тревог по Wi-Fi пока не было.": "Traps are quiet: no Wi-Fi alerts yet.",
   "Хранилище во временной памяти: события пропадут при перезапуске.":
     "Events are kept in temporary memory and will be lost on restart.",

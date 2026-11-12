@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 
 import type { Board, BoardsResult } from "@/hooks/useBoards";
 import { AudioVisualizer, type TrapEvent } from "@/components/AudioVisualizer";
@@ -241,11 +241,15 @@ function BoardRow({
   );
 }
 
+/** Ловушка молчит дольше — её отдельный график убирается. */
+const TRAP_GRAPH_KEEP_MS = 10 * 60_000;
+
 /**
  * The control surface for the demo: plug in boards, pick which device the
  * laptop's own sound stands in for, feed it, and watch the site decide. Every
  * source produces the same features and goes through the same `publish`.
  */
+
 export function SensorPanel({
   devices,
   boards,
@@ -262,6 +266,21 @@ export function SensorPanel({
   trapEvents,
 }: SensorPanelProps) {
   const [micOn, setMicOn] = useState(false);
+  // Ловушки, от которых недавно приходили тревоги. Две и больше — у каждой свой график:
+  // на общем их отпечатки шли бы подряд вперемешку, и не видно, какая что услышала.
+  const trapGroups = useMemo(() => {
+    const byNode = new Map<string, TrapEvent[]>();
+    for (const ev of trapEvents ?? []) {
+      const list = byNode.get(ev.node);
+      if (list) list.push(ev);
+      else byNode.set(ev.node, [ev]);
+    }
+    const fresh = Date.now() - TRAP_GRAPH_KEEP_MS;
+    return [...byNode.entries()]
+      .filter(([, events]) => events.some((ev) => ev.at >= fresh))
+      .sort(([a], [b]) => a.localeCompare(b));
+  }, [trapEvents]);
+  const splitTraps = trapGroups.length > 1;
   // Автоусиление микрофона ноутбука. Включено по умолчанию; выбор помнится.
   const [autoGain, setAutoGain] = useState(true);
   const [micGain, setMicGain] = useState(0);
@@ -687,9 +706,25 @@ export function SensorPanel({
                 defaultMode="spectrogram"
                 onExpand={() => setModalOpen(true)}
                 traps={trapAlerts}
-                trapEvents={trapEvents}
+                trapEvents={splitTraps ? undefined : trapEvents}
               />
             </div>
+
+            {/* Несколько ловушек в эфире — у каждой свой график, подписан её ID. */}
+            {splitTraps &&
+              trapGroups.map(([node, events]) => (
+                <div key={node} className="mt-2">
+                  <AudioVisualizer
+                    title={node}
+                    height={110}
+                    showControls={true}
+                    defaultMode="spectrogram"
+                    compact
+                    trapOnly
+                    trapEvents={events}
+                  />
+                </div>
+              ))}
 
             {/*
               Уровень на самом дне шкалы — это не тихая комната, а полное
