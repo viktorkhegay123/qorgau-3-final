@@ -104,6 +104,11 @@ export function MonitorView() {
       })),
     [lora.alerts],
   );
+  // Ловушки в сети по маякам — панель «Датчики» рисует каждой свой график.
+  const liveTrapNodes = useMemo(
+    () => network.view.nodes.filter((node) => node.online).map((node) => formatNodeId(node.id)),
+    [network.view],
+  );
   const wildlife = useWildlifeLayers(realLoraAlerts, mapRef);
   const wildlifeLayerIds = useMemo(
     () => [OVERLAP_FILL_ID, ...(wildlife.catalog?.species ?? []).map((species) => habitatFillId(species.id))],
@@ -727,6 +732,7 @@ export function MonitorView() {
               onSensitivityChange={setSensitivity}
               onEnsureDevice={ensureLaptopDevice}
               trapEvents={trapEvents}
+              trapNodes={liveTrapNodes}
               trapAlerts={
                 lora.available && (
                   <TrapAlertsFeed

@@ -78,6 +78,8 @@ interface SensorPanelProps {
   trapAlerts?: ReactNode;
   /** Те же тревоги меткой на шкале времени спектрограммы. */
   trapEvents?: TrapEvent[];
+  /** Ловушки, которые сейчас в сети (по маякам), подписи «QRG-001»: у каждой свой график ещё до первой тревоги. */
+  trapNodes?: string[];
 }
 
 /**
@@ -264,10 +266,14 @@ export function SensorPanel({
   onEnsureDevice,
   trapAlerts,
   trapEvents,
+  trapNodes,
 }: SensorPanelProps) {
   const [micOn, setMicOn] = useState(false);
-  // Ловушки, от которых недавно приходили тревоги. Две и больше — у каждой свой график:
-  // на общем их отпечатки шли бы подряд вперемешку, и не видно, какая что услышала.
+  // Ловушки в сети (маяки) и те, от которых недавно приходили тревоги. Две и больше — у каждой
+  // свой график: на общем их отпечатки шли бы подряд вперемешку, и не видно, какая что услышала.
+  // По маякам, а не только по тревогам: после обновления страницы тревоги вкладки пропадают,
+  // а маяк приходит через несколько секунд — графики возвращаются сами.
+  const trapNodesKey = (trapNodes ?? []).join(",");
   const trapGroups = useMemo(() => {
     const byNode = new Map<string, TrapEvent[]>();
     for (const ev of trapEvents ?? []) {
@@ -276,10 +282,13 @@ export function SensorPanel({
       else byNode.set(ev.node, [ev]);
     }
     const fresh = Date.now() - TRAP_GRAPH_KEEP_MS;
-    return [...byNode.entries()]
-      .filter(([, events]) => events.some((ev) => ev.at >= fresh))
-      .sort(([a], [b]) => a.localeCompare(b));
-  }, [trapEvents]);
+    const online = new Set(trapNodesKey ? trapNodesKey.split(",") : []);
+    const names = new Set(online);
+    for (const [node, events] of byNode) if (events.some((ev) => ev.at >= fresh)) names.add(node);
+    return [...names]
+      .sort((a, b) => a.localeCompare(b))
+      .map((node) => ({ node, events: byNode.get(node) ?? [], live: online.has(node) }));
+  }, [trapEvents, trapNodesKey]);
   const splitTraps = trapGroups.length > 1;
   // Автоусиление микрофона ноутбука. Включено по умолчанию; выбор помнится.
   const [autoGain, setAutoGain] = useState(true);
@@ -712,7 +721,7 @@ export function SensorPanel({
 
             {/* Несколько ловушек в эфире — у каждой свой график, подписан её ID. */}
             {splitTraps &&
-              trapGroups.map(([node, events]) => (
+              trapGroups.map(({ node, events, live }) => (
                 <div key={node} className="mt-2">
                   <AudioVisualizer
                     title={node}
@@ -721,6 +730,7 @@ export function SensorPanel({
                     defaultMode="spectrogram"
                     compact
                     trapOnly
+                    trapLive={live}
                     trapEvents={events}
                   />
                 </div>

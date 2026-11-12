@@ -81,6 +81,8 @@ export interface AudioVisualizerProps {
    * ноутбука, ни плату по USB — иначе все такие графики показывали бы один и тот же звук.
    */
   trapOnly?: boolean;
+  /** Ловушка в сети (идут маяки): шкала идёт тишиной и без тревог — видно, что она на связи. */
+  trapLive?: boolean;
 }
 
 const WINDOW_S = 10;
@@ -123,6 +125,7 @@ export function AudioVisualizer({
   traps,
   trapEvents,
   trapOnly = false,
+  trapLive = false,
 }: AudioVisualizerProps) {
   const [mode, setMode] = useState<VisualizerMode>(defaultMode);
   const [gain, setGain] = useState<number>(1);
@@ -147,6 +150,8 @@ export function AudioVisualizer({
   compactRef.current = compact;
   const trapOnlyRef = useRef(trapOnly);
   trapOnlyRef.current = trapOnly;
+  const trapLiveRef = useRef(trapLive);
+  trapLiveRef.current = trapLive;
   const gainRef = useRef(gain);
   gainRef.current = gain;
   const repaintRef = useRef(false);
@@ -278,7 +283,7 @@ export function AudioVisualizer({
     const acquireTrap = (): { rms: number; peak: number } | null => {
       override = null;
       const events = trapEventsRef.current;
-      if (events.length === 0) return null;
+      if (events.length === 0 && !trapLiveRef.current) return null;
       const wall = Date.now();
       if (replay && (replay.col / COL_HZ) * 1000 >= replay.fp.env.length * REPLAY_SLOT_MS) replay = null;
       if (!replay) {
@@ -320,7 +325,7 @@ export function AudioVisualizer({
         override = { index: SOUND_CLASSES.indexOf(replay.ev.sound), conf: replay.ev.confidence };
         return { rms, peak: Math.min(0, Math.max(...env) + 6) };
       }
-      if (wall - events[0].at < TRAPS_LIVE_MS) {
+      if (trapLiveRef.current || wall - events[0].at < TRAPS_LIVE_MS) {
         column.fill(0);
         override = { index: NO_CLASS, conf: 0 };
         return { rms: -100, peak: -100 };
@@ -729,7 +734,7 @@ export function AudioVisualizer({
   const isEsp = live?.source === "esp32";
   const db = live?.rms !== undefined && live.rms > -95 ? Math.round(live.rms) : null;
   const level = db !== null ? `${String(db).replace("-", "−")} ${t("дБ")}` : "";
-  const trapsLive = (trapEvents ?? []).some((ev) => Date.now() - ev.at < TRAPS_LIVE_MS);
+  const trapsLive = trapLive || (trapEvents ?? []).some((ev) => Date.now() - ev.at < TRAPS_LIVE_MS);
   const sourceLabel = frozen
     ? t("ЗАМОРОЖЕНО")
     : trapOnly
