@@ -54,8 +54,8 @@
  *   любой.
  *
  * ── GPS: любой UART-модуль с NMEA (NEO-6M, NEO-M8N, ATGM336H…) ──────
- *      VCC  → 5V (или 3V3)   TX → GPIO18 при TRAP_PINOUT 1, GPIO17 при 2 (RX1 платы: модуль говорит → плата слушает)
- *      GND  → GND            RX → GPIO17 при TRAP_PINOUT 1, GPIO18 при 2 (TX1 платы, опционально)
+ *      VCC  → 5V (или 3V3)   TX → GPIO17 (RX1 платы: модуль говорит → плата слушает)
+ *      GND  → GND            RX → GPIO18 (TX1 платы, опционально)
  *   Координаты автоматически кэшируются в NVS памяти; при потере спутников
  *   под кронами деревьев плата сообщает последнюю достоверную точку.
  *
@@ -85,7 +85,7 @@
  *   {"gps":{"fix":false,"sats":2}}                              раз в 2 секунды
  *     "age" — сколько мс прошло с последнего достоверного фикса (есть, только
  *     если фикс был хоть раз после включения); без фикса > 5 с — "fix":false.
- *   {"gps":{"fix":false,"seen":false}}   модуль молчит: проверьте TX→GPIO18 и питание
+ *   {"gps":{"fix":false,"seen":false}}   модуль молчит: проверьте TX→GPIO17 и питание
  *
  * ── Команды с сайта (строка JSON в порт) ───────────────────────────
  *   {"get":"hello"}            → плата отвечает hello
@@ -153,8 +153,8 @@ static bool linkOk = false;          // связь запущена при ст�
 
 // GPS по UART1. PIN_GPS_RX — куда приходит TX модуля. -1 — GPS не подключён.
 #if TRAP_PINOUT == 1
-#define PIN_GPS_RX   18
-#define PIN_GPS_TX   17
+#define PIN_GPS_RX   17
+#define PIN_GPS_TX   18
 #else
 #define PIN_GPS_RX   17
 #define PIN_GPS_TX   18
@@ -169,7 +169,7 @@ static bool linkOk = false;          // связь запущена при ст�
 #define GPS_SAVE_MIN_MS    600000UL   // 10 минут
 #define GPS_SAVE_MAX_HDOP  2.0f
 #define GPS_SAVE_MIN_SATS  5
-// Проверка без модуля: 1 — раз в секунду пишем $GPRMC и $GPGGA в GPIO17 (TX).
+// Проверка без модуля: 1 — раз в секунду пишем $GPRMC и $GPGGA в GPIO18 (TX).
 // Соедините GPIO17 с GPIO18 проводом — и весь путь разбора проверится. Обычно 0.
 #define GPS_SIM 0
 
