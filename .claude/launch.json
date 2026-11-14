@@ -3,10 +3,10 @@
   "configurations": [
     {
       "name": "qorgau-dev",
-      "runtimeExecutable": "npx",
-      "runtimeArgs": ["next", "dev", "--port", "3110"],
-      "port": 3110,
-      "autoPort": false
+      "runtimeExecutable": "npm",
+      "runtimeArgs": ["run", "dev"],
+      "port": 3100,
+      "autoPort": true
     }
   ]
 }

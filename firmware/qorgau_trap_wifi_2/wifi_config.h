@@ -15,7 +15,7 @@
 
 // ── Распиновка микрофона и GPS ─────────────────────────────────────
 //   1 — INMP441: SCK→GPIO14, WS→GPIO15, SD→GPIO16;  GPS: TX модуля→GPIO18, RX модуля→GPIO17
-//   2 — INMP441: SCK→GPIO4,  WS→GPIO5,  SD→GPIO15;  GPS: TX модуля→GPIO17, RX модуля→GPIO18
+//   2 — INMP441: SCK→GPIO4,  WS→GPIO5,  SD→GPIO6;   GPS: TX модуля→GPIO17, RX модуля→GPIO18
 // Не та цифра — микрофон слушает пустые пины: в мониторе top "other", conf 99, bands одинаковые.
 // Модуль LoRa больше не нужен: его провода (GPIO 8–13) можно снять.
 #define TRAP_PINOUT           2
