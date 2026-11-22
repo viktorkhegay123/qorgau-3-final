@@ -14,20 +14,22 @@ export const VISION: Record<string, string> = {
   "камера": "camera",
 
   // Camera panel (src/components/CameraPanel.tsx)
-  // ESP32-P4 camera as the panel's second source
+  // ESP32-P4 camera over the USB cable, the panel's second source
   "Источник видео": "Video source",
   "Ноутбук": "Laptop",
   "ESP32-камера": "ESP32 camera",
-  "IP-адрес платы (из монитора порта)": "Board IP address (from the serial monitor)",
-  "Введите IP-адрес платы, например 192.168.1.50: он печатается в мониторе порта.":
-    "Enter the board's IP address, e.g. 192.168.1.50: it is printed in the serial monitor.",
-  "Сайт открыт по https, а плата отвечает только по http, и браузер блокирует её. Разрешите «Небезопасный контент» для этого сайта (значок слева от адреса → Настройки сайтов) или откройте сайт локально через npm run dev.":
-    "The site is open over https, but the board only speaks http, so the browser blocks it. Allow “Insecure content” for this site (icon left of the address → Site settings) or open the site locally with npm run dev.",
-  "ESP32-камера не отвечает по {url}. Проверьте IP в мониторе порта и что ноутбук в той же Wi-Fi сети.":
-    "The ESP32 camera does not answer at {url}. Check the IP in the serial monitor and that the laptop is on the same Wi-Fi.",
-  "ESP32-камера перестала отвечать.": "The ESP32 camera stopped answering.",
-  "Видео идёт с платы ESP32-P4, распознаёт сайт: человек, транспорт, оружие. Ноутбук должен быть в той же Wi-Fi сети.":
-    "Video comes from the ESP32-P4 board and the site recognises it: people, vehicles, weapons. The laptop must be on the same Wi-Fi.",
+  "Подключение по USB работает в Chrome или Edge на компьютере.":
+    "USB connection works in Chrome or Edge on a computer.",
+  "Порт платы занят другой программой. Закройте монитор порта (VS Code, Arduino) и попробуйте ещё раз.":
+    "The board's port is busy in another program. Close the serial monitor (VS Code, Arduino) and try again.",
+  "Не удалось открыть порт платы: {msg}": "Could not open the board's port: {msg}",
+  "ESP32-камера отключилась от USB.": "The ESP32 camera was disconnected from USB.",
+  "Плата не присылает кадры. Проверьте, что выбран порт платы (CH343 / USB-SERIAL) и что в неё залита прошивка с USB_STREAM 1.":
+    "The board sends no frames. Check that the board's port (CH343 / USB-SERIAL) was chosen and that it runs firmware with USB_STREAM 1.",
+  "Подключите плату шнуром к порту UART. После «Включить камеру» браузер спросит, какой порт открыть: выберите CH343 / USB-SERIAL.":
+    "Connect the board by cable to its UART port. After “Turn camera on” the browser asks which port to open: pick CH343 / USB-SERIAL.",
+  "Видео идёт с платы ESP32-P4 по USB-шнуру, распознаёт сайт: человек, транспорт, оружие.":
+    "Video comes from the ESP32-P4 board over the USB cable and the site recognises it: people, vehicles, weapons.",
   "Включить камеру": "Turn camera on",
   "Выключить камеру": "Turn camera off",
   "выключена": "off",

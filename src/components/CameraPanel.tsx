@@ -18,6 +18,7 @@ import {
   type Detection,
   type VisionModel,
 } from "@/lib/vision/detector";
+import { openEsp32SerialCamera, type Esp32SerialCamera } from "@/lib/vision/esp32Serial";
 import { savePhoto } from "@/lib/vision/photos";
 import { VisionTracker, type TrackerUpdate } from "@/lib/vision/tracker";
 import type { VisionBox } from "@/lib/vision/yolo";
@@ -60,28 +61,30 @@ type Phase = "off" | "starting" | "loading" | "watching" | "error";
 
 /**
  * Откуда берутся кадры: камера ноутбука или плата ESP32-P4 с OV5647
- * (прошивка esp32-object-cam). Плата отдаёт MJPEG на http://<IP>:81/stream
- * с заголовком Access-Control-Allow-Origin: *, поэтому кадр можно положить
- * на canvas и прогнать через те же сети, что и видео ноутбука.
+ * (прошивка esp32-object-cam, USB_STREAM 1). Плата шлёт кадры JPEG по
+ * USB-шнуру, сайт читает их через Web Serial, рисует на canvas и прогоняет
+ * через те же сети, что и видео ноутбука.
  */
 type CamSource = "laptop" | "esp32";
 
-/** Выбранный источник и адрес платы: запоминаются в браузере. */
+/** Выбранный источник запоминается в браузере. */
 const SOURCE_KEY = "qorgau.camera.source";
-const ESP_HOST_KEY = "qorgau.camera.esp32Host";
 
-/** Столько ждём первый кадр с платы, прежде чем сказать, что она не отвечает. */
-const ESP_TIMEOUT_MS = 10000;
+/**
+ * Столько ждём первый кадр с платы. С запасом: при открытии порта плата
+ * может перезагрузиться, а камера и нейросеть стартуют несколько секунд.
+ */
+const ESP_TIMEOUT_MS = 20000;
 
-/** «192.168.1.50», «http://192.168.1.50/», «cam.local:81» → адрес потока MJPEG. */
-export function esp32StreamUrl(input: string): string | null {
-  const host = input
-    .trim()
-    .replace(/^[a-z]+:\/\//i, "")
-    .replace(/\/.*$/, "")
-    .replace(/:\d+$/, "");
-  if (!/^[a-z0-9.-]+$/i.test(host)) return null;
-  return `http://${host}:81/stream`;
+function serialError(err: unknown): string {
+  const name = err instanceof Error ? err.name : "";
+  if (name === "NotSupportedError") {
+    return tr("Подключение по USB работает в Chrome или Edge на компьютере.");
+  }
+  if (name === "NetworkError" || name === "InvalidStateError") {
+    return tr("Порт платы занят другой программой. Закройте монитор порта (VS Code, Arduino) и попробуйте ещё раз.");
+  }
+  return tr("Не удалось открыть порт платы: {msg}", { msg: err instanceof Error ? err.message : String(err) });
 }
 
 interface CameraPanelProps {
@@ -196,18 +199,16 @@ export function CameraPanel({ deviceId, onEnsureDevice, publishVision, onCameraC
   const [savedAt, setSavedAt] = useState<number | null>(null);
   const [muted, setMuted] = useState(false);
   const [source, setSource] = useState<CamSource>("laptop");
-  const [espHost, setEspHost] = useState("");
-  // Адрес потока платы, пока она включена; null снимает src и закрывает соединение.
-  const [espSrc, setEspSrc] = useState<string | null>(null);
 
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
-  const espImgRef = useRef<HTMLImageElement | null>(null);
+  // Последний кадр с платы: на нём видео в панели, с него берут кадры сети.
+  const espCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const espCamRef = useRef<Esp32SerialCamera | null>(null);
   // Плата включена: для цикла это то же, что живой MediaStream у ноутбука.
   const espOnRef = useRef(false);
-  // Картинка платы сообщила об ошибке; первый кадр уже пришёл.
-  const espErrorRef = useRef(false);
-  const espReadyRef = useRef(false);
+  const espFramesRef = useRef(0);
+  const espDecodingRef = useRef(false);
   /** Есть ли живой источник кадров — камера ноутбука или плата. */
   const live = useCallback(() => streamRef.current !== null || espOnRef.current, []);
   const frameRef = useRef<Partial<Record<VisionModel, HTMLCanvasElement>>>({});
@@ -249,7 +250,6 @@ export function CameraPanel({ deviceId, onEnsureDevice, publishVision, onCameraC
     try {
       setMuted(window.localStorage.getItem(MUTE_KEY) === "1");
       if (window.localStorage.getItem(SOURCE_KEY) === "esp32") setSource("esp32");
-      setEspHost(window.localStorage.getItem(ESP_HOST_KEY) ?? "");
     } catch {
       /* без хранилища сирена просто включена */
     }
@@ -276,7 +276,9 @@ export function CameraPanel({ deviceId, onEnsureDevice, publishVision, onCameraC
     streamRef.current = null;
     if (videoRef.current) videoRef.current.srcObject = null;
     espOnRef.current = false;
-    setEspSrc(null);
+    espFramesRef.current = 0;
+    void espCamRef.current?.close();
+    espCamRef.current = null;
     testRef.current = null;
     trackerRef.current.reset();
     failuresRef.current = { coco: 0, weapon: 0 };
@@ -341,7 +343,7 @@ export function CameraPanel({ deviceId, onEnsureDevice, publishVision, onCameraC
       const step = async (): Promise<boolean> => {
         const test = testRef.current && testRef.current.framesLeft[model] > 0 ? testRef.current : null;
         const video = videoRef.current;
-        const esp = espImgRef.current;
+        const esp = espCanvasRef.current;
 
         // Время между кадрами этой сети: от него зависит, сколько держать её тревогу.
         const startedAt = Date.now();
@@ -360,11 +362,11 @@ export function CameraPanel({ deviceId, onEnsureDevice, publishVision, onCameraC
           if (frame.height !== video.videoHeight) frame.height = video.videoHeight;
           frame.getContext("2d")?.drawImage(video, 0, 0, frame.width, frame.height);
           source = frame;
-        } else if (esp && espOnRef.current && esp.complete && esp.naturalWidth > 0) {
-          // Кадр MJPEG с платы: картинка показывает последний пришедший кадр, его и берём.
+        } else if (esp && espOnRef.current && espFramesRef.current > 0) {
+          // Последний кадр с платы, копией: следующий может прийти посреди распознавания.
           const frame = (frameRef.current[model] ??= document.createElement("canvas"));
-          if (frame.width !== esp.naturalWidth) frame.width = esp.naturalWidth;
-          if (frame.height !== esp.naturalHeight) frame.height = esp.naturalHeight;
+          if (frame.width !== esp.width) frame.width = esp.width;
+          if (frame.height !== esp.height) frame.height = esp.height;
           frame.getContext("2d")?.drawImage(esp, 0, 0, frame.width, frame.height);
           source = frame;
         } else if (testRef.current) {
@@ -483,48 +485,74 @@ export function CameraPanel({ deviceId, onEnsureDevice, publishVision, onCameraC
     const session = sessionRef.current;
     const stale = () => session !== sessionRef.current || !mountedRef.current;
     if (source === "esp32") {
-      const url = esp32StreamUrl(espHost);
-      if (!url) {
-        setError(tr("Введите IP-адрес платы, например 192.168.1.50: он печатается в мониторе порта."));
-        setPhase("error");
-        return;
-      }
-      try {
-        window.localStorage.setItem(ESP_HOST_KEY, espHost.trim());
-      } catch {
-        /* не запомнили — в следующий раз введут снова */
-      }
       deviceRef.current = onEnsureDevice();
       setPhase("starting");
       setOpen(true);
-      espErrorRef.current = false;
-      espReadyRef.current = false;
+      espFramesRef.current = 0;
       espOnRef.current = true;
-      setEspSrc(url);
-      // Первый кадр с платы: картинка получила размер — поток пошёл.
+
+      /** Кадр с платы → canvas. Пока прошлый ещё декодируется, новый пропускаем. */
+      const onFrame = (frame: { jpeg: Uint8Array }) => {
+        if (!espOnRef.current || espDecodingRef.current) return;
+        espDecodingRef.current = true;
+        createImageBitmap(new Blob([frame.jpeg as BlobPart], { type: "image/jpeg" }))
+          .then((bitmap) => {
+            const canvas = espCanvasRef.current;
+            if (canvas && espOnRef.current) {
+              if (canvas.width !== bitmap.width) canvas.width = bitmap.width;
+              if (canvas.height !== bitmap.height) canvas.height = bitmap.height;
+              canvas.getContext("2d")?.drawImage(bitmap, 0, 0);
+              espFramesRef.current += 1;
+            }
+            bitmap.close();
+          })
+          .catch(() => {
+            /* битый кадр: следующий придёт через долю секунды */
+          })
+          .finally(() => {
+            espDecodingRef.current = false;
+          });
+      };
+      const onEnd = () => {
+        if (espOnRef.current) failRef.current(tr("ESP32-камера отключилась от USB."));
+      };
+
+      let cam: Esp32SerialCamera;
+      try {
+        cam = await openEsp32SerialCamera(onFrame, onEnd);
+      } catch (err) {
+        espOnRef.current = false;
+        if (stale()) return;
+        // Окно выбора порта закрыли: ничего не случилось.
+        if (err instanceof Error && err.name === "NotFoundError") {
+          setPhase("off");
+          return;
+        }
+        setError(serialError(err));
+        setPhase("error");
+        return;
+      }
+      if (stale() || !espOnRef.current) {
+        void cam.close();
+        return;
+      }
+      espCamRef.current = cam;
+
       const started = Date.now();
-      for (;;) {
+      while (espFramesRef.current === 0) {
         await new Promise((resolve) => window.setTimeout(resolve, 100));
         if (stale() || !espOnRef.current) return;
-        const img = espImgRef.current;
-        if (img && img.naturalWidth > 0) break;
-        if (espErrorRef.current || Date.now() - started > ESP_TIMEOUT_MS) {
+        if (Date.now() - started > ESP_TIMEOUT_MS) {
           stop();
           setError(
-            window.location.protocol === "https:"
-              ? tr(
-                  "Сайт открыт по https, а плата отвечает только по http, и браузер блокирует её. Разрешите «Небезопасный контент» для этого сайта (значок слева от адреса → Настройки сайтов) или откройте сайт локально через npm run dev.",
-                )
-              : tr(
-                  "ESP32-камера не отвечает по {url}. Проверьте IP в мониторе порта и что ноутбук в той же Wi-Fi сети.",
-                  { url },
-                ),
+            tr(
+              "Плата не присылает кадры. Проверьте, что выбран порт платы (CH343 / USB-SERIAL) и что в неё залита прошивка с USB_STREAM 1.",
+            ),
           );
           setPhase("error");
           return;
         }
       }
-      espReadyRef.current = true;
     } else {
       if (!navigator.mediaDevices?.getUserMedia) {
         setError(tr("Браузер не даёт доступ к камере: откройте сайт по https или с localhost."));
@@ -601,7 +629,7 @@ export function CameraPanel({ deviceId, onEnsureDevice, publishVision, onCameraC
     const target = deviceRef.current;
     if (target) publishRef.current(target, { alert: null, score: 0, alertUntil: 0, reasons: [] });
     ensureLoop();
-  }, [onEnsureDevice, stop, loadModels, ensureLoop, live, source, espHost]);
+  }, [onEnsureDevice, stop, loadModels, ensureLoop, live, source]);
 
   const turnOff = useCallback(() => {
     setError(null);
@@ -684,7 +712,7 @@ export function CameraPanel({ deviceId, onEnsureDevice, publishVision, onCameraC
       d !== undefined && ((showImage && d.from === "image") || (showVideo && d.from === "video")),
   );
   const boxes = shown.flatMap((d) => d.boxes);
-  const liveEl = source === "esp32" ? espImgRef.current : videoRef.current;
+  const liveEl = source === "esp32" ? espCanvasRef.current : videoRef.current;
   const frameW = shown[0]?.width || (liveEl ? sourceSize(liveEl).width : 0) || 640;
   const frameH = shown[0]?.height || (liveEl ? sourceSize(liveEl).height : 0) || 480;
   const busy = phase === "starting" || phase === "loading";
@@ -790,25 +818,10 @@ export function CameraPanel({ deviceId, onEnsureDevice, publishVision, onCameraC
           ))}
         </div>
 
-        {source === "esp32" && (
-          <label className="mb-2.5 block">
-            <span className="mb-1 block text-[11px] text-muted">{t("IP-адрес платы (из монитора порта)")}</span>
-            <input
-              type="text"
-              inputMode="decimal"
-              autoComplete="off"
-              spellCheck={false}
-              placeholder="192.168.1.50"
-              value={espHost}
-              disabled={locked}
-              onChange={(event) => setEspHost(event.target.value)}
-              onKeyDown={(event) => {
-                if (event.key === "Enter" && !locked) void start();
-              }}
-              data-testid="camera-esp32-host"
-              className="w-full rounded-xl bg-raised px-3 py-2 text-[13px] text-ink outline-none ring-accent/50 placeholder:text-faint focus:ring-2 disabled:opacity-60"
-            />
-          </label>
+        {source === "esp32" && !locked && (
+          <p className="mb-2.5 text-[11px] leading-relaxed text-muted">
+            {t("Подключите плату шнуром к порту UART. После «Включить камеру» браузер спросит, какой порт открыть: выберите CH343 / USB-SERIAL.")}
+          </p>
         )}
 
         <div className="mb-3 flex gap-2">
@@ -846,22 +859,11 @@ export function CameraPanel({ deviceId, onEnsureDevice, publishVision, onCameraC
             playsInline
             className={`block w-full ${showVideo && source === "laptop" ? "" : "hidden"}`}
           />
-          {espSrc && (
-            // MJPEG с платы: <img> показывает поток сам; crossOrigin нужен, чтобы кадр можно было
-            // положить на canvas для распознавания (плата отвечает Access-Control-Allow-Origin: *).
-            // eslint-disable-next-line @next/next/no-img-element
-            <img
-              ref={espImgRef}
-              src={espSrc}
-              crossOrigin="anonymous"
-              alt={t("ESP32-камера")}
-              onError={() => {
-                espErrorRef.current = true;
-                if (espReadyRef.current && espOnRef.current) failRef.current(tr("ESP32-камера перестала отвечать."));
-              }}
-              className={`block w-full ${showVideo && source === "esp32" ? "" : "hidden"}`}
-            />
-          )}
+          <canvas
+            ref={espCanvasRef}
+            aria-label={t("ESP32-камера")}
+            className={`block h-auto w-full ${showVideo && source === "esp32" ? "" : "hidden"}`}
+          />
           {showImage && testUrl && (
             // eslint-disable-next-line @next/next/no-img-element
             <img src={testUrl} alt={t("Проверочный снимок")} className="block w-full" />
@@ -896,7 +898,7 @@ export function CameraPanel({ deviceId, onEnsureDevice, publishVision, onCameraC
                   ? t("Загрузка моделей камеры: {n}%", { n: progress })
                   : t("Включаю камеру…")
                 : source === "esp32"
-                  ? t("Видео идёт с платы ESP32-P4, распознаёт сайт: человек, транспорт, оружие. Ноутбук должен быть в той же Wi-Fi сети.")
+                  ? t("Видео идёт с платы ESP32-P4 по USB-шнуру, распознаёт сайт: человек, транспорт, оружие.")
                   : t("Камера ищет в кадре человека, транспорт и оружие. Кадр тревоги сохраняется в карточке устройства.")}
             </p>
           )}
