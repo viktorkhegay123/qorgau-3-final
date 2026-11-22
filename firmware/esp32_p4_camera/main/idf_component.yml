@@ -1,0 +1,18 @@
+dependencies:
+  idf: ">=5.4"
+
+  # Камера (MIPI CSI, драйвер OV5647, ISP)
+  espressif/esp_video: ">=2.0"
+
+  # Нейросеть YOLO11n, обученная на 80 видах предметов (COCO)
+  espressif/coco_detect: "^0.4.2"
+
+  # Wi-Fi через модуль ESP32-C6 на плате (у самого P4 Wi-Fi нет)
+  espressif/esp_wifi_remote:
+    version: "==1.6.3"
+    rules:
+      - if: "target in [esp32p4]"
+  espressif/esp_hosted:
+    version: ">=2.11,<3.0"
+    rules:
+      - if: "target in [esp32p4]"

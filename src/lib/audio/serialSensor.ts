@@ -1,4 +1,5 @@
 import { parseFeatures, type Features } from "./features";
+import { emitGatewayCamFrame, noteGatewayCamConnected, parseGatewayCamLine } from "@/lib/vision/gatewayCam";
 import { decodeBase64Pcm } from "./recording";
 import { parseLoraPacket, loraPacketToBoardFrame } from "@/lib/lora/packet";
 import { parseLoraText, type BeaconPacket, type LoraTextPacket, type TextPacket } from "@/lib/lora/textPacket";
@@ -317,8 +318,9 @@ export async function openPort(port: SerialPortLike, options: SerialOptions): Pr
           if (line.length > 0) handleSerialLine(line, options);
         }
 
-        // A board stuck mid-line must not grow the buffer without bound.
-        if (buffer.length > 8192) buffer = "";
+        // A board stuck mid-line must not grow the buffer without bound. Generous:
+        // a camera frame from the Wi-Fi receiver is one line of ~15-40 KB.
+        if (buffer.length > 262144) buffer = "";
       }
     } catch (error) {
       if (!stopped) {
@@ -408,6 +410,22 @@ export function handleSerialLine(line: string, options: SerialOptions): void {
       options.onPcm?.(decodeBase64Pcm(packet.pcm));
     } catch {
       // Повреждённый кадр — пропускаем, запись переживёт.
+    }
+    return;
+  }
+
+  // Камера ESP32-P4 через приёмник Wi-Fi: кадр или «подключилась» (src/lib/vision/gatewayCam.ts).
+  // Не путать с hello платы, где "cam":"ok" — состояние её собственной камеры.
+  if (typeof packet.cam === "string" && (typeof packet.jpg === "string" || packet.event === "connected")) {
+    if (packet.event === "connected") {
+      noteGatewayCamConnected(packet.cam);
+    } else {
+      try {
+        const frame = parseGatewayCamLine(packet);
+        if (frame) emitGatewayCamFrame(frame);
+      } catch {
+        // Обрезанный base64 — пропускаем, следующий кадр через доли секунды.
+      }
     }
     return;
   }

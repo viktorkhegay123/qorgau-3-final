@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Object Cam</title>
+<style>
+  :root { --bg:#0f1115; --card:#181b22; --text:#e8eaf0; --muted:#8a90a0; --accent:#3ddc84; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--text); font:15px/1.4 system-ui, sans-serif; }
+  header { padding:14px 16px; display:flex; justify-content:space-between; align-items:center; }
+  h1 { font-size:22px; margin:0; }
+  #stat { color:var(--muted); font-size:13px; }
+  main { display:flex; flex-wrap:wrap; gap:16px; padding:0 16px 16px; }
+  #view { position:relative; flex:1 1 520px; max-width:900px; background:#000; border-radius:10px; overflow:hidden; }
+  #cam { display:block; width:100%; height:auto; }
+  #overlay { position:absolute; inset:0; width:100%; height:100%; }
+  aside { flex:0 1 260px; background:var(--card); border-radius:10px; padding:12px 14px; align-self:flex-start; }
+  aside h2 { font-size:14px; margin:0 0 8px; color:var(--muted); font-weight:500; }
+  ul { list-style:none; margin:0; padding:0; }
+  li { display:flex; justify-content:space-between; padding:6px 0; border-bottom:1px solid #262a33; }
+  li span:last-child { color:var(--muted); }
+  .empty { color:var(--muted); }
+</style>
+</head>
+<body>
+<header>
+  <h1>🔍 Распознавание предметов</h1>
+  <div id="stat">подключение…</div>
+</header>
+<main>
+  <div id="view">
+    <img id="cam" alt="камера">
+    <canvas id="overlay"></canvas>
+  </div>
+  <aside>
+    <h2>Сейчас в кадре</h2>
+    <ul id="list"><li class="empty">пока ничего</li></ul>
+  </aside>
+</main>
+<script>
+const RU = ["человек","велосипед","машина","мотоцикл","самолёт","автобус","поезд","грузовик","лодка","светофор",
+"гидрант","знак «стоп»","паркомат","скамейка","птица","кошка","собака","лошадь","овца","корова",
+"слон","медведь","зебра","жираф","рюкзак","зонт","сумка","галстук","чемодан","фрисби",
+"лыжи","сноуборд","мяч","воздушный змей","бейсбольная бита","бейсбольная перчатка","скейтборд","доска для сёрфинга","теннисная ракетка","бутылка",
+"бокал","чашка","вилка","нож","ложка","миска","банан","яблоко","бутерброд","апельсин",
+"брокколи","морковь","хот-дог","пицца","пончик","торт","стул","диван","растение в горшке","кровать",
+"стол","унитаз","телевизор","ноутбук","мышь","пульт","клавиатура","телефон","микроволновка","духовка",
+"тостер","раковина","холодильник","книга","часы","ваза","ножницы","плюшевый мишка","фен","зубная щётка"];
+
+const cam = document.getElementById('cam');
+const cv = document.getElementById('overlay');
+const ctx = cv.getContext('2d');
+const list = document.getElementById('list');
+const stat = document.getElementById('stat');
+
+// Берём кадры по одному: следующий запрашиваем, когда предыдущий загрузился
+function nextFrame(){
+  const img = new Image();
+  img.onload = () => { cam.src = img.src; setTimeout(nextFrame, 30); };
+  img.onerror = () => setTimeout(nextFrame, 500);
+  img.src = '/frame.jpg?t=' + Date.now();
+}
+nextFrame();
+
+function color(c){ return `hsl(${(c*47)%360} 85% 55%)`; }
+
+function draw(d){
+  const r = cv.getBoundingClientRect();
+  cv.width = r.width * devicePixelRatio; cv.height = r.height * devicePixelRatio;
+  ctx.setTransform(devicePixelRatio,0,0,devicePixelRatio,0,0);
+  ctx.clearRect(0,0,r.width,r.height);
+  if (!d.w) return;
+  const sx = r.width / d.w, sy = r.height / d.h;
+  ctx.font = '600 14px system-ui'; ctx.lineWidth = 3;
+  for (const o of d.objects){
+    const [x1,y1,x2,y2] = o.b, x = x1*sx, y = y1*sy, w = (x2-x1)*sx, h = (y2-y1)*sy;
+    const label = `${RU[o.c] ?? o.c} ${Math.round(o.s*100)}%`;
+    ctx.strokeStyle = ctx.fillStyle = color(o.c);
+    ctx.strokeRect(x,y,w,h);
+    const tw = ctx.measureText(label).width + 10;
+    ctx.fillRect(x, Math.max(0,y-22), tw, 22);
+    ctx.fillStyle = '#000'; ctx.fillText(label, x+5, Math.max(16,y-6));
+  }
+}
+
+function showList(d){
+  if (!d.objects.length){ list.innerHTML = '<li class="empty">пока ничего</li>'; return; }
+  list.innerHTML = d.objects
+    .sort((a,b)=>b.s-a.s)
+    .map(o=>`<li><span style="color:${color(o.c)}">● ${RU[o.c] ?? o.c}</span><span>${Math.round(o.s*100)}%</span></li>`)
+    .join('');
+}
+
+async function poll(){
+  try {
+    const d = await (await fetch('/api/detections', {cache:'no-store'})).json();
+    draw(d); showList(d);
+    stat.textContent = d.ms ? `нейросеть: ${d.ms} мс на кадр` : 'загрузка модели…';
+  } catch(e){ stat.textContent = 'нет связи с платой'; }
+  setTimeout(poll, 250);
+}
+poll();
+</script>
+</body>
+</html>

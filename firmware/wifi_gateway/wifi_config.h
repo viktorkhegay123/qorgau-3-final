@@ -6,5 +6,6 @@
 #define WIFI_PASS          "qorgau2026"     // от 8 символов
 #define WIFI_GATEWAY_IP    192, 168, 4, 1
 #define WIFI_UDP_PORT      4210
+#define WIFI_CAM_PORT      4211     // TCP: видео с камеры ESP32-P4 (esp32-object-cam, GW_CAM_PORT)
 #define WIFI_CHANNEL       6        // 1, 6 или 11; если рядом много сетей — смените
 #define WIFI_MAX_TRAPS     8        // сколько ловушек одновременно (у ESP32 предел 10)

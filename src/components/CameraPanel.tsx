@@ -19,6 +19,7 @@ import {
   type VisionModel,
 } from "@/lib/vision/detector";
 import { openEsp32SerialCamera, type Esp32SerialCamera } from "@/lib/vision/esp32Serial";
+import { onGatewayCamFrame } from "@/lib/vision/gatewayCam";
 import { savePhoto } from "@/lib/vision/photos";
 import { VisionTracker, type TrackerUpdate } from "@/lib/vision/tracker";
 import type { VisionBox } from "@/lib/vision/yolo";
@@ -67,8 +68,19 @@ type Phase = "off" | "starting" | "loading" | "watching" | "error";
  */
 type CamSource = "laptop" | "esp32";
 
-/** Выбранный источник запоминается в браузере. */
+/**
+ * Как кадры платы попадают на сайт: по Wi-Fi через приёмник QORGAU-NET
+ * (firmware/wifi_gateway, прошивка камеры с GW_STREAM 1) или напрямую по
+ * USB-шнуру (USB_STREAM 1).
+ */
+type EspLink = "wifi" | "usb";
+
+/** Выбранный источник и связь с платой запоминаются в браузере. */
 const SOURCE_KEY = "qorgau.camera.source";
+const LINK_KEY = "qorgau.camera.esp32Link";
+
+/** Столько без кадров по Wi-Fi — и камера считается пропавшей из сети. */
+const ESP_SILENCE_MS = 8000;
 
 /**
  * Столько ждём первый кадр с платы. С запасом: при открытии порта плата
@@ -199,6 +211,7 @@ export function CameraPanel({ deviceId, onEnsureDevice, publishVision, onCameraC
   const [savedAt, setSavedAt] = useState<number | null>(null);
   const [muted, setMuted] = useState(false);
   const [source, setSource] = useState<CamSource>("laptop");
+  const [espLink, setEspLink] = useState<EspLink>("wifi");
 
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
@@ -250,6 +263,7 @@ export function CameraPanel({ deviceId, onEnsureDevice, publishVision, onCameraC
     try {
       setMuted(window.localStorage.getItem(MUTE_KEY) === "1");
       if (window.localStorage.getItem(SOURCE_KEY) === "esp32") setSource("esp32");
+      if (window.localStorage.getItem(LINK_KEY) === "usb") setEspLink("usb");
     } catch {
       /* без хранилища сирена просто включена */
     }
@@ -492,7 +506,9 @@ export function CameraPanel({ deviceId, onEnsureDevice, publishVision, onCameraC
       espOnRef.current = true;
 
       /** Кадр с платы → canvas. Пока прошлый ещё декодируется, новый пропускаем. */
+      let lastFrameAt = Date.now();
       const onFrame = (frame: { jpeg: Uint8Array }) => {
+        lastFrameAt = Date.now();
         if (!espOnRef.current || espDecodingRef.current) return;
         espDecodingRef.current = true;
         createImageBitmap(new Blob([frame.jpeg as BlobPart], { type: "image/jpeg" }))
@@ -518,19 +534,35 @@ export function CameraPanel({ deviceId, onEnsureDevice, publishVision, onCameraC
       };
 
       let cam: Esp32SerialCamera;
-      try {
-        cam = await openEsp32SerialCamera(onFrame, onEnd);
-      } catch (err) {
-        espOnRef.current = false;
-        if (stale()) return;
-        // Окно выбора порта закрыли: ничего не случилось.
-        if (err instanceof Error && err.name === "NotFoundError") {
-          setPhase("off");
+      if (espLink === "wifi") {
+        // Кадры приходят строками через уже подключённый приёмник (src/lib/vision/gatewayCam.ts).
+        const unsubscribe = onGatewayCamFrame(onFrame);
+        const watchdog = window.setInterval(() => {
+          if (espOnRef.current && espFramesRef.current > 0 && Date.now() - lastFrameAt > ESP_SILENCE_MS) {
+            failRef.current(tr("ESP32-камера пропала из сети: кадров нет больше 8 секунд."));
+          }
+        }, 1000);
+        cam = {
+          async close() {
+            unsubscribe();
+            window.clearInterval(watchdog);
+          },
+        };
+      } else {
+        try {
+          cam = await openEsp32SerialCamera(onFrame, onEnd);
+        } catch (err) {
+          espOnRef.current = false;
+          if (stale()) return;
+          // Окно выбора порта закрыли: ничего не случилось.
+          if (err instanceof Error && err.name === "NotFoundError") {
+            setPhase("off");
+            return;
+          }
+          setError(serialError(err));
+          setPhase("error");
           return;
         }
-        setError(serialError(err));
-        setPhase("error");
-        return;
       }
       if (stale() || !espOnRef.current) {
         void cam.close();
@@ -545,9 +577,13 @@ export function CameraPanel({ deviceId, onEnsureDevice, publishVision, onCameraC
         if (Date.now() - started > ESP_TIMEOUT_MS) {
           stop();
           setError(
-            tr(
-              "Плата не присылает кадры. Проверьте, что выбран порт платы (CH343 / USB-SERIAL) и что в неё залита прошивка с USB_STREAM 1.",
-            ),
+            espLink === "wifi"
+              ? tr(
+                  "Кадров с камеры нет. Подключите приёмник Wi-Fi к ноутбуку («Подключить плату ESP32» выше) и проверьте, что камера включена: она сама подключается к сети QORGAU-NET.",
+                )
+              : tr(
+                  "Плата не присылает кадры. Проверьте, что выбран порт платы (CH343 / USB-SERIAL) и что в неё залита прошивка с USB_STREAM 1.",
+                ),
           );
           setPhase("error");
           return;
@@ -629,7 +665,7 @@ export function CameraPanel({ deviceId, onEnsureDevice, publishVision, onCameraC
     const target = deviceRef.current;
     if (target) publishRef.current(target, { alert: null, score: 0, alertUntil: 0, reasons: [] });
     ensureLoop();
-  }, [onEnsureDevice, stop, loadModels, ensureLoop, live, source]);
+  }, [onEnsureDevice, stop, loadModels, ensureLoop, live, source, espLink]);
 
   const turnOff = useCallback(() => {
     setError(null);
@@ -717,6 +753,17 @@ export function CameraPanel({ deviceId, onEnsureDevice, publishVision, onCameraC
   const frameH = shown[0]?.height || (liveEl ? sourceSize(liveEl).height : 0) || 480;
   const busy = phase === "starting" || phase === "loading";
   const locked = watching || busy || testing;
+
+  const pickLink = (next: EspLink) => {
+    if (locked) return;
+    setEspLink(next);
+    setError(null);
+    try {
+      window.localStorage.setItem(LINK_KEY, next);
+    } catch {
+      /* не запомнили — в следующий раз выберут снова */
+    }
+  };
 
   const pickSource = (next: CamSource) => {
     if (locked) return;
@@ -818,10 +865,38 @@ export function CameraPanel({ deviceId, onEnsureDevice, publishVision, onCameraC
           ))}
         </div>
 
-        {source === "esp32" && !locked && (
-          <p className="mb-2.5 text-[11px] leading-relaxed text-muted">
-            {t("Подключите плату шнуром к порту UART. После «Включить камеру» браузер спросит, какой порт открыть: выберите CH343 / USB-SERIAL.")}
-          </p>
+        {source === "esp32" && (
+          <div className="mb-2.5">
+            <div role="radiogroup" aria-label={t("Связь с платой")} className="mb-1.5 flex gap-1.5">
+              {(
+                [
+                  ["wifi", t("Через приёмник (Wi-Fi)")],
+                  ["usb", t("По шнуру")],
+                ] as const
+              ).map(([value, text]) => (
+                <button
+                  key={value}
+                  type="button"
+                  role="radio"
+                  aria-checked={espLink === value}
+                  disabled={locked && espLink !== value}
+                  onClick={() => pickLink(value)}
+                  className={`rounded-lg px-2.5 py-1 text-[11px] font-medium transition-colors duration-300 disabled:cursor-not-allowed disabled:opacity-40 ${
+                    espLink === value ? "bg-accent/15 text-accent" : "bg-raised text-muted hover:text-ink"
+                  }`}
+                >
+                  {text}
+                </button>
+              ))}
+            </div>
+            {!locked && (
+              <p className="text-[11px] leading-relaxed text-muted">
+                {espLink === "wifi"
+                  ? t("Камера сама подключается к сети QORGAU-NET и шлёт видео приёмнику. Приёмник должен быть подключён к ноутбуку: «Подключить плату ESP32» выше.")
+                  : t("Подключите плату шнуром к порту UART. После «Включить камеру» браузер спросит, какой порт открыть: выберите CH343 / USB-SERIAL.")}
+              </p>
+            )}
+          </div>
         )}
 
         <div className="mb-3 flex gap-2">
@@ -898,7 +973,7 @@ export function CameraPanel({ deviceId, onEnsureDevice, publishVision, onCameraC
                   ? t("Загрузка моделей камеры: {n}%", { n: progress })
                   : t("Включаю камеру…")
                 : source === "esp32"
-                  ? t("Видео идёт с платы ESP32-P4 по USB-шнуру, распознаёт сайт: человек, транспорт, оружие.")
+                  ? t("Видео идёт с платы ESP32-P4, распознаёт сайт: человек, транспорт, оружие.")
                   : t("Камера ищет в кадре человека, транспорт и оружие. Кадр тревоги сохраняется в карточке устройства.")}
             </p>
           )}
