@@ -58,6 +58,32 @@ const BOX_COLOR = "#E8705F";
 
 type Phase = "off" | "starting" | "loading" | "watching" | "error";
 
+/**
+ * Откуда берутся кадры: камера ноутбука или плата ESP32-P4 с OV5647
+ * (прошивка esp32-object-cam). Плата отдаёт MJPEG на http://<IP>:81/stream
+ * с заголовком Access-Control-Allow-Origin: *, поэтому кадр можно положить
+ * на canvas и прогнать через те же сети, что и видео ноутбука.
+ */
+type CamSource = "laptop" | "esp32";
+
+/** Выбранный источник и адрес платы: запоминаются в браузере. */
+const SOURCE_KEY = "qorgau.camera.source";
+const ESP_HOST_KEY = "qorgau.camera.esp32Host";
+
+/** Столько ждём первый кадр с платы, прежде чем сказать, что она не отвечает. */
+const ESP_TIMEOUT_MS = 10000;
+
+/** «192.168.1.50», «http://192.168.1.50/», «cam.local:81» → адрес потока MJPEG. */
+export function esp32StreamUrl(input: string): string | null {
+  const host = input
+    .trim()
+    .replace(/^[a-z]+:\/\//i, "")
+    .replace(/\/.*$/, "")
+    .replace(/:\d+$/, "");
+  if (!/^[a-z0-9.-]+$/i.test(host)) return null;
+  return `http://${host}:81/stream`;
+}
+
 interface CameraPanelProps {
   /** The camera's own device, while it exists in the roster. */
   deviceId: string | null;
@@ -169,9 +195,21 @@ export function CameraPanel({ deviceId, onEnsureDevice, publishVision, onCameraC
   const [testResult, setTestResult] = useState<string | null>(null);
   const [savedAt, setSavedAt] = useState<number | null>(null);
   const [muted, setMuted] = useState(false);
+  const [source, setSource] = useState<CamSource>("laptop");
+  const [espHost, setEspHost] = useState("");
+  // Адрес потока платы, пока она включена; null снимает src и закрывает соединение.
+  const [espSrc, setEspSrc] = useState<string | null>(null);
 
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
+  const espImgRef = useRef<HTMLImageElement | null>(null);
+  // Плата включена: для цикла это то же, что живой MediaStream у ноутбука.
+  const espOnRef = useRef(false);
+  // Картинка платы сообщила об ошибке; первый кадр уже пришёл.
+  const espErrorRef = useRef(false);
+  const espReadyRef = useRef(false);
+  /** Есть ли живой источник кадров — камера ноутбука или плата. */
+  const live = useCallback(() => streamRef.current !== null || espOnRef.current, []);
   const frameRef = useRef<Partial<Record<VisionModel, HTMLCanvasElement>>>({});
   const trackerRef = useRef(new VisionTracker());
   const timerRef = useRef<Partial<Record<VisionModel, number>>>({});
@@ -210,6 +248,8 @@ export function CameraPanel({ deviceId, onEnsureDevice, publishVision, onCameraC
   useEffect(() => {
     try {
       setMuted(window.localStorage.getItem(MUTE_KEY) === "1");
+      if (window.localStorage.getItem(SOURCE_KEY) === "esp32") setSource("esp32");
+      setEspHost(window.localStorage.getItem(ESP_HOST_KEY) ?? "");
     } catch {
       /* без хранилища сирена просто включена */
     }
@@ -235,6 +275,8 @@ export function CameraPanel({ deviceId, onEnsureDevice, publishVision, onCameraC
     }
     streamRef.current = null;
     if (videoRef.current) videoRef.current.srcObject = null;
+    espOnRef.current = false;
+    setEspSrc(null);
     testRef.current = null;
     trackerRef.current.reset();
     failuresRef.current = { coco: 0, weapon: 0 };
@@ -252,9 +294,9 @@ export function CameraPanel({ deviceId, onEnsureDevice, publishVision, onCameraC
 
   // The camera's device was deleted: nothing left to report as.
   useEffect(() => {
-    if (deviceId === null && deviceRef.current !== null && (streamRef.current || testRef.current)) stop();
+    if (deviceId === null && deviceRef.current !== null && (live() || testRef.current)) stop();
     if (deviceId === null) deviceRef.current = null;
-  }, [deviceId, stop]);
+  }, [deviceId, stop, live]);
 
   /** Сохраняет кадр тревоги; null, если сохранить не вышло. */
   const saveSnapshot = useCallback(
@@ -299,6 +341,7 @@ export function CameraPanel({ deviceId, onEnsureDevice, publishVision, onCameraC
       const step = async (): Promise<boolean> => {
         const test = testRef.current && testRef.current.framesLeft[model] > 0 ? testRef.current : null;
         const video = videoRef.current;
+        const esp = espImgRef.current;
 
         // Время между кадрами этой сети: от него зависит, сколько держать её тревогу.
         const startedAt = Date.now();
@@ -316,6 +359,13 @@ export function CameraPanel({ deviceId, onEnsureDevice, publishVision, onCameraC
           if (frame.width !== video.videoWidth) frame.width = video.videoWidth;
           if (frame.height !== video.videoHeight) frame.height = video.videoHeight;
           frame.getContext("2d")?.drawImage(video, 0, 0, frame.width, frame.height);
+          source = frame;
+        } else if (esp && espOnRef.current && esp.complete && esp.naturalWidth > 0) {
+          // Кадр MJPEG с платы: картинка показывает последний пришедший кадр, его и берём.
+          const frame = (frameRef.current[model] ??= document.createElement("canvas"));
+          if (frame.width !== esp.naturalWidth) frame.width = esp.naturalWidth;
+          if (frame.height !== esp.naturalHeight) frame.height = esp.naturalHeight;
+          frame.getContext("2d")?.drawImage(esp, 0, 0, frame.width, frame.height);
           source = frame;
         } else if (testRef.current) {
           // Эта сеть уже досмотрела снимок, другая ещё нет: подождать её.
@@ -389,7 +439,7 @@ export function CameraPanel({ deviceId, onEnsureDevice, publishVision, onCameraC
         }
 
         // Без камеры и без проверочного снимка смотреть не на что.
-        return streamRef.current !== null || testRef.current !== null;
+        return live() || testRef.current !== null;
       };
 
       const cycle = async () => {
@@ -399,7 +449,7 @@ export function CameraPanel({ deviceId, onEnsureDevice, publishVision, onCameraC
           again = await step();
         } catch (err) {
           console.warn("[QORGAU] camera loop error:", err);
-          again = streamRef.current !== null || testRef.current !== null;
+          again = live() || testRef.current !== null;
         } finally {
           if (generation === loopRef.current) {
             if (again) {
@@ -413,7 +463,7 @@ export function CameraPanel({ deviceId, onEnsureDevice, publishVision, onCameraC
 
       void cycle();
     }
-  }, [saveSnapshot]);
+  }, [saveSnapshot, live]);
 
   const loadModels = useCallback(async () => {
     if (isVisionReady()) return;
@@ -430,58 +480,103 @@ export function CameraPanel({ deviceId, onEnsureDevice, publishVision, onCameraC
     unlockAlarm();
     setError(null);
     setTestResult(null);
-    if (!navigator.mediaDevices?.getUserMedia) {
-      setError(tr("Браузер не даёт доступ к камере: откройте сайт по https или с localhost."));
-      setPhase("error");
-      return;
-    }
     const session = sessionRef.current;
     const stale = () => session !== sessionRef.current || !mountedRef.current;
-    deviceRef.current = onEnsureDevice();
-    setPhase("starting");
-    setOpen(true);
-
-    let media: MediaStream;
-    try {
-      media = await navigator.mediaDevices.getUserMedia({
-        video: { width: { ideal: 640 }, height: { ideal: 480 } },
-        audio: false,
-      });
-    } catch (err) {
-      if (stale()) return;
-      setError(cameraError(err));
-      setPhase("error");
-      return;
-    }
-    // Turned off (or the page left) while the browser was asking: the camera
-    // arrived too late and must not stay lit.
-    if (stale()) {
-      for (const track of media.getTracks()) track.stop();
-      return;
-    }
-    streamRef.current = media;
-    for (const track of media.getVideoTracks()) {
-      // Камеру выдернули или её забрала другая программа.
-      track.onended = () => {
-        stop();
-        setError(tr("Камера отключилась."));
+    if (source === "esp32") {
+      const url = esp32StreamUrl(espHost);
+      if (!url) {
+        setError(tr("Введите IP-адрес платы, например 192.168.1.50: он печатается в мониторе порта."));
         setPhase("error");
-      };
-    }
-    const video = videoRef.current;
-    try {
-      if (video) {
-        video.srcObject = media;
-        await video.play();
+        return;
       }
-    } catch (err) {
+      try {
+        window.localStorage.setItem(ESP_HOST_KEY, espHost.trim());
+      } catch {
+        /* не запомнили — в следующий раз введут снова */
+      }
+      deviceRef.current = onEnsureDevice();
+      setPhase("starting");
+      setOpen(true);
+      espErrorRef.current = false;
+      espReadyRef.current = false;
+      espOnRef.current = true;
+      setEspSrc(url);
+      // Первый кадр с платы: картинка получила размер — поток пошёл.
+      const started = Date.now();
+      for (;;) {
+        await new Promise((resolve) => window.setTimeout(resolve, 100));
+        if (stale() || !espOnRef.current) return;
+        const img = espImgRef.current;
+        if (img && img.naturalWidth > 0) break;
+        if (espErrorRef.current || Date.now() - started > ESP_TIMEOUT_MS) {
+          stop();
+          setError(
+            window.location.protocol === "https:"
+              ? tr(
+                  "Сайт открыт по https, а плата отвечает только по http, и браузер блокирует её. Разрешите «Небезопасный контент» для этого сайта (значок слева от адреса → Настройки сайтов) или откройте сайт локально через npm run dev.",
+                )
+              : tr(
+                  "ESP32-камера не отвечает по {url}. Проверьте IP в мониторе порта и что ноутбук в той же Wi-Fi сети.",
+                  { url },
+                ),
+          );
+          setPhase("error");
+          return;
+        }
+      }
+      espReadyRef.current = true;
+    } else {
+      if (!navigator.mediaDevices?.getUserMedia) {
+        setError(tr("Браузер не даёт доступ к камере: откройте сайт по https или с localhost."));
+        setPhase("error");
+        return;
+      }
+      deviceRef.current = onEnsureDevice();
+      setPhase("starting");
+      setOpen(true);
+
+      let media: MediaStream;
+      try {
+        media = await navigator.mediaDevices.getUserMedia({
+          video: { width: { ideal: 640 }, height: { ideal: 480 } },
+          audio: false,
+        });
+      } catch (err) {
+        if (stale()) return;
+        setError(cameraError(err));
+        setPhase("error");
+        return;
+      }
+      // Turned off (or the page left) while the browser was asking: the camera
+      // arrived too late and must not stay lit.
+      if (stale()) {
+        for (const track of media.getTracks()) track.stop();
+        return;
+      }
+      streamRef.current = media;
+      for (const track of media.getVideoTracks()) {
+        // Камеру выдернули или её забрала другая программа.
+        track.onended = () => {
+          stop();
+          setError(tr("Камера отключилась."));
+          setPhase("error");
+        };
+      }
+      const video = videoRef.current;
+      try {
+        if (video) {
+          video.srcObject = media;
+          await video.play();
+        }
+      } catch (err) {
+        if (stale()) return;
+        stop();
+        setError(cameraError(err));
+        setPhase("error");
+        return;
+      }
       if (stale()) return;
-      stop();
-      setError(cameraError(err));
-      setPhase("error");
-      return;
     }
-    if (stale()) return;
 
     setPhase("loading");
     try {
@@ -495,7 +590,7 @@ export function CameraPanel({ deviceId, onEnsureDevice, publishVision, onCameraC
       setPhase("error");
       return;
     }
-    if (stale() || streamRef.current !== media) return; // выключили, пока грузилось
+    if (stale() || !live()) return; // выключили, пока грузилось
 
     trackerRef.current.reset();
     lastCycleRef.current = { coco: null, weapon: null };
@@ -506,7 +601,7 @@ export function CameraPanel({ deviceId, onEnsureDevice, publishVision, onCameraC
     const target = deviceRef.current;
     if (target) publishRef.current(target, { alert: null, score: 0, alertUntil: 0, reasons: [] });
     ensureLoop();
-  }, [onEnsureDevice, stop, loadModels, ensureLoop]);
+  }, [onEnsureDevice, stop, loadModels, ensureLoop, live, source, espHost]);
 
   const turnOff = useCallback(() => {
     setError(null);
@@ -558,7 +653,7 @@ export function CameraPanel({ deviceId, onEnsureDevice, publishVision, onCameraC
       }
       if (stale()) return;
       // Без живой камеры проверка начинается с чистого листа.
-      if (!streamRef.current) {
+      if (!live()) {
         trackerRef.current.reset();
         lastCycleRef.current = { coco: null, weapon: null };
         latestBoxesRef.current = { coco: [], weapon: [] };
@@ -566,7 +661,7 @@ export function CameraPanel({ deviceId, onEnsureDevice, publishVision, onCameraC
       testRef.current = { image, framesLeft: { coco: TEST_FRAMES, weapon: TEST_FRAMES }, best: new Map() };
       ensureLoop();
     },
-    [onEnsureDevice, loadModels, ensureLoop],
+    [onEnsureDevice, loadModels, ensureLoop, live],
   );
 
   // Старый проверочный снимок больше не нужен — освобождаем память.
@@ -589,9 +684,22 @@ export function CameraPanel({ deviceId, onEnsureDevice, publishVision, onCameraC
       d !== undefined && ((showImage && d.from === "image") || (showVideo && d.from === "video")),
   );
   const boxes = shown.flatMap((d) => d.boxes);
-  const frameW = shown[0]?.width || (videoRef.current ? sourceSize(videoRef.current).width : 0) || 640;
-  const frameH = shown[0]?.height || (videoRef.current ? sourceSize(videoRef.current).height : 0) || 480;
+  const liveEl = source === "esp32" ? espImgRef.current : videoRef.current;
+  const frameW = shown[0]?.width || (liveEl ? sourceSize(liveEl).width : 0) || 640;
+  const frameH = shown[0]?.height || (liveEl ? sourceSize(liveEl).height : 0) || 480;
   const busy = phase === "starting" || phase === "loading";
+  const locked = watching || busy || testing;
+
+  const pickSource = (next: CamSource) => {
+    if (locked) return;
+    setSource(next);
+    setError(null);
+    try {
+      window.localStorage.setItem(SOURCE_KEY, next);
+    } catch {
+      /* не запомнили — в следующий раз выберут снова */
+    }
+  };
 
   // Сирена: пока на камере тревога. Выключили камеру или звук — тишина.
   const siren = alert !== null && !muted && (watching || testing);
@@ -659,6 +767,50 @@ export function CameraPanel({ deviceId, onEnsureDevice, publishVision, onCameraC
       <div className={open ? "border-t border-edge px-4 pb-4 pt-3" : "hidden"}>
         {/* Above the video: when the column runs short this card scrolls, and the
             switch must stay in sight. */}
+        <div role="radiogroup" aria-label={t("Источник видео")} className="mb-2.5 flex rounded-full bg-black/[0.08] p-[3px] dark:bg-black/25">
+          {(
+            [
+              ["laptop", t("Ноутбук")],
+              ["esp32", t("ESP32-камера")],
+            ] as const
+          ).map(([value, text]) => (
+            <button
+              key={value}
+              type="button"
+              role="radio"
+              aria-checked={source === value}
+              disabled={locked && source !== value}
+              onClick={() => pickSource(value)}
+              className={`min-w-0 flex-1 rounded-full px-3 py-1.5 text-[12px] font-medium transition-all duration-300 ease-apple disabled:cursor-not-allowed disabled:opacity-40 ${
+                source === value ? "bg-surface text-ink shadow-sm dark:bg-raised" : "text-muted hover:text-ink"
+              }`}
+            >
+              {text}
+            </button>
+          ))}
+        </div>
+
+        {source === "esp32" && (
+          <label className="mb-2.5 block">
+            <span className="mb-1 block text-[11px] text-muted">{t("IP-адрес платы (из монитора порта)")}</span>
+            <input
+              type="text"
+              inputMode="decimal"
+              autoComplete="off"
+              spellCheck={false}
+              placeholder="192.168.1.50"
+              value={espHost}
+              disabled={locked}
+              onChange={(event) => setEspHost(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key === "Enter" && !locked) void start();
+              }}
+              data-testid="camera-esp32-host"
+              className="w-full rounded-xl bg-raised px-3 py-2 text-[13px] text-ink outline-none ring-accent/50 placeholder:text-faint focus:ring-2 disabled:opacity-60"
+            />
+          </label>
+        )}
+
         <div className="mb-3 flex gap-2">
           <button
             type="button"
@@ -688,7 +840,28 @@ export function CameraPanel({ deviceId, onEnsureDevice, publishVision, onCameraC
             alert ? "shadow-[0_0_0_2px_rgb(var(--alarm))]" : ""
           }`}
         >
-          <video ref={videoRef} muted playsInline className={`block w-full ${showVideo ? "" : "hidden"}`} />
+          <video
+            ref={videoRef}
+            muted
+            playsInline
+            className={`block w-full ${showVideo && source === "laptop" ? "" : "hidden"}`}
+          />
+          {espSrc && (
+            // MJPEG с платы: <img> показывает поток сам; crossOrigin нужен, чтобы кадр можно было
+            // положить на canvas для распознавания (плата отвечает Access-Control-Allow-Origin: *).
+            // eslint-disable-next-line @next/next/no-img-element
+            <img
+              ref={espImgRef}
+              src={espSrc}
+              crossOrigin="anonymous"
+              alt={t("ESP32-камера")}
+              onError={() => {
+                espErrorRef.current = true;
+                if (espReadyRef.current && espOnRef.current) failRef.current(tr("ESP32-камера перестала отвечать."));
+              }}
+              className={`block w-full ${showVideo && source === "esp32" ? "" : "hidden"}`}
+            />
+          )}
           {showImage && testUrl && (
             // eslint-disable-next-line @next/next/no-img-element
             <img src={testUrl} alt={t("Проверочный снимок")} className="block w-full" />
@@ -722,7 +895,9 @@ export function CameraPanel({ deviceId, onEnsureDevice, publishVision, onCameraC
                 ? progress !== null
                   ? t("Загрузка моделей камеры: {n}%", { n: progress })
                   : t("Включаю камеру…")
-                : t("Камера ищет в кадре человека, транспорт и оружие. Кадр тревоги сохраняется в карточке устройства.")}
+                : source === "esp32"
+                  ? t("Видео идёт с платы ESP32-P4, распознаёт сайт: человек, транспорт, оружие. Ноутбук должен быть в той же Wi-Fi сети.")
+                  : t("Камера ищет в кадре человека, транспорт и оружие. Кадр тревоги сохраняется в карточке устройства.")}
             </p>
           )}
         </div>
