@@ -44,7 +44,7 @@
  * ── Микрофон: INMP441 или ICS-43434 (одинаковая распиновка) ─────────
  *      VDD  → 3V3            SCK (BCLK) → GPIO14   (TRAP_PINOUT 1)  или GPIO4 (TRAP_PINOUT 2)
  *      GND  → GND            WS  (LRCL) → GPIO15                    или GPIO5
- *      L/R  → GND            SD  (DOUT) → GPIO16                    или GPIO6
+ *      L/R  → GND            SD  (DOUT) → GPIO16                    или GPIO15
  *   Вариант выбирается одной строкой TRAP_PINOUT в wifi_config.h. Другие пины — поменяйте PIN_* ниже.
  *   Ножка L/R выбирает, в каком из двух слотов I2S микрофон отдаёт данные.
  *   В каком именно — зависит и от микрофона, и от версии драйвера, и в
@@ -130,7 +130,7 @@ static bool linkOk = false;          // связь запущена при ст�
 #elif TRAP_PINOUT == 2
 #define PIN_BCLK    4           // SCK на модуле микрофона
 #define PIN_LRCL    5           // WS
-#define PIN_DOUT    6           // SD
+#define PIN_DOUT    15          // SD (на ловушке 2 припаян к GPIO15)
 #else
 #error "TRAP_PINOUT в wifi_config.h: 1 или 2"
 #endif
