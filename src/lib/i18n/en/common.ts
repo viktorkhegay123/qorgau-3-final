@@ -80,6 +80,15 @@ export const COMMON: Record<string, string> = {
   "GPS · {n} спут.": "GPS · {n} sats",
   "GPS ищет спутники": "GPS is searching for satellites",
   "GPS молчит": "GPS is silent",
+  "GPS ноутбука · ±{m} м": "Laptop GPS · ±{m} m",
+  "GPS ноутбука": "Laptop GPS",
+  "Нет доступа к геолокации": "No access to location",
+  "Разрешите сайту доступ к местоположению в браузере: координаты датчиков берутся с ноутбука.":
+    "Allow this site to access your location in the browser: sensor coordinates come from the laptop.",
+  "Браузер не умеет определять местоположение.": "This browser cannot determine location.",
+  "Определяем местоположение ноутбука…": "Getting the laptop's location…",
+  "Не удалось определить местоположение ноутбука.": "Could not determine the laptop's location.",
+  "Разрешите сайту доступ к местоположению в браузере.": "Allow this site to access your location in the browser.",
   "GPS из памяти NVS · поиск": "GPS from NVS memory · searching",
   "слушает сейчас": "listening now",
 

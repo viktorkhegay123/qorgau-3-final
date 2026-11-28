@@ -27,6 +27,7 @@ import { QuietTracker } from "@/lib/audio/endpoint";
 import { isYamnetReady } from "@/lib/audio/yamnet";
 import { isLegacyFakeDevice, isValidId, normaliseId } from "@/lib/devices/store";
 import { gpsPlacement, type GpsPlacementSource } from "@/lib/gps";
+import { laptopFixToBoardGps, withLaptopCoords, type LaptopFix } from "@/lib/laptopGps";
 import type { PublishFeatures } from "@/hooks/useReadings";
 import { tr } from "@/lib/i18n";
 
@@ -108,6 +109,8 @@ export interface BoardsOptions {
   onBlocked?: (blocked: SerialBlocked) => void;
   /** hello и alive приёмника Wi-Fi. */
   onReceiver?: (status: ReceiverStatus) => void;
+  /** The laptop's position (browser Geolocation); used instead of the boards' GPS modules. */
+  laptopFix?: LaptopFix | null;
 }
 
 export interface BoardsResult {
@@ -278,23 +281,9 @@ function createSlotHandlers(
     flush();
   };
 
-  const onGps = (gps: BoardGps) => {
-    slot.board.gps = gps;
-    // Only positions that pass the quality gate (live) or come from the NVS
-    // cache reach the map; the map decides whether a cached one may move it.
-    const placement = gpsPlacement(gps);
-    if (placement && placement.lat !== undefined && placement.lng !== undefined) {
-      // Плата ещё не представилась: QRG-001 не выдумываем — позиция ждёт в
-      // slot.board.gps, и identify() отдаст её новому устройству как initialGps.
-      if (!slot.board.deviceId && slot.board.boardId && !slot.board.gateway) {
-        slot.board.deviceId = routeFor(slot.board.boardId, { lat: placement.lat, lng: placement.lng });
-      }
-      if (slot.board.deviceId) {
-        opts.current.onFix(slot.board.deviceId, { lat: placement.lat, lng: placement.lng }, placement.source);
-      }
-    }
-    flush();
-  };
+  // The board's own GPS module is ignored: the position comes from the laptop
+  // (see applyLaptopGps), which knows where it is even indoors.
+  const onGps = (_gps: BoardGps) => {};
 
   const onFrame = (frame: BoardFrame) => {
     // The board's own Wi-Fi transmit log: synthetic numbers, no sound. Letting it
@@ -453,19 +442,22 @@ function createSlotHandlers(
     flush();
   };
 
+  // Coordinates inside trap packets come from the trap's GPS module; they are
+  // replaced by the laptop's position, like the boards' own GPS.
+  const laptopFix = () => opts.current.laptopFix ?? null;
   const onAlert = (alert: SerialAlert) => {
     heard();
-    opts.current.onAlert?.(alert);
+    opts.current.onAlert?.({ ...alert, packet: withLaptopCoords(alert.packet, laptopFix()) });
   };
   const onBeacon = (beacon: SerialBeacon) => {
     heard();
     markReceiver();
-    opts.current.onBeacon?.(beacon);
+    opts.current.onBeacon?.({ ...beacon, packet: withLaptopCoords(beacon.packet, laptopFix()) });
   };
   const onBlocked = (blocked: SerialBlocked) => {
     heard();
     markReceiver();
-    opts.current.onBlocked?.(blocked);
+    opts.current.onBlocked?.({ ...blocked, packet: withLaptopCoords(blocked.packet, laptopFix()) });
   };
   const onReceiver = (status: ReceiverStatus) => {
     heard();
@@ -563,7 +555,7 @@ export function useBoards(options: BoardsOptions): BoardsResult {
           frames: 0,
           lastAt: 0,
           battery: null,
-          gps: null,
+          gps: laptopFixToBoardGps(opts.current.laptopFix ?? null),
           verdict: null,
           streamAi: prevStreamAi,
         },
@@ -709,6 +701,25 @@ export function useBoards(options: BoardsOptions): BoardsResult {
     },
     [flush, routeFor],
   );
+
+  // Every board (but a gateway or receiver, which stand for no place) takes the
+  // laptop's position as its own, and its device on the map follows it.
+  const laptopFix = options.laptopFix ?? null;
+  useEffect(() => {
+    const gps = laptopFixToBoardGps(laptopFix);
+    if (!gps) return;
+    for (const slot of slots.current.values()) {
+      if (slot.board.gateway) continue;
+      slot.board.gps = gps;
+      if (!slot.board.deviceId && slot.board.boardId) {
+        slot.board.deviceId = routeFor(slot.board.boardId, { lat: gps.lat as number, lng: gps.lng as number });
+      }
+      if (slot.board.deviceId) {
+        opts.current.onFix(slot.board.deviceId, { lat: gps.lat as number, lng: gps.lng as number }, "live");
+      }
+    }
+    flush();
+  }, [laptopFix, flush, routeFor]);
 
   const bind = useCallback(
     (key: string, deviceId: string) => {

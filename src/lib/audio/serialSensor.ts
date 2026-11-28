@@ -147,6 +147,10 @@ export interface BoardGps {
    * null when the firmware does not send it or has never had a fix.
    */
   age: number | null;
+  /** "laptop" when the position comes from the browser, not the board's module. */
+  source?: "board" | "laptop";
+  /** Laptop position only: radius of the confidence circle, metres. */
+  accuracy?: number | null;
 }
 
 /** Camera snapshot or hardware status from firmware. */

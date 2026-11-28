@@ -232,4 +232,29 @@ await test("markers on one spot are spread on screen, others stay put", async ()
   assert.deepEqual(offsets.get("C"), [0, 0]);
 });
 
+const { laptopFixFromPosition, laptopFixToBoardGps, withLaptopCoords } = await import("../src/lib/laptopGps.ts");
+
+await test("laptop position becomes a followable live fix", async () => {
+  const fix = laptopFixFromPosition({ coords: { latitude: 43.2389, longitude: 76.8897, accuracy: 35, altitude: null }, timestamp: 1000 });
+  assert.deepEqual(fix, { lat: 43.2389, lng: 76.8897, accuracy: 35, alt: null, at: 1000 });
+  const gps = laptopFixToBoardGps(fix, 3000);
+  assert.equal(gps.source, "laptop");
+  assert.equal(gps.age, 2000);
+  assert.equal(shouldFollowGps(gps), true);
+  assert.deepEqual(gpsPlacement(gps), { lat: 43.2389, lng: 76.8897, source: "live" });
+});
+
+await test("laptop: 0,0 and missing fix are rejected", async () => {
+  assert.equal(laptopFixFromPosition({ coords: { latitude: 0, longitude: 0 } }), null);
+  assert.equal(laptopFixToBoardGps(null), null);
+});
+
+await test("trap packet coordinates are replaced by the laptop's", async () => {
+  const packet = { nodeId: 2, lat: 10, lng: 20 };
+  const fix = { lat: 43.1, lng: 76.9, accuracy: null, alt: null, at: 0 };
+  assert.deepEqual(withLaptopCoords(packet, fix), { nodeId: 2, lat: 43.1, lng: 76.9 });
+  assert.deepEqual(withLaptopCoords(packet, null), { nodeId: 2, lat: null, lng: null });
+  assert.equal(packet.lat, 10);
+});
+
 console.log(`\nAll ${passed} GPS tests passed.`);

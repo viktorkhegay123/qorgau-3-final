@@ -120,7 +120,11 @@ export function DeviceList({
           ? formatRelativeTime(device.lastSignal, now)
           : device.status === "online"
             ? gps
-              ? gps.fix
+              ? gps.source === "laptop"
+                ? gps.accuracy != null
+                  ? t("GPS ноутбука · ±{m} м", { m: Math.round(gps.accuracy) })
+                  : t("GPS ноутбука")
+                : gps.fix
                 ? t("GPS · {n} спут.", { n: gps.sats })
                 : gps.cached
                   ? t("GPS из памяти NVS · поиск")

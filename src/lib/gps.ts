@@ -32,6 +32,8 @@ export function isValidCoord(lat: unknown, lng: unknown): boolean {
 export function shouldFollowGps(gps: BoardGps | null | undefined): boolean {
   if (!gps || !gps.fix) return false;
   if (gps.lat === null || gps.lng === null || !isValidCoord(gps.lat, gps.lng)) return false;
+  // The laptop's own position has no satellites or HDOP: the browser vouches for it.
+  if (gps.source === "laptop") return true;
   if (!(gps.sats >= GPS_MIN_SATS)) return false;
   if (gps.hdop !== null && !(gps.hdop <= GPS_MAX_HDOP)) return false;
   return true;

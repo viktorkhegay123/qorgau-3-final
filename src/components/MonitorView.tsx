@@ -21,6 +21,7 @@ import { useDocumentTitle, useLang } from "@/context/LanguageContext";
 import { useBoards, type Board, type BoardsResult } from "@/hooks/useBoards";
 import { useDeviceStore } from "@/hooks/useDeviceStore";
 import { useDevices } from "@/hooks/useDevices";
+import { useLaptopGps } from "@/hooks/useLaptopGps";
 import { useLoraAlerts } from "@/hooks/useLoraAlerts";
 import { useLoraNetwork } from "@/hooks/useLoraNetwork";
 import { useNow } from "@/hooks/useNow";
@@ -88,6 +89,8 @@ export function MonitorView() {
   const lora = useLoraAlerts();
   // Сеть Wi-Fi получает строки приёмника первой и передаёт тревоги в список.
   const network = useLoraNetwork({ onAlert: lora.addLocal });
+  // Где стоит ноутбук: эти координаты заменяют GPS плат и ловушек.
+  const laptopGps = useLaptopGps();
   const mapRef = useRef<MapRef | null>(null);
   // Тревоги «Симуляции» видны только в списке: на карте событий и в тепловой карте их нет.
   const realLoraAlerts = useMemo(() => lora.alerts.filter((alert) => !alert.simulated), [lora.alerts]);
@@ -398,7 +401,17 @@ export function MonitorView() {
     fallbackDeviceId: sensorDeviceId || null,
     onFix,
     ...network.handlers,
+    laptopFix: laptopGps.fix,
   });
+
+  // Без разрешения на геолокацию платы останутся там, где их поставили вручную.
+  useEffect(() => {
+    if (laptopGps.status !== "denied") return;
+    setNotice({
+      title: tr("Нет доступа к геолокации"),
+      text: tr("Разрешите сайту доступ к местоположению в браузере: координаты датчиков берутся с ноутбука."),
+    });
+  }, [laptopGps.status]);
   boardsRef.current = boards;
 
   // ── Сеть Wi-Fi ───────────────────────────────────────────────────────

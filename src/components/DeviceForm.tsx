@@ -6,6 +6,7 @@ import type { LatLng } from "@/components/DeviceMap";
 import { useLang } from "@/context/LanguageContext";
 import type { Board } from "@/hooks/useBoards";
 import { isValidId, isValidLat, isValidLng, normaliseId } from "@/lib/devices/store";
+import { laptopFixFromPosition } from "@/lib/laptopGps";
 
 export interface DeviceFormValues {
   id: string;
@@ -107,28 +108,33 @@ export function DeviceForm({
   const lngError = lng.trim() && isValidLng(lngNum) ? null : t("От −180 до 180");
   const valid = !idError && !latError && !lngError;
 
+  // Координаты берутся с ноутбука (геолокация браузера), а не с GPS-модуля платы.
   const handleBoardGps = () => {
-    const activeBoard =
-      board ??
-      boards?.find((b) => b.deviceId === cleanId || b.boardId === cleanId) ??
-      boards?.find((b) => b.gps?.fix) ??
-      boards?.[0] ??
-      null;
-
-    if (!activeBoard) {
-      setNotice(t("Плата не подключена."));
+    if (typeof navigator === "undefined" || !navigator.geolocation) {
+      setNotice(t("Браузер не умеет определять местоположение."));
       return;
     }
-
-    const gps = activeBoard.gps;
-    if (!gps?.fix || gps.lat === null || gps.lng === null) {
-      setNotice(t("GPS-модуль платы ещё не поймал спутники."));
-      return;
-    }
-
-    setLat(gps.lat.toFixed(5));
-    setLng(gps.lng.toFixed(5));
-    setNotice(null);
+    setNotice(t("Определяем местоположение ноутбука…"));
+    navigator.geolocation.getCurrentPosition(
+      (position) => {
+        const fix = laptopFixFromPosition(position);
+        if (!fix) {
+          setNotice(t("Не удалось определить местоположение ноутбука."));
+          return;
+        }
+        setLat(fix.lat.toFixed(5));
+        setLng(fix.lng.toFixed(5));
+        setNotice(null);
+      },
+      (error) => {
+        setNotice(
+          error.code === error.PERMISSION_DENIED
+            ? t("Разрешите сайту доступ к местоположению в браузере.")
+            : t("Не удалось определить местоположение ноутбука."),
+        );
+      },
+      { enableHighAccuracy: true, maximumAge: 10_000, timeout: 30_000 },
+    );
   };
 
   const submit = (event: React.FormEvent) => {
@@ -263,7 +269,7 @@ export function DeviceForm({
               onClick={handleBoardGps}
               className="flex-1 rounded-xl bg-raised px-3 py-2.5 text-[13px] font-medium transition-all duration-300 ease-apple hover:bg-raised/70 active:scale-[0.98]"
             >
-              {t("GPS платы")}
+              {t("GPS ноутбука")}
             </button>
           </div>
 
