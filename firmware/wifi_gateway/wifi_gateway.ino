@@ -19,7 +19,9 @@
  *   {"set":{"farNode":N}}      → в Wi-Fi-версии ретрансляции нет: всегда farNode 0, ответ — hello
  *
  * Закройте Монитор порта в Arduino IDE, иначе порт занят и сайт его не увидит.
- * Плата: ESP32S3 Dev Module, USB CDC On Boot → Enabled. Библиотеки ставить не нужно.
+ * Плата: ESP32S3 Dev Module, USB CDC On Boot → Disabled. Подключать к ноутбуку через
+ * разъём UART (CH343): через нативный USB плата проседала по питанию и перезагружалась
+ * («Brownout detector was triggered»). Библиотеки ставить не нужно.
  * Прежний LoRa-приёмник — тег lora-v2.0 в git, папка firmware/lora_receiver.
  */
 #include <string.h>
@@ -217,6 +219,9 @@ void setup() {
   delay(300);
 
   WiFi.mode(WIFI_AP);
+  // Мощность снижена до запуска сети: на полной (19,5 dBm) плата от слабого USB
+  // проседала по питанию и перезагружалась по кругу («Brownout detector was triggered»).
+  WiFi.setTxPower(WIFI_TX_POWER);
   WiFi.setSleep(false);   // приёмник с питанием от USB: спать незачем
   IPAddress ip(WIFI_GATEWAY_IP), mask(255, 255, 255, 0);
   WiFi.softAPConfig(ip, ip, mask);
@@ -224,7 +229,7 @@ void setup() {
   if (!apOk) {
     Serial.println("{\"error\":\"Wi-Fi: точка доступа не поднялась (пароль от 8 символов?)\"}");
   } else {
-    WiFi.setTxPower(WIFI_POWER_19_5dBm);
+    WiFi.setTxPower(WIFI_TX_POWER);
     udp.begin(WIFI_UDP_PORT);
     camBuf = (uint8_t *)malloc(CAM_FRAME_MAX);
     if (camBuf) camServer.begin();

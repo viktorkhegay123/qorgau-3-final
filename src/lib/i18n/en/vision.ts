@@ -31,14 +31,14 @@ export const VISION: Record<string, string> = {
   "Видео идёт с платы ESP32-P4, распознаёт сайт: человек, транспорт, оружие.":
     "Video comes from the ESP32-P4 board and the site recognises it: people, vehicles, weapons.",
   "Связь с платой": "Link to the board",
-  "Через приёмник (Wi-Fi)": "Via receiver (Wi-Fi)",
+  "Через приёмник (LoRa)": "Via receiver (LoRa)",
   "По шнуру": "By cable",
-  "Камера сама подключается к сети QORGAU-NET и шлёт видео приёмнику. Приёмник должен быть подключён к ноутбуку: «Подключить плату ESP32» выше.":
-    "The camera joins the QORGAU-NET network by itself and sends video to the receiver. The receiver must be connected to the laptop: “Connect an ESP32 board” above.",
-  "Кадров с камеры нет. Подключите приёмник Wi-Fi к ноутбуку («Подключить плату ESP32» выше) и проверьте, что камера включена: она сама подключается к сети QORGAU-NET.":
-    "No frames from the camera. Connect the Wi-Fi receiver to the laptop (“Connect an ESP32 board” above) and check that the camera is on: it joins the QORGAU-NET network by itself.",
-  "ESP32-камера пропала из сети: кадров нет больше 8 секунд.":
-    "The ESP32 camera dropped off the network: no frames for more than 8 seconds.",
+  "Камера передаёт видео приёмнику по LoRa. Приёмник должен быть подключён к ноутбуку: «Подключить плату ESP32» выше.":
+    "The camera sends video to the receiver over LoRa. The receiver must be connected to the laptop: “Connect an ESP32 board” above.",
+  "Кадров с камеры нет. Подключите приёмник LoRa к ноутбуку («Подключить плату ESP32» выше) и проверьте, что камера включена.":
+    "No frames from the camera. Connect the LoRa receiver to the laptop (“Connect an ESP32 board” above) and check that the camera is on.",
+  "ESP32-камера пропала из эфира: кадров нет больше 8 секунд.":
+    "The ESP32 camera went off the air: no frames for more than 8 seconds.",
   "Включить камеру": "Turn camera on",
   "Выключить камеру": "Turn camera off",
   "выключена": "off",

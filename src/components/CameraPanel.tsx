@@ -539,7 +539,7 @@ export function CameraPanel({ deviceId, onEnsureDevice, publishVision, onCameraC
         const unsubscribe = onGatewayCamFrame(onFrame);
         const watchdog = window.setInterval(() => {
           if (espOnRef.current && espFramesRef.current > 0 && Date.now() - lastFrameAt > ESP_SILENCE_MS) {
-            failRef.current(tr("ESP32-камера пропала из сети: кадров нет больше 8 секунд."));
+            failRef.current(tr("ESP32-камера пропала из эфира: кадров нет больше 8 секунд."));
           }
         }, 1000);
         cam = {
@@ -579,7 +579,7 @@ export function CameraPanel({ deviceId, onEnsureDevice, publishVision, onCameraC
           setError(
             espLink === "wifi"
               ? tr(
-                  "Кадров с камеры нет. Подключите приёмник Wi-Fi к ноутбуку («Подключить плату ESP32» выше) и проверьте, что камера включена: она сама подключается к сети QORGAU-NET.",
+                  "Кадров с камеры нет. Подключите приёмник LoRa к ноутбуку («Подключить плату ESP32» выше) и проверьте, что камера включена.",
                 )
               : tr(
                   "Плата не присылает кадры. Проверьте, что выбран порт платы (CH343 / USB-SERIAL) и что в неё залита прошивка с USB_STREAM 1.",
@@ -870,7 +870,7 @@ export function CameraPanel({ deviceId, onEnsureDevice, publishVision, onCameraC
             <div role="radiogroup" aria-label={t("Связь с платой")} className="mb-1.5 flex gap-1.5">
               {(
                 [
-                  ["wifi", t("Через приёмник (Wi-Fi)")],
+                  ["wifi", t("Через приёмник (LoRa)")],
                   ["usb", t("По шнуру")],
                 ] as const
               ).map(([value, text]) => (
@@ -892,7 +892,7 @@ export function CameraPanel({ deviceId, onEnsureDevice, publishVision, onCameraC
             {!locked && (
               <p className="text-[11px] leading-relaxed text-muted">
                 {espLink === "wifi"
-                  ? t("Камера сама подключается к сети QORGAU-NET и шлёт видео приёмнику. Приёмник должен быть подключён к ноутбуку: «Подключить плату ESP32» выше.")
+                  ? t("Камера передаёт видео приёмнику по LoRa. Приёмник должен быть подключён к ноутбуку: «Подключить плату ESP32» выше.")
                   : t("Подключите плату шнуром к порту UART. После «Включить камеру» браузер спросит, какой порт открыть: выберите CH343 / USB-SERIAL.")}
               </p>
             )}
