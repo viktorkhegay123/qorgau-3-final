@@ -114,12 +114,12 @@ export function DeviceForm({
       setNotice(t("Браузер не умеет определять местоположение."));
       return;
     }
-    setNotice(t("Определяем местоположение ноутбука…"));
+    setNotice(t("Определяем местоположение…"));
     navigator.geolocation.getCurrentPosition(
       (position) => {
         const fix = laptopFixFromPosition(position);
         if (!fix) {
-          setNotice(t("Не удалось определить местоположение ноутбука."));
+          setNotice(t("Не удалось определить местоположение."));
           return;
         }
         setLat(fix.lat.toFixed(5));
@@ -130,7 +130,7 @@ export function DeviceForm({
         setNotice(
           error.code === error.PERMISSION_DENIED
             ? t("Разрешите сайту доступ к местоположению в браузере.")
-            : t("Не удалось определить местоположение ноутбука."),
+            : t("Не удалось определить местоположение."),
         );
       },
       { enableHighAccuracy: true, maximumAge: 10_000, timeout: 30_000 },
@@ -269,7 +269,7 @@ export function DeviceForm({
               onClick={handleBoardGps}
               className="flex-1 rounded-xl bg-raised px-3 py-2.5 text-[13px] font-medium transition-all duration-300 ease-apple hover:bg-raised/70 active:scale-[0.98]"
             >
-              {t("GPS ноутбука")}
+              {t("GPS")}
             </button>
           </div>
 

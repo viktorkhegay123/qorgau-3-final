@@ -409,7 +409,7 @@ export function MonitorView() {
     if (laptopGps.status !== "denied") return;
     setNotice({
       title: tr("Нет доступа к геолокации"),
-      text: tr("Разрешите сайту доступ к местоположению в браузере: координаты датчиков берутся с ноутбука."),
+      text: tr("Разрешите сайту доступ к местоположению в браузере: по нему определяются координаты датчиков."),
     });
   }, [laptopGps.status]);
   boardsRef.current = boards;

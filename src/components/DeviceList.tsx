@@ -122,8 +122,8 @@ export function DeviceList({
             ? gps
               ? gps.source === "laptop"
                 ? gps.accuracy != null
-                  ? t("GPS ноутбука · ±{m} м", { m: Math.round(gps.accuracy) })
-                  : t("GPS ноутбука")
+                  ? t("GPS · ±{m} м", { m: Math.round(gps.accuracy) })
+                  : t("GPS")
                 : gps.fix
                 ? t("GPS · {n} спут.", { n: gps.sats })
                 : gps.cached
